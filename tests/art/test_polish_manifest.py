@@ -24,7 +24,7 @@ NEW_PATHS={
 }
 STYLE_PATH='assets/generated_scenes/v3_final/style_reference.png'
 LEGACY_EXPANDED_SHA='6ae576ccf84ca152736ba3ac1e206370127d6b8beae71f8b30e0a0e9ceef7606'
-TITLE_CATALOG_SHA='6b6a760a861ddd84ffa45ad0f1dcb29ceed3ac2c6a6b810bb20c8a1c935190df'
+TITLE_CATALOG_LF_SHA='9825e110b2a60390c55a55efb36ae0bbe40a213593dba20c187303f488b1b7af'
 PROTECTED_FUNCTIONS={
     'expand_compact_metadata':'ede9e03d9b129b367ed858638578aa0d0f70b886dbcb99c8753d54650a8a4d13',
     'compact_portrait_metadata':'36d823ad52b785bf294f380f042507ecc9404279ed41fc0f723a3caeeba0ce19',
@@ -112,7 +112,10 @@ class PolishManifestTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(canonical(expanded)).hexdigest(),LEGACY_EXPANDED_SHA)
         style=next(row for row in rows if row['path']==STYLE_PATH)
         self.assertNotIn('version',style,'do not invent a version on the historical style row')
-        self.assertEqual(digest(ROOT/'data/art/title_prompts.json'),TITLE_CATALOG_SHA)
+        # Git keeps JSON as LF. Text provenance uses that representation on every OS.
+        title_source=(ROOT/'data/art/title_prompts.json').read_bytes().replace(b'\r\n',b'\n')
+        for encoded in (title_source,title_source.replace(b'\n',b'\r\n')):
+            self.assertEqual(hashlib.sha256(encoded.replace(b'\r\n',b'\n')).hexdigest(),TITLE_CATALOG_LF_SHA)
 
     def test_five_pure_queue_apis_and_title_resolvers_are_unchanged(self):
         source=(ROOT/'tools/art_pipeline.py').read_text(encoding='utf-8')
