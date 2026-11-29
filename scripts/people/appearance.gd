@@ -46,6 +46,11 @@ static func _find(config: Dictionary, layer: String, id: Variant) -> Dictionary:
 	if rows is Array:
 		for row: Variant in rows:
 			if row is Dictionary and row.get("id") == id:
+				if row.has("retired_to"):
+					for replacement: Variant in rows:
+						if replacement is Dictionary and replacement.get("id") == row.retired_to and not replacement.has("retired_to"):
+							return replacement
+					return {}
 				return row
 	return {}
 
@@ -83,7 +88,11 @@ static func config_valid(config: Dictionary) -> bool:
 		seen = {}
 		var actual := 0
 		for row: Variant in config.parts[layer]:
-			if not row is Dictionary or not _text(row.get("id")) or seen.has(row.id) or not _text(row.get("label")) or not row.get("ages") is Array or row.ages.is_empty() or not row.ages.all(func(v: Variant) -> bool: return v in config.age_stages) or row.get("tint") not in ["skin","hair","outfit","none"] or row.get("status") not in ["pending_art","ready","approved","not_required"]:
+			if not row is Dictionary or not _text(row.get("id")) or seen.has(row.id) or not _text(row.get("label")) or not row.get("ages") is Array or (row.ages.is_empty() and not row.has("retired_to")) or not row.ages.all(func(v: Variant) -> bool: return v in config.age_stages) or row.get("tint") not in ["skin","hair","outfit","none"] or row.get("status") not in ["pending_art","ready","approved","not_required"]:
+				return false
+			# An empty age list removes a retired option from the existing editor
+			# and generator. Only a direct, active replacement in this layer is legal.
+			if row.has("retired_to") and (layer != "hair_front" or not _text(row.retired_to) or not row.ages.is_empty() or row.get("optional",false) or _find(config,layer,row.id).is_empty()):
 				return false
 			seen[row.id] = true
 			if row.get("optional",false):
@@ -230,12 +239,21 @@ static func fixed_npc_appearance(npc_id: String, config: Dictionary = {}) -> Dic
 	if not fixed.is_empty(): value["face_details"] = fixed.duplicate(true)
 	return normalize(value,config)
 
-## Compatibility is display-only. Valid historical A4 parts remain unchanged,
-## including combinations excluded from new player selections.
+## Compatibility is display-only. Saved identities remain unchanged; explicitly
+## retired parts use their active replacement only in this returned projection.
 static func for_display(value: Dictionary, npc_id: String = "", config: Dictionary = {}) -> Dictionary:
+	if config.is_empty():
+		config = load_config()
+	var display: Dictionary
 	if (_keys(value,["preset"]) and value.preset in LIN_LEGACY_PRESETS) or (value.is_empty() and npc_id == "npc_lin"):
-		return fixed_npc_appearance("npc_lin",config)
-	return normalize(value,config)
+		display = fixed_npc_appearance("npc_lin",config)
+	else:
+		display = normalize(value,config)
+	if not display.is_empty() and display.has("parts"):
+		for layer: String in config.layer_order:
+			var part := _find(config,layer,display.parts[layer])
+			if not part.is_empty(): display.parts[layer] = part.id
+	return display
 
 static func selection_valid(value: Variant, config: Dictionary = {}) -> bool:
 	if config.is_empty():
