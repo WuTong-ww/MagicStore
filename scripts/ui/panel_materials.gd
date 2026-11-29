@@ -76,7 +76,7 @@ static func config_valid(value: Variant) -> bool:
 		if not _number(effects[key],0,3): return false
 	for key: String in ["wood_sway_hz","drag_sway_hz"]:
 		if not _number(effects[key],0,8): return false
-	if not _keys(value.audio,["paper","wood","wax"]) or not value.audio.values().all(func(v: Variant) -> bool: return v in ["page","click","confirm"]): return false
+	if not _keys(value.audio,["paper","wood","wax"]) or not value.audio.values().all(func(v: Variant) -> bool: return v in ["page","click","confirm","paper","wood"]): return false
 	if not _keys(value.evidence,["fact","testimony","tool","neutral"]) or not value.evidence.values().all(func(v: Variant) -> bool: return v in value.roles.smalltag.variants): return false
 	if not _keys(value.empty_slot,["color","width","dash","gap"]) or not _color(value.empty_slot.color): return false
 	for key: String in ["width","dash","gap"]:

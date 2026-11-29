@@ -698,7 +698,7 @@ func _submit(action: String, values: Dictionary) -> void:
 		if action == "case_attach_evidence":
 			_selected_evidence = ""
 		if action == "case_flip_card":
-			_feedback("card_flip",target,true)
+			_feedback(config.committed_sounds.case_flip_card,target,true)
 			await _animate_saved_flip(target)
 		else: refresh()
 		if action == "story_choice":
@@ -710,7 +710,8 @@ func _submit(action: String, values: Dictionary) -> void:
 			for token: Node in evidence_box.get_children():
 				if token.get("evidence_id") is String and token.evidence_id not in before_evidence:
 					_fly_material(reply_origin,token,token.text)
-		if action != "case_flip_card": _feedback("paper" if action in ["case_question","case_extra_question"] else "confirm",target,true,action)
+		if action != "case_flip_card":
+			_feedback(config.committed_sounds.get(action,config.committed_sounds.default),target,true,action)
 	else:
 		refresh()
 		_feedback("cancel",target,false)

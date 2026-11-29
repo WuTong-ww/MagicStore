@@ -7,6 +7,9 @@ static func load_config() -> Dictionary:
 
 static func config_valid(value: Variant) -> bool:
 	if not value is Dictionary or not value.get("flow") is Dictionary: return false
+	var cues: Variant = value.get("committed_sounds")
+	for action: String in ["default","case_flip_card","case_attach_evidence","case_question","case_extra_question"]:
+		if not cues is Dictionary or cues.get(action) not in preload("res://scripts/audio/ui_sound_catalog.gd").KEYS: return false
 	var flow: Dictionary = value.flow
 	for key: String in ["back_cards","back_deduction"]:
 		if not flow.get(key) is String or flow[key].is_empty(): return false

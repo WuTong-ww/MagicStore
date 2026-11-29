@@ -1,5 +1,12 @@
 {
   "version": 1,
+  "committed_sounds": {
+    "default": "confirm",
+    "case_flip_card": "card_flip",
+    "case_attach_evidence": "card_slide",
+    "case_question": "paper",
+    "case_extra_question": "paper"
+  },
   "flow": {
     "steps": ["① 听来意", "② 提问", "③ 翻牌", "④ 推理", "⑤ 结案"],
     "check": "✓", "z_index": 300, "top": 90, "bottom": 76,

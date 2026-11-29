@@ -37,6 +37,9 @@ func exercise(first_guide: bool, check_retry: bool) -> void:
 	check(board.flow.current == 0,"opening is a separate readable step")
 	if first_guide:
 		check(board.flow.guide.visible and board.flow.guide_text.size.x >= float(board.config.flow.guide_width),"new-save first guide has readable paper width")
+		var target: Control = board.flow._guide_target()
+		check(board.flow.guide_arrow.is_visible_in_tree() and target == board.flow.primary and target.is_visible_in_tree(),"first arrow targets the visible start button")
+		check(board.flow.guide.get_global_rect().get_center().distance_to(target.get_global_rect().get_center()) > 0,"first arrow spans distinct on-screen positions")
 	await click(board.flow.primary)
 	check(board.flow.current == 1,"primary starts questions")
 	for round_index: int in range(3):

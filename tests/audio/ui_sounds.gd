@@ -54,6 +54,15 @@ func run() -> void:
 	root.add_child(audio)
 	await process_frame
 	var snapshot: Dictionary = root.get_node("GameState").snapshot()
+	var board := preload("res://scripts/ui/case_board_config.gd").load_config()
+	var materials := preload("res://scripts/ui/panel_materials.gd").load_config()
+	check(board.committed_sounds.case_attach_evidence == "card_slide" and board.committed_sounds.case_flip_card == "card_flip","saved slide and flip use their respective board sounds")
+	check(materials.audio.wood == "wood" and materials.audio.paper == "paper","wood and paper buttons select their material sounds")
+	for key: String in data.sounds:
+		var voice: int = audio.next_voice
+		audio.play_ui(key)
+		var player: AudioStreamPlayer = audio.ui_players[voice]
+		check(player.stream != null and player.stream.resource_path == data.sounds[key],"actual player uses the registered stream / "+key)
 	var pitches: Array = []
 	for index: int in range(24):
 		var voice: int = audio.next_voice

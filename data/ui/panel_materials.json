@@ -426,8 +426,8 @@
     "contact_shadow_width_ratio": 0.82
   },
   "audio": {
-    "paper": "page",
-    "wood": "click",
+    "paper": "paper",
+    "wood": "wood",
     "wax": "click"
   },
   "evidence": {
