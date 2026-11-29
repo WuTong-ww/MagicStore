@@ -18,7 +18,7 @@ func run() -> void:
 	if config.is_empty():
 		finish()
 		return
-	check(config.sounds.entry_chime==config.sounds.notify,"entry cue reuses the existing licensed bell resource")
+	check(config.sounds.entry_chime != config.sounds.notify and config.sounds.notify == "res://assets/audio/ui/r4/notify.ogg" and ResourceLoader.exists(config.sounds.notify),"the dedicated entry chime and the new routine notification use their own registered streams")
 	check(FileAccess.get_sha256(config.sounds.entry_chime)=="d21d0f0b782445db579d11e2506b24cd1ac9d664ee33aeaf807761aa7b6fd710","source bytes remain the already registered Kenney bong")
 	var legacy: Dictionary = config.duplicate(true)
 	legacy.sounds.erase("entry_chime")

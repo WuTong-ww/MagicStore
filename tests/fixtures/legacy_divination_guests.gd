@@ -18,4 +18,4 @@ static func install(game: Node, ids: Array = ["npc_demo_xu","npc_demo_ji"]) -> b
 		if not game._divination.data.guests.has(id):
 			return false
 		Bridge._import_profile(game.state.people,id,game._divination)
-	return true
+	return game._sync_person_variation(game.state)

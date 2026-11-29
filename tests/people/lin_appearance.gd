@@ -1,5 +1,5 @@
 extends SceneTree
-## Isolated LIN assertions; production execution is deferred until STORY is frozen.
+## Lin's complete current selection and historical display presets.
 const Appearance = preload("res://scripts/people/appearance.gd")
 const StoryContent = preload("res://scripts/story/story_content.gd")
 var checks := 0
@@ -26,7 +26,9 @@ func run() -> void:
 		finish()
 		return
 	var fixed: Dictionary = appearance_api.call("fixed_npc_appearance","npc_lin",config)
-	check(fixed==Appearance.normalize(npcs.npc_lin.appearance,config) and Appearance.selection_valid(fixed,config),"fixed selection comes from validated story data")
+	var authored := Appearance.normalize(npcs.npc_lin.appearance,config)
+	authored.face_details = config.face_variation.fixed.npc_lin
+	check(fixed == authored and Appearance.selection_valid(fixed,config),"fixed selection preserves the authored appearance and fixed facial details")
 	check(fixed.parts=={"hair_back":"hair_back_10","body":"body_01","outfit":"outfit_02","face_shape":"face_01","features":"features_adult","eyes_expr":"eyes_01","brows_expr":"brows_01","mouth_expr":"mouth_01","hair_front":"hair_front_02","accessory":"none"},"the plan's complete adult long-hair/apron selection is exact")
 	check(fixed.colors=={"skin":"skin_02","hair":"hair_02","outfit":"outfit_01"} and fixed.age_stage=="adult","authored palettes and age stage are exact")
 	check(npcs.npc_lin.get("preserve_existing_appearance",false),"story admission still preserves existing appearance")

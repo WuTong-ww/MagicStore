@@ -17,7 +17,6 @@ func _initialize() -> void:
 
 func run() -> void:
 	game = root.get_node("GameState")
-	game._divination.learning_config.debug_instant_learning = true
 	# This fixture retains the pre-loop reception and transaction contract.
 	game.daily_loop_config.enabled = false
 	root.get_node("SaveService").base_dir = "res://.tools/ui-test-saves/" + game.make_id("run")
@@ -29,6 +28,7 @@ func run() -> void:
 	check(is_instance_valid(main.title_control) and main.title_control.is_visible_in_tree() and not main.save_window.visible and not main.shell_header.is_visible_in_tree() and not main.shell_dock.is_visible_in_tree(), "startup shows title with save book closed and gameplay shell hidden")
 	await capture("title-startup-1280")
 	var result: Dictionary = await main.run_action("new_game", {"name": "界面验收独立存档"})
+	game._divination.learning_config.debug_instant_learning = true
 	check(result.get("success", false), "new game through UI dispatcher")
 	await settle()
 	check(not main.save_window.visible, "new game dismisses save selector")
@@ -93,7 +93,7 @@ func run() -> void:
 			await press_in_workbench("把正式预测交给来客")
 			check(game.divination_view().prediction.get("text") == "我想她们今晚能说上话。", "UI captures original forecast wording")
 		await capture("divination-forecast-1280")
-		await select_in_workbench("直接去展览，按邀请寻找靠窗的位置。")
+		await select_in_workbench(str(game._divination.data.cases.invitation.event.advice.attend.text))
 		await press_in_workbench("把建议说给来客")
 		check(game.divination_view().advice[0].accepted, "UI records accepted advice")
 	main.workbench.hide()
@@ -136,6 +136,7 @@ func run() -> void:
 	main.workbench.hide()
 	await exercise_methods()
 	await exercise_comparison()
+	await exercise_five_steps()
 	await UITeardown.release_audio(main)
 	main.queue_free()
 	await settle()
@@ -143,9 +144,22 @@ func run() -> void:
 	await UITeardown.drain(self)
 	quit(1 if failures else 0)
 
+func exercise_five_steps() -> void:
+	game.daily_loop_config.enabled = true
+	game._divination.learning_config.debug_instant_learning = false
+	root.size = Vector2i(1280,720)
+	for action: String in ["new_game","read_morning_letters","next_customer"]:
+		var outcome: Dictionary = await main.run_action(action,{"name":"五步接待验收"} if action == "new_game" else {})
+		check(outcome.get("success",false),"open a sequential visit / "+action)
+		if not outcome.get("success",false): return
+	await settle()
+	var driver := preload("res://tests/fixtures/case_flow_driver.gd").new(self,main,check)
+	await driver.exercise(true,false)
+
 func exercise_methods() -> void:
 	await main.run_action("end_visit")
 	await main.run_action("new_game", {"name": "术式界面验收"})
+	game._divination.learning_config.debug_instant_learning = true
 	check(preload("res://tests/fixtures/legacy_divination_guests.gd").install(game), "method UI explicitly installs previous-version encounter fixtures")
 	await main.run_action("start_visit")
 	await main.run_action("reading")
@@ -237,6 +251,7 @@ func verify_past_in_workbench() -> void:
 
 func exercise_comparison() -> void:
 	await main.run_action("new_game", {"name": "跨术式界面验收"})
+	game._divination.learning_config.debug_instant_learning = true
 	await main.run_action("learn_method", {"method_id": "lenormand"})
 	await main.run_action("learn_method", {"method_id": "plum"})
 	await main.run_action("start_visit")

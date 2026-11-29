@@ -128,6 +128,7 @@ func new_fixture(specifications: Array, capacity: int = 1) -> void:
 		fixture.people.arrivals[str(spec.id)] = row
 	# This owned planned-arrival fixture is validated on disk, then loaded
 	# through the same public API as a real save before any tested transition.
+	check(game._sync_person_variation(fixture),"planned and present guests carry their current nationality and face details")
 	check(saves.write_save(fixture).success,"planned fixture is a valid isolated save, not a UI-only queue fabrication")
 	await act("load_game",{"save_id":fixture.save_id})
 	check(batches.is_empty(),"loading planned arrivals creates a silent baseline")
@@ -266,6 +267,7 @@ func test_async_busy_boundary() -> void:
 	var future := Bridge._arrival("during_async_talk",npc_id,int(fixture.clock_minutes)+1,"natural","")
 	future.schedule_end = int(fixture.clock_minutes)+180
 	fixture.people.arrivals[future.arrival_id] = future
+	check(game._sync_person_variation(fixture),"planned and present guests carry their current nationality and face details")
 	check(saves.write_save(fixture).success,"active-visit future-arrival fixture validates on disk")
 	await act("load_game",{"save_id":fixture.save_id})
 	batches.clear()

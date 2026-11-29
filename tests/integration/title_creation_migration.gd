@@ -1,5 +1,5 @@
 extends SceneTree
-## UNRUN. Copies byteexact real AICASE14 envelopes; never downgrades a new save.
+## Genuine pre-TITLE envelopes plus an oldest-format fixture for the migration chain.
 const Registry=preload("res://scripts/divination/emergent_case_registry.gd")
 const Store=preload("res://scripts/divination/emergent_case_store.gd")
 const Daily=preload("res://scripts/core/daily_loop.gd")
@@ -25,7 +25,7 @@ func fixture(tag: String) -> Dictionary:
 	if failures:
 		return {}
 	var entry: Variant=source.fixtures.get(tag)
-	check(entry is Dictionary and entry.size()==6 and entry.get("schema_version")==14 and entry.get("byteexact")==true and saves._safe_id(entry.get("save_id")) and entry.get("path")=="res://tests/fixtures/title_creation/"+tag+".json" and entry.get("source") is String and entry.get("sha256") is String,"fixture entry exact source/target contract")
+	check(entry is Dictionary and entry.size()==6 and entry.get("schema_version")==saves.PRE_TITLE_SCHEMA and entry.get("byteexact")==true and saves._safe_id(entry.get("save_id")) and entry.get("path")=="res://tests/fixtures/title_creation/"+tag+".json" and entry.get("source") is String and entry.get("sha256") is String,"fixture entry exact source/target contract")
 	if failures:
 		return {}
 	check(FileAccess.get_sha256(entry.path)==entry.sha256,"genuine schema14 envelope remains byteexact to pinned root capture")
@@ -36,7 +36,7 @@ func fixture(tag: String) -> Dictionary:
 		return {}
 	check(DirAccess.copy_absolute(ProjectSettings.globalize_path(entry.path),saves._path(entry.save_id))==OK,"copy original raw envelope, with no data rewrite")
 	var loaded: Dictionary=saves.read_save(entry.save_id)
-	check(loaded.get("success",false) and loaded.state.schema_version==14,"original schema14 validates before any migration")
+	check(loaded.get("success",false) and loaded.state.schema_version==saves.PRE_TITLE_SCHEMA,"original schema14 validates before any migration")
 	return loaded.get("state",{})
 
 func load_and_compare(tag: String) -> Dictionary:
@@ -59,14 +59,38 @@ func load_and_compare(tag: String) -> Dictionary:
 	check(projected.success and projected.definitions==baseline.definitions and projected.bindings==baseline.bindings,"historical model/fallback/ordinary catalog is exact at15")
 	return {"old":old,"candidate":candidate,"path":path,"sha":before_sha}
 
+func check_migration_chain() -> void:
+	var rules: Dictionary = game.content.rules
+	var oldest := {"schema_version":1,"save_id":game.make_id("chain"),"name":"最早版本迁移","state_version":1,"clock_minutes":int(rules.opening_minute),"player":{"coins":int(rules.starting_coins),"energy":int(rules.max_energy)},"npcs":{"npc_lin":{"coins":int(rules.npc_coins)}},"active_visit_id":"","visits":[],"processed_actions":{}}
+	saves.base_dir = run_dir.path_join("oldest")
+	check(saves.write_save(oldest).success,"oldest documented format passes real disk validation")
+	if failures: return
+	var path: String = saves._path(oldest.save_id)
+	var fingerprint := FileAccess.get_sha256(path)
+	var candidate := oldest.duplicate(true)
+	game._divination.initialize(candidate)
+	check(candidate.schema_version == oldest.schema_version+1,"oldest visit import advances exactly one version")
+	game.Shop.initialize(candidate)
+	game.PeopleBridge.initialize(candidate,game.people_config,game._divination,false,game._sequential())
+	for version: int in range(int(candidate.schema_version),saves.CURRENT_SCHEMA):
+		check(candidate.schema_version == version and game._migrate_integrated_step(candidate) and candidate.schema_version == version+1,"real contiguous migration / "+str(version))
+		if failures: return
+	check(candidate.schema_version == saves.CURRENT_SCHEMA,"chain reaches the currently supported version")
+	check((await game.execute_action_async({"type":"load_game","save_id":oldest.save_id})).success,"oldest fixture also loads through the ordinary action")
+	check(saves.validate_snapshot(game.snapshot()).success and game.state.schema_version == candidate.schema_version and game.state.player.coins == oldest.player.coins and game.state.processed_actions.is_empty() and FileAccess.get_sha256(path) == fingerprint,"public load preserves old balances, receipt history and bytes")
+
 func run() -> void:
 	game=root.get_node("GameState")
 	saves=root.get_node("SaveService")
 	game.configure_api("","","")
 	game.set_people_generation_options(false)
 	run_dir="res://.tools/r3-title/migration-saves/"+game.make_id("run")
-	check(saves.CURRENT_SCHEMA>=15 and saves.NEW_GAME_RECEIPT_SCHEMA==15 and saves.PRE_TITLE_SCHEMA==14,"TITLE historical gate retains actual AICASE14 receipt boundary under the current schema")
+	check(saves.PRE_TITLE_SCHEMA == Store.TARGET_SCHEMA and saves.NEW_GAME_RECEIPT_SCHEMA == saves.PRE_TITLE_SCHEMA+1 and saves.CURRENT_SCHEMA >= saves.NEW_GAME_RECEIPT_SCHEMA,"TITLE historical gate retains actual AICASE14 receipt boundary under the current schema")
 	check(saves.has_method("new_game_receipt_valid"),"TITLE receipt contract exists")
+	if failures:
+		finish()
+		return
+	await check_migration_chain()
 	if failures:
 		finish()
 		return
@@ -98,9 +122,9 @@ func run() -> void:
 	check(expected.success,"strict current-template producer generates the expected ordinary payload")
 	var unknown: Dictionary=reserved.candidate.duplicate(true)
 	unknown.schema_version=saves.CURRENT_SCHEMA+1
-	check(not Store.admit(unknown,arrival,expected.payload,{"kind":"fallback","codec_id":"fallback_v1","protocol_version":1,"tag":expected.template_id},runtime.policy,runtime.codecs,runtime.schema).success,"future unknown16 is refused by the exact14/15 admission range")
-	check(not saves.validate_snapshot(unknown).success,"SaveService15 keeps its total schema upper bound")
-	check(not saves.build_case_catalog(unknown).success,"direct pure catalog builder also rejects unknown future16")
+	check(not Store.admit(unknown,arrival,expected.payload,{"kind":"fallback","codec_id":"fallback_v1","protocol_version":1,"tag":expected.template_id},runtime.policy,runtime.codecs,runtime.schema).success,"future schema is refused by the supported admission range")
+	check(not saves.validate_snapshot(unknown).success,"SaveService enforces its current schema upper bound")
+	check(not saves.build_case_catalog(unknown).success,"direct pure catalog builder also rejects a future schema")
 	var next_action:={"type":"next_customer","action_id":"title_ordinary_retry"}
 	session=game._divination
 	saves.fail_next_write=true
@@ -114,7 +138,7 @@ func run() -> void:
 	check((await game.execute_action_async(create)).success,"create a real15 receipt for negative validation")
 	var current: Dictionary=game.snapshot()
 	var downgrade:=current.duplicate(true)
-	downgrade.schema_version=14 # Invalid negative only, never a historical fixture.
+	downgrade.schema_version=saves.PRE_TITLE_SCHEMA # Invalid negative only, never a historical fixture.
 	check(not saves.validate_snapshot(downgrade).success,"14 rejects15 creation action type")
 	for fields: Dictionary in [{"success":false},{"error_code":"failure"},{"state_version":2},{"action_type":"talk"},{"result":{"save_id":"wrong_target"}},{"result":{"save_id":current.save_id,"extra":true}},{"message":""},{"replayed":true}]:
 		var bad:=current.duplicate(true)

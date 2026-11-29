@@ -76,6 +76,7 @@ func candidate_for(state: Dictionary) -> Dictionary:
 	var proposed = get_script().new(_base_catalog.duplicate(true),base.duplicate(true))
 	# Tests and debug flows deliberately override this field; keep exact settings.
 	proposed.board_config = board_config.duplicate(true)
+	proposed.learning_config = learning_config.duplicate(true)
 	if not proposed.sync_generated(state):
 		return {"success":false,"error_code":"AICASE_CANDIDATE_CATALOG_INVALID"}
 	return {"success":true,"session":proposed,"bindings":proposed.verified_bindings.duplicate(true)}
@@ -532,9 +533,9 @@ func _settle(state: Dictionary, visit: Dictionary, case: Dictionary, id: Variant
 	return _ok("报酬与术式结果已保存。", output, int(service.minutes))
 
 func _method_block(state: Dictionary, visit: Dictionary, case: Dictionary, method_id: String, option_id: String, quoted_at: int = -1, legacy_quote: bool = false) -> Dictionary:
-	if int(state.get("schema_version",0)) >= 18 and not learning_config.get("debug_instant_learning",false) and not LearningRules.advanced_allowed(state,method_id): return _fail("METHOD_STORY_LOCKED",str(learning_config.ui.copy.late_gate))
 	if not method_id in data.cases[case.case_id].method_ids or not data.methods[method_id].options.has(option_id):
 		return _fail("METHOD_NOT_APPLICABLE", "这项操作不适用于当前案例。")
+	if int(state.get("schema_version",0)) >= 18 and not learning_config.get("debug_instant_learning",false) and not LearningRules.advanced_allowed(state,method_id): return _fail("METHOD_STORY_LOCKED",str(learning_config.ui.copy.late_gate))
 	if not method_id in state.divination.skills:
 		return _fail("METHOD_UNLEARNED", "请在前台研习这项术式。")
 	if data.methods[method_id].get("needs_birth", false):

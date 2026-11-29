@@ -1,5 +1,6 @@
 extends SceneTree
-## Draft runtime tests. Not run while the STORY/LIN engine window is frozen.
+## Country-specific name pools, exclusions and persisted identity semantics.
+const Nationality = preload("res://scripts/people/nationality.gd")
 const Identity = preload("res://scripts/people/birth_identity.gd")
 var checks := 0
 var failures := 0
@@ -47,14 +48,29 @@ func _initialize() -> void:
 			if record.is_empty():
 				continue
 			check(record.cultural_origin==(region if kind=="foreign" else kind),"cultural_origin follows the selected group / "+kind+" / "+region)
-			if kind=="mixed":
-				check(record.name_pool_id==selected.rules.mixed.pool_id_prefix+region and not record.name.contains("·"),"mixed preserves a Chinese surname followed by a regional given name / "+region)
+			if kind == "local":
+				check(Nationality.label({"birth_identity":record,"name":record.name}).is_empty(),"local profile has no nationality label")
+				continue
+			var prefix := "mixed_country_" if kind == "mixed" else "country_"
+			var country := Nationality.country(str(record.name_pool_id).trim_prefix(prefix))
+			check(str(record.name_pool_id).begins_with(prefix) and country.get("region") == region,"selected country belongs to the chosen region / "+region)
+			if country.is_empty():
+				continue
+			var names := str(country.given).split("|",false)
+			if kind == "mixed":
+				var matches: bool = selected.local_surnames.any(func(surname: String) -> bool: return record.name.begins_with(surname) and record.name.trim_prefix(surname) in names)
+				check(matches and not record.name.contains("·"),"mixed name uses a Chinese surname and the selected country's given name / "+region)
+			else:
+				var parts := str(record.name).split("·",true)
+				check(parts.size() == 2 and parts[0] in names and parts[1] in str(country.surnames).split("|",false),"foreign name uses the selected country's given name and surname / "+region)
 	var base := config.duplicate(true)
 	base.rules.groups = {"local":0,"foreign":1,"mixed":0}
 	for row: Dictionary in base.rules.regions:
 		row.weight = 1 if row.id=="europe" else 0
-	var surnames: Array = base.rules.foreign_pools[0].surnames
-	var given: Array = base.rules.foreign_pools[0].given_names
+	var fixed_origin := Identity.propose(context,base)
+	var national_pool := Nationality.pool(base,fixed_origin.name_pool_id)
+	var surnames: Array = national_pool.surnames
+	var given: Array = national_pool.given_names
 	var excluded: Array = []
 	for surname: String in surnames:
 		for first: String in given:

@@ -20,7 +20,6 @@ func _initialize() -> void:
 
 func run() -> void:
 	gs = root.get_node("GameState")
-	gs._divination.learning_config.debug_instant_learning = true
 	# This fixture retains the pre-loop reception and transaction contract.
 	gs.daily_loop_config.enabled = false
 	saves = root.get_node("SaveService")
@@ -44,7 +43,10 @@ func check(condition: bool, label: String) -> void:
 func act(kind: String, fields: Dictionary = {}) -> Dictionary:
 	var action: Dictionary = {"type": kind, "action_id": gs.make_id("b_test")}
 	action.merge(fields, true)
-	return gs.execute_action(action)
+	var reply: Dictionary = gs.execute_action(action)
+	if reply.success and kind in ["new_game","load_game"]:
+		gs._divination.learning_config.debug_instant_learning = true
+	return reply
 
 func require_action(kind: String, fields: Dictionary = {}) -> Dictionary:
 	var reply := act(kind, fields)
@@ -87,7 +89,10 @@ func _service_and_knowledge() -> void:
 	check(view.facts.is_empty() and view.past.is_empty() and not gs.player_snapshot().has("divination"), "B2 hidden case facts stay outside player snapshots")
 	check(gs.active_visit().dialogue.front().text.contains("群发"), "B2 initial statement can conflict with world fact")
 	check(quote("lenormand", "letter_birds").error_code == "METHOD_UNLEARNED", "B1 reject locked method")
+	var instant: bool = gs._divination.learning_config.debug_instant_learning
+	gs._divination.learning_config.debug_instant_learning = false
 	check(quote("past", "vision").error_code == "METHOD_NOT_APPLICABLE", "B1 reject method outside case")
+	gs._divination.learning_config.debug_instant_learning = instant
 	check(act("talk", {"text": "核对侧门", "topic_id": "venue"}).error_code == "TOPIC_NOT_AVAILABLE", "B1 button respects clue prerequisite")
 	var original_provider: RefCounted = gs.dialogue_provider
 	gs.dialogue_provider = InvalidBranchProvider.new()
@@ -376,6 +381,8 @@ func _v1_migration() -> void:
 	# create an impossible old fixture with A's original save_id attached.
 	legacy.erase("people")
 	legacy.erase("shop")
+	for section: String in ["learning","story","daily_loop"]:
+		legacy.erase(section)
 	legacy.player.erase("items")
 	legacy.npcs = {"npc_lin": {"coins": legacy.npcs.npc_lin.coins}}
 	var card: Dictionary = gs.content.cards[0]
@@ -419,6 +426,7 @@ func _handoff() -> void:
 		"subject_id": "npc_subject", "target_name": "两位旧友是否相见"
 	})
 	gs.PeopleBridge.register_legacy_visit(draft, visit, gs._divination)
+	check(gs._sync_person_variation(draft),"the external visitor fixture includes current public person details")
 	check(registered and saves.write_save(draft).success, "B contract accepts a registered A actor and independent subject")
 	reload_game()
 	check(gs.divination_view().guest.name == "第三方来客" and gs.divination_view().event.subject_id == "npc_subject" and not gs.divination_view().has("birth"), "B contract projects only permitted A data")

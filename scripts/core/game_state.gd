@@ -1302,55 +1302,66 @@ func _presentation_payload(candidate: Dictionary, raw: Variant) -> Array:
 	return result
 
 func _initialize_integrated(candidate: Dictionary, fresh: bool = false, candidate_session: Variant = null) -> bool:
+	var session: Variant = candidate_session if candidate_session != null else _divination
 	Shop.initialize(candidate)
-	PeopleBridge.initialize(candidate, people_config, candidate_session if candidate_session != null else _divination,fresh,_sequential())
-	_migrate_arrival_schema(candidate)
-	_migrate_event_schema(candidate)
-	if not _migrate_appearance_schema(candidate):
-		return false
-	if fresh:
-		var fixed_lin := Appearance.fixed_npc_appearance("npc_lin")
-		if fixed_lin.is_empty() or not candidate.people.profiles.has("npc_lin"):
+	PeopleBridge.initialize(candidate,people_config,session,fresh,_sequential())
+	while int(candidate.schema_version) < SaveService.CURRENT_SCHEMA:
+		var previous := int(candidate.schema_version)
+		if not _migrate_integrated_step(candidate,fresh) or int(candidate.schema_version) != previous+1:
 			return false
-		candidate.people.profiles.npc_lin.appearance = fixed_lin
-	if int(candidate.schema_version) < 7:
-		People.initialize_family_library(candidate.people,people_config.get("family_library",{}),"since_migration")
-		candidate.schema_version = 7
-	if int(candidate.schema_version) < 8:
-		Shop.migrate_content(candidate)
-		People.initialize_ordinary_content(candidate.people,people_config)
-		candidate.schema_version = 8
-	if int(candidate.schema_version) < 9:
-		candidate.divination["past_lines"] = {"version":1,"instances":{}}
-		for case: Dictionary in candidate.divination.cases.values():
-			if not case.has("cause"):
-				case["cause"] = DivinationCatalog.case_cause(case.case_id)
-		candidate.schema_version = 9
-	if int(candidate.schema_version) < 10:
-		DailyLoop.initialize(candidate,_sequential())
-		candidate.schema_version = 10
-	if int(candidate.schema_version) < 11:
-		candidate.divination["settings"] = {"free_question":false}
-		for case: Dictionary in candidate.divination.cases.values():
-			case["board"] = {}
-		candidate.schema_version = 11
-	if int(candidate.schema_version) < 12:
-		StoryProgress.initialize(candidate,story_config)
-		candidate.schema_version = 12
-	if int(candidate.schema_version) < 13:
-		if not People.initialize_birth_identity(candidate.people):
+	return LearningStore.initialize(candidate,fresh) and People.validate(candidate.people).is_empty()
+
+## The v1 divination import runs first in _apply_loaded_game. Each remaining
+## step advances one real version on the private candidate before publication.
+func _migrate_integrated_step(candidate: Dictionary, fresh: bool = false) -> bool:
+	var previous := int(candidate.schema_version)
+	match previous:
+		2:
+			# The shop and people namespaces were initialized above.
+			if not candidate.has("shop") or not candidate.has("people"): return false
+		3:
+			_migrate_arrival_schema(candidate)
+		4:
+			_migrate_event_schema(candidate)
+		5:
+			if not _migrate_appearance_schema(candidate): return false
+			if fresh:
+				var fixed_lin := Appearance.fixed_npc_appearance("npc_lin")
+				if fixed_lin.is_empty() or not candidate.people.profiles.has("npc_lin"): return false
+				candidate.people.profiles.npc_lin.appearance = fixed_lin
+		6:
+			People.initialize_family_library(candidate.people,people_config.get("family_library",{}),"since_migration")
+		7:
+			Shop.migrate_content(candidate)
+			People.initialize_ordinary_content(candidate.people,people_config)
+		8:
+			candidate.divination["past_lines"] = {"version":1,"instances":{}}
+			for case: Dictionary in candidate.divination.cases.values():
+				if not case.has("cause"): case["cause"] = DivinationCatalog.case_cause(case.case_id)
+		9:
+			DailyLoop.initialize(candidate,_sequential())
+		10:
+			candidate.divination["settings"] = {"free_question":false}
+			for case: Dictionary in candidate.divination.cases.values():
+				case["board"] = {}
+		11:
+			StoryProgress.initialize(candidate,story_config)
+		12:
+			if not People.initialize_birth_identity(candidate.people): return false
+		13:
+			if not EmergentStore.migrate_schema13(candidate).get("success",false): return false
+		SaveService.PRE_TITLE_SCHEMA:
+			_migrate_creation_receipt_schema(candidate)
+		SaveService.NEW_GAME_RECEIPT_SCHEMA:
+			if not _sync_person_variation(candidate): return false
+		16:
+			pass # Crafting schema 17 changes the contract without inventing past batches.
+		17:
+			if not LearningStore.initialize(candidate,fresh): return false
+		_:
 			return false
-		candidate.schema_version = 13
-	if int(candidate.schema_version) < 14 and not EmergentStore.migrate_schema13(candidate).get("success",false):
-		return false
-	_migrate_creation_receipt_schema(candidate)
-	if int(candidate.schema_version) < 16:
-		if not _sync_person_variation(candidate): return false
-		candidate.schema_version = 16
-	if int(candidate.schema_version) < 17: candidate.schema_version = 17
-	if not LearningStore.initialize(candidate,fresh): return false
-	if int(candidate.schema_version) < 18: candidate.schema_version = 18
-	return People.validate(candidate.people).is_empty()
+	candidate.schema_version = previous+1
+	return true
 
 func _sync_person_variation(candidate: Dictionary) -> bool:
 	# Fixed story dossiers are authoritative for the public age and type.
