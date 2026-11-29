@@ -11,9 +11,13 @@ static func load_config() -> Dictionary:
 	return parsed if parsed is Dictionary and config_valid(parsed) else {}
 
 static func config_valid(config: Dictionary) -> bool:
+	for field: String in ["summary_minimum_width","summary_font_size"]:
+		var size_value: Variant = config.get(field)
+		if not (size_value is int or size_value is float) or size_value <= 0 or size_value != floor(float(size_value)):
+			return false
 	if config.get("version") != 1:
 		return false
-	for key: String in ["empty_title", "empty_status", "empty_advice", "queue_title", "patience_format", "source_format", "source_default", "outside_format", "requests_format", "outside_status", "request_status", "confirmation_title", "confirmation_format", "confirm", "cancel", "cancelled"]:
+	for key: String in ["empty_title", "empty_status", "empty_advice", "queue_title", "summary_separator", "patience_format", "source_format", "source_default", "outside_format", "requests_format", "outside_status", "request_status", "confirmation_title", "confirmation_format", "confirm", "cancel", "cancelled"]:
 		if not config.get(key) is String or config[key].is_empty():
 			return false
 	for key: String in ["suggestions", "sources"]:

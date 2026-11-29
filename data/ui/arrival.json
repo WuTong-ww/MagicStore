@@ -13,6 +13,9 @@
     "workshop": "去制作"
   },
   "queue_title": "候客耐心",
+  "summary_minimum_width": 360,
+  "summary_font_size": 16,
+  "summary_separator": " · ",
   "patience_format": "%s · 还可等约 %d 分钟",
   "patience_levels": [
     {

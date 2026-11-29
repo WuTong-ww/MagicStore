@@ -38,7 +38,7 @@ var daily_summary: Label
 var daily_monologue: Label
 var legacy_title: Label
 var legacy_note: Label
-var guest_profile: HBoxContainer
+var guest_profile: BoxContainer
 var daily_fonts: Dictionary = {}
 
 func _ready() -> void:
@@ -71,13 +71,14 @@ func _ready() -> void:
 	guest_picker.fit_to_longest_item = false
 	guest_picker.item_selected.connect(func(_index: int): refresh())
 	column.add_child(guest_picker)
-	var profile := HBoxContainer.new()
+	var profile := BoxContainer.new()
 	guest_profile = profile
 	profile.add_theme_constant_override("separation", 12)
 	column.add_child(profile)
 	portrait = Portrait.new()
 	portrait.custom_minimum_size = Vector2(120, 148)
 	profile.add_child(portrait)
+	_guest_summary(profile,portrait)
 	var profile_text := VBoxContainer.new()
 	profile_text.add_theme_constant_override("separation", 4)
 	profile_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -330,6 +331,19 @@ func _close_or_next_day() -> void:
 	var kind := "close_shop" if daily.get("enabled",false) and daily.get("phase") == "reception" else "next_day"
 	await host.run_action(kind)
 
+func _fit_guest_summary(entry: BoxContainer, leading: Control) -> void:
+	if not is_inside_tree() or not is_instance_valid(entry) or not is_instance_valid(leading): return
+	var metrics := preload("res://scripts/ui/viewport_metrics.gd").measure(self)
+	var reserve := leading.get_combined_minimum_size().x+entry.get_theme_constant("separation") if leading.visible else 0.0
+	entry.vertical = bool(metrics.get("short",false)) or entry.size.x-reserve < float(arrival_copy.summary_minimum_width)
+
+func _guest_summary(entry: BoxContainer, leading: Control) -> void:
+	entry.custom_minimum_size.x = float(arrival_copy.summary_minimum_width)
+	entry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	entry.resized.connect(_fit_guest_summary.bind(entry,leading))
+	leading.visibility_changed.connect(_fit_guest_summary.bind(entry,leading))
+	_fit_guest_summary(entry,leading)
+
 func _refresh_patience(people: Dictionary) -> void:
 	for child: Node in patience_list.get_children():
 		patience_list.remove_child(child)
@@ -338,8 +352,10 @@ func _refresh_patience(people: Dictionary) -> void:
 	waiting.append_array(people.get("outside_queue", []))
 	for row: Dictionary in waiting:
 		var level := ArrivalUI.patience(row)
-		var line := UI.label(str(row.get("name", "")) + " · " + ArrivalUI.patience_text(row), 14, Color(str(level.get("color", "ffffff"))))
-		var entry := HBoxContainer.new()
+		var entry := BoxContainer.new()
+		entry.name = "GuestPatienceSummary"
+		var icons := HBoxContainer.new()
+		entry.add_child(icons)
 		patience_list.add_child(entry)
 		for index: int in range(int(level.get("icon_count",0))):
 			var symbol := TextureRect.new()
@@ -349,8 +365,17 @@ func _refresh_patience(people: Dictionary) -> void:
 			symbol.custom_minimum_size = Vector2.ONE*float(UI.Style.load_config().metrics.icon_size)
 			symbol.modulate = Color(str(level.color))
 			symbol.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			entry.add_child(symbol)
-		entry.add_child(line)
+			icons.add_child(symbol)
+		var phrases := HFlowContainer.new()
+		phrases.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var words := PackedStringArray([str(row.get("name",""))])
+		words.append_array(ArrivalUI.patience_text(row).split(str(arrival_copy.summary_separator),false))
+		for word: String in words:
+			var phrase := UI.label(word,int(arrival_copy.summary_font_size),Color(str(level.color)))
+			phrase.autowrap_mode = TextServer.AUTOWRAP_OFF
+			phrases.add_child(phrase)
+		entry.add_child(phrases)
+		_guest_summary(entry,icons)
 	for key: String in ["outside_queue", "appointment_requests"]:
 		var count: int = people.get(key, []).size()
 		if count > 0:

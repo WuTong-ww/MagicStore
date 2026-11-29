@@ -54,4 +54,4 @@ static func open(authored_base: Dictionary) -> Dictionary:
 	policy.copy.angles = {}
 	for id: String in Clues.TOPICS:
 		policy.copy.angles[id] = old.value.copy.angle.duplicate(true)
-	return {"success":true,"policy":policy,"codecs":{"fallback_v1":FallbackCodec.new(old.value,authored_base.decks,schema),"model_v1":full},"schema":schema}
+	return {"success":true,"policy":policy,"codecs":{"fallback_v1":FallbackCodec.new(old.value,authored_base.decks,schema),"model_v1":full},"schema":schema,"fixed":fixed}

@@ -101,7 +101,16 @@ func run() -> void:
 	bad.active_visit_id = "orphan"
 	check(not saves.validate_snapshot(bad).success, "invalid visit reference rejected")
 	var primary: String = test_dir + "/" + first_id + ".json"
+	check(saves.write_save(before).success, "prime the last-validated primary and backup")
+	var intact := FileAccess.get_file_as_bytes(primary)
+	var changed := intact.duplicate()
+	changed[0] = 91 # Same length on disk, invalid JSON envelope.
 	var file := FileAccess.open(primary, FileAccess.WRITE)
+	file.store_buffer(changed)
+	file.close()
+	check(not act("rest").success and gs.snapshot() == before, "same-length corruption blocks the action and its publication")
+	check(FileAccess.get_file_as_bytes(primary) == changed, "the damaged bytes remain available for explicit recovery")
+	file = FileAccess.open(primary, FileAccess.WRITE)
 	file.store_string("broken JSON")
 	file.close()
 	var damaged: Dictionary = saves.read_save(first_id)

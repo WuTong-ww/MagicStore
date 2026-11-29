@@ -15,7 +15,7 @@ const DeductionBoard = preload("res://scripts/divination/deduction_board.gd")
 const StoryContent = preload("res://scripts/story/story_content.gd")
 const StoryProgress = preload("res://scripts/story/story_progress.gd")
 const LearningRules = preload("res://scripts/learning/learning_rules.gd")
-var learning_config: Dictionary = LearningRules.load_config()
+var learning_config: Dictionary
 const ACTIONS := [
 	"quote_service", "settle_service", "cancel_service", "learn_method", "note_hypothesis",
 	"record_prediction", "give_advice", "buy_case_item", "use_case_item", "receive_feedback",
@@ -27,7 +27,7 @@ const ACTIONS := [
 var data: Dictionary
 var base: Dictionary
 var _base_catalog: Dictionary
-var board_config: Dictionary = CaseSchema.load_rules()
+var board_config: Dictionary
 var case_definitions: Dictionary = {}
 var verified_bindings: Dictionary = {}
 var _definition_save_id := ""
@@ -39,11 +39,14 @@ static func advice_style_options() -> Dictionary:
 		return {}
 	return {"styles":rules.styles.duplicate(true),"default_style":rules.default_style,"heading":rules.copy.advice_style_heading}
 
-func _init(catalog: Dictionary, content: Dictionary) -> void:
+func _init(catalog: Dictionary, content: Dictionary, load_defaults: bool = true) -> void:
 	data = catalog
 	_base_catalog = catalog.duplicate(true)
 	base = content
-	case_definitions = CaseSchema.load_all(catalog)
+	if load_defaults:
+		board_config = CaseSchema.load_rules()
+		learning_config = LearningRules.load_config()
+		case_definitions = CaseSchema.load_all(catalog)
 
 func sync_generated(state: Dictionary) -> bool:
 	var projected := SnapshotCatalog.build(state,_base_catalog)
@@ -73,8 +76,9 @@ func definitions_for(state: Dictionary) -> Dictionary:
 	return projected.definitions if projected.get("success",false) else {}
 
 func candidate_for(state: Dictionary) -> Dictionary:
-	var proposed = get_script().new(_base_catalog.duplicate(true),base.duplicate(true))
-	# Tests and debug flows deliberately override this field; keep exact settings.
+	# sync_generated validates the fixed cases once alongside the candidate's generated cases.
+	var proposed = get_script().new(_base_catalog,base.duplicate(true),false)
+	# Preserve the active settings, including explicit debug overrides.
 	proposed.board_config = board_config.duplicate(true)
 	proposed.learning_config = learning_config.duplicate(true)
 	if not proposed.sync_generated(state):

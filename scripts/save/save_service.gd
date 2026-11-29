@@ -28,6 +28,14 @@ const StoryProgress = preload("res://scripts/story/story_progress.gd")
 const SHOP_ACTIONS := ["procure_item", "receive_material_gift", "gather_material", "sell_material", "register_demand", "research_recipe", "craft_item", "craft_finalize", "sell_product", "use_product", "review_case", "use_unlocked_option", "start_arrival", "book_arrival", "save_appearance", "wait", "admit_generated_person", "invite_contact"]
 var base_dir: String = "user://saves"
 var _divination_data: Dictionary = {}
+const Perf = preload("res://scripts/ui/r4_performance.gd")
+# Only retain hashes for the most recently written physical save and its backup.
+# Every reuse recomputes the hash on disk, even for same-length replacements.
+var _proof_path := ""
+var _primary_proof: Dictionary = {}
+var _backup_proof: Dictionary = {}
+var _sampling_write := false
+var _phase_usec: Dictionary = {}
 ## Deterministic test seam: fail before touching any file. Never enabled by UI.
 var fail_next_write: bool = false
 var fail_next_delete: bool = false
@@ -176,7 +184,26 @@ func delete_save(save_id: String) -> Dictionary:
 
 
 func write_save(snapshot: Dictionary) -> Dictionary:
+	_sampling_write = Perf.enabled()
+	if not _sampling_write:
+		return _write_snapshot(snapshot)
+	_phase_usec = {"serialize":0,"validate":0,"primary":0,"backup":0,"readback":0,"file_sync":0}
+	var outcome := _write_snapshot(snapshot)
+	_sampling_write = false
+	Perf.save_phases(_phase_usec,outcome.success)
+	return outcome
+
+func _sample_start() -> int:
+	return Time.get_ticks_usec() if _sampling_write else 0
+
+func _sample_end(label: String, start: int, nested: int = 0) -> void:
+	if start > 0:
+		_phase_usec[label] += maxi(0,Time.get_ticks_usec()-start-nested)
+
+func _write_snapshot(snapshot: Dictionary) -> Dictionary:
+	var started := _sample_start()
 	var checked := validate_snapshot(snapshot)
+	_sample_end("validate",started)
 	if not checked.success:
 		return checked
 	if fail_next_write:
@@ -188,10 +215,15 @@ func write_save(snapshot: Dictionary) -> Dictionary:
 	var path := _path(snapshot.save_id)
 	var temporary := path + ".tmp"
 	var backup := path + ".bak"
+	if _proof_path != path:
+		_proof_path = path
+		_primary_proof = {}
+		_backup_proof = {}
+	var prior := {}
 	# A damaged primary must be explicitly restored, never quietly overwritten.
 	if FileAccess.file_exists(path):
-		var existing := _read_file(path, snapshot.save_id)
-		if not existing.success:
+		prior = _known_or_validated(path,snapshot.save_id,_primary_proof)
+		if prior.is_empty():
 			return _failure("SAVE_CORRUPT", "原存档无法校验，请先在存档选择中恢复备份。")
 	var staged := _write_checked(temporary, snapshot)
 	if not staged.success:
@@ -199,25 +231,33 @@ func write_save(snapshot: Dictionary) -> Dictionary:
 	# Prepare and verify a complete backup before replacing the primary. Never
 	# replace a good backup with unreadable bytes or an incomplete candidate.
 	if FileAccess.file_exists(path):
+		started = _sample_start()
+		var readback_before := int(_phase_usec.get("readback",0))
 		var backup_temp := backup + ".tmp"
 		if DirAccess.copy_absolute(path, backup_temp) != OK:
 			return _failure("SAVE_WRITE_FAILED", "无法准备备份，本次动作未完成。请检查磁盘和权限。")
-		if not _read_file(backup_temp, snapshot.save_id).success:
+		if not _matches_file(backup_temp,prior):
 			return _failure("SAVE_WRITE_FAILED", "备份校验失败，本次动作未完成。旧存档仍保留。")
 		# Preserve the previous good backup before Windows replaces its filename.
 		# The guard is also discoverable if a failed rename removes .bak.
-		if _read_file(backup, snapshot.save_id).success:
-			if DirAccess.copy_absolute(backup, backup + ".guard.tmp") != OK or not _read_file(backup + ".guard.tmp", snapshot.save_id).success:
+		var previous_backup := _known_or_validated(backup,snapshot.save_id,_backup_proof)
+		if not previous_backup.is_empty():
+			if DirAccess.copy_absolute(backup, backup + ".guard.tmp") != OK or not _matches_file(backup+".guard.tmp",previous_backup):
 				return _failure("SAVE_WRITE_FAILED", "无法保护现有备份，本次动作未完成。")
 			if DirAccess.rename_absolute(backup + ".guard.tmp", backup + ".guard") != OK:
 				return _failure("SAVE_WRITE_FAILED", "无法保护现有备份，本次动作未完成。")
 		if DirAccess.rename_absolute(backup_temp, backup) != OK:
 			return _failure("SAVE_WRITE_FAILED", "无法更新备份，本次动作未完成。旧存档仍保留。")
+		_backup_proof = prior
+		_sample_end("backup",started,int(_phase_usec.get("readback",0))-readback_before)
 	# Godot's rename overwrites an existing file on Windows. If replacement is
 	# interrupted, the verified backup remains available for explicit recovery.
+	started = _sample_start()
 	if DirAccess.rename_absolute(temporary, path) != OK:
 		_restore_missing_primary(path, snapshot.save_id)
 		return _failure("SAVE_WRITE_FAILED", "无法提交存档，本次动作未完成；如原档缺失可恢复备份。")
+	_sample_end("primary",started)
+	_primary_proof = staged.proof
 	return _success("已保存。")
 
 
@@ -512,7 +552,30 @@ func _validate(s: Dictionary) -> String:
 	return StoryProgress.validate(s,current_data,StoryContent.load_config()) if int(s.schema_version) >= 12 else ""
 
 
-func _read_file(path: String, expected_id: String) -> Dictionary:
+func _matches_file(path: String, proof: Dictionary) -> bool:
+	if proof.is_empty() or not FileAccess.file_exists(path): return false
+	var started := _sample_start()
+	var file := FileAccess.open(path,FileAccess.READ)
+	if file == null: return false
+	var size_matches := file.get_length() == int(proof.size_bytes)
+	file.close()
+	var matches: bool = size_matches and FileAccess.get_sha256(path) == proof.sha256
+	_sample_end("readback",started)
+	return matches
+
+func _known_or_validated(path: String, id: String, known: Dictionary) -> Dictionary:
+	if _matches_file(path,known): return known
+	if not FileAccess.file_exists(path): return {}
+	var loaded := _read_file(path,id,true)
+	return loaded.get("proof",{})
+
+func _read_file(path: String, expected_id: String, capture_proof: bool = false) -> Dictionary:
+	var started := _sample_start()
+	var result := _decode_file(path,expected_id,capture_proof)
+	_sample_end("readback",started)
+	return result
+
+func _decode_file(path: String, expected_id: String, capture_proof: bool) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return _failure("SAVE_MISSING", "未找到存档。可选择其他存档、恢复备份或新建独立存档。")
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -521,8 +584,12 @@ func _read_file(path: String, expected_id: String) -> Dictionary:
 	if file.get_length() > MAX_BYTES:
 		file.close()
 		return _failure("SAVE_CORRUPT", "存档超过允许大小，请保留文件以便检查。")
-	var encoded := file.get_as_text()
+	var length := file.get_length()
+	var bytes := file.get_buffer(length)
 	file.close()
+	if bytes.size() != length:
+		return _failure("SAVE_READ_FAILED", "无法读取存档，请检查文件权限。")
+	var encoded := bytes.get_string_from_utf8()
 	var envelope_json := JSON.new()
 	if envelope_json.parse(encoded) != OK:
 		return _failure("SAVE_CORRUPT", "存档 JSON 无法解析。")
@@ -544,6 +611,7 @@ func _read_file(path: String, expected_id: String) -> Dictionary:
 	if state.save_id != expected_id:
 		return _failure("SAVE_CORRUPT", "文件名与存档编号不一致。")
 	var result := _success("已读取存档。")
+	if capture_proof: result["proof"] = _proof(bytes)
 	result["state"] = _normalize_numbers(state)
 	return result
 
@@ -555,25 +623,41 @@ func _read_backup(save_id: String) -> Dictionary:
 	return _read_file(_path(save_id) + ".bak.guard", save_id)
 
 
+func _proof(bytes: PackedByteArray) -> Dictionary:
+	var hash_context := HashingContext.new()
+	hash_context.start(HashingContext.HASH_SHA256)
+	hash_context.update(bytes)
+	return {"size_bytes":bytes.size(),"sha256":hash_context.finish().hex_encode()}
+
 func _write_checked(path: String, snapshot: Dictionary) -> Dictionary:
 	# Arrival expectations contain fractional coefficients. Preserve their exact
 	# floating-point value so reloading cannot change a committed day plan.
+	var started := _sample_start()
 	var payload := JSON.stringify(snapshot, "", true, true)
-	var encoded := JSON.stringify({"format": ENVELOPE_FORMAT, "payload": payload, "sha256": payload.sha256_text()}, "\t")
-	if encoded.to_utf8_buffer().size() > MAX_BYTES:
+	var bytes := JSON.stringify({"format":ENVELOPE_FORMAT,"payload":payload,"sha256":payload.sha256_text()}).to_utf8_buffer()
+	var proof := _proof(bytes)
+	var byte_count := bytes.size()
+	_sample_end("serialize",started)
+	if byte_count > MAX_BYTES:
 		return _failure("SAVE_WRITE_FAILED", "存档超过允许大小，未提交本次动作。")
+	started = _sample_start()
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		return _failure("SAVE_WRITE_FAILED", "无法写入临时存档，请检查磁盘空间与权限后重试。")
-	file.store_string(encoded)
+	file.store_buffer(bytes)
+	_sample_end("primary",started)
+	started = _sample_start()
 	file.flush()
 	var write_error := file.get_error()
 	file.close()
+	_sample_end("file_sync",started)
 	if write_error != OK:
 		return _failure("SAVE_WRITE_FAILED", "存档写入未完成，本次动作未提交。")
-	if not _read_file(path, snapshot.save_id).success:
+	if not _matches_file(path,proof):
 		return _failure("SAVE_WRITE_FAILED", "临时存档校验失败，本次动作未提交。")
-	return _success("临时文件已校验。")
+	var result := _success("临时文件已校验。")
+	result["proof"] = proof
+	return result
 
 
 func _restore_missing_primary(path: String, save_id: String) -> void:

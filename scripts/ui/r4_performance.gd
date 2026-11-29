@@ -31,8 +31,41 @@ static func record(kind: String, label: String, started: int, success: bool = tr
 	print(str(_config.trace_prefix)+JSON.stringify(row))
 	_send([row])
 	return row
+static func save_phases(microseconds: Dictionary, success: bool) -> void:
+	if not _active: return
+	var rows: Array[Dictionary] = []
+	for key: String in microseconds:
+		if _record_count >= int(_config.max_records): break
+		_record_count += 1
+		rows.append({"kind":"component","label":"save_"+key,"ms":float(microseconds[key])/1000.0,"success":success,"draw_calls":int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),"frame_ms":float(Performance.get_monitor(Performance.TIME_PROCESS))*1000.0})
+	_send(rows)
+
 static func section(label: String, started: int) -> void:
 	if _detail: record("component",label,started)
+func _observe_web_sync() -> void:
+	# Measure browser persistence separately from Godot FileAccess.flush().
+	# Only timings from this benchmark's own userfs transactions leave the page.
+	var bridge: Object = Engine.get_singleton("JavaScriptBridge")
+	bridge.call("eval","""(() => {
+		if (window.__r4DbTiming || typeof IDBDatabase === 'undefined') return;
+		window.__r4DbTiming = true;
+		const transaction = IDBDatabase.prototype.transaction;
+		IDBDatabase.prototype.transaction = function(...args) {
+			const start = performance.now();
+			const tx = transaction.apply(this, args);
+			if (!this.name.startsWith('/userfs') || tx.mode !== 'readwrite') return tx;
+			const finish = (success) => {
+				const row = {kind:'component',label:'indexeddb_commit',ms:performance.now()-start,success,draw_calls:0,frame_ms:0};
+				window.r4perf = window.r4perf || [];
+				window.r4perf.push(row);
+				fetch('/__r4perf',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify([row])}).catch(()=>{});
+			};
+			tx.addEventListener('complete',()=>finish(true),{once:true});
+			tx.addEventListener('abort',()=>finish(false),{once:true});
+			return tx;
+		};
+	})()""",true)
+
 func _ready() -> void:
 	var value: Variant = Config.load_config()
 	if not valid(value): return
@@ -51,7 +84,9 @@ func _ready() -> void:
 	elif "--r4-perf" in OS.get_cmdline_user_args():
 		_active = true
 		_detail = "--r4-detail" in OS.get_cmdline_user_args()
-	if benchmark: run_benchmark.call_deferred()
+	if benchmark:
+		_observe_web_sync()
+		run_benchmark.call_deferred()
 func presented(kind: String, label: String, started: int, success: bool = true, input_started: int = 0) -> void:
 	if started <= 0: return
 	if DisplayServer.get_name() == "headless": await get_tree().process_frame

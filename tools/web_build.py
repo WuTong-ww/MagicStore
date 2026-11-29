@@ -43,7 +43,7 @@ def references(root):
 def excluded(path,optimized,refs,music):
     name=path.as_posix()
     if any(p.startswith('.') for p in path.parts) or path.suffix in ('.key','.pem','.env','.cfg'): return True
-    if name.startswith(('assets/_incoming/','data/art/','scripts/dev/')) or name=='assets/ART_ASSET_MANIFEST.json': return True
+    if name.startswith(('assets/_incoming/','data/art/','scripts/dev/','scenes/dev/')) or name=='assets/ART_ASSET_MANIFEST.json': return True
     if name.startswith('data/build/') or name=='data/web_audio_build.json': return True
     if name.startswith('assets/audio/music/') and not music: return True
     if name.startswith('assets/audio/music/') and isinstance(music,set):
