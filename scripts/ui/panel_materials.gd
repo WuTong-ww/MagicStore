@@ -85,9 +85,7 @@ static func config_valid(value: Variant) -> bool:
 	return _keys(value.copy,["missing"]) and value.copy.missing is String and not value.copy.missing.strip_edges().is_empty()
 
 static func load_config() -> Dictionary:
-	if not FileAccess.file_exists(PATH): return {}
-	var value: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
-	return value.duplicate(true) if config_valid(value) else {}
+	return preload("res://scripts/ui/packed_ui_data.gd").load_web(PATH,config_valid)
 
 static func asset_status(id: String, config: Dictionary = {}) -> Dictionary:
 	if config.is_empty(): config = load_config()
@@ -213,7 +211,7 @@ static func apply_evidence(button: BaseButton, public_kind: String, key: String 
 	var variant: String = config.evidence[kind]
 	var result := _apply_button_asset(button,str(config.roles.smalltag.variants[variant]),"evidence_"+kind,config)
 	_bind_resize(button,"material_pivot_sync",_sync_pivot.bind(button))
-	button.rotation_degrees = _stable_angle(key,config,float(config.effects.candidate_degrees))
+	_bind_static_angle(button,_stable_angle(key,config,float(config.effects.candidate_degrees)))
 	button.set_meta("material_variant",variant)
 	button.set_meta("render_role","smalltag")
 	return result
@@ -247,7 +245,7 @@ static func apply_candidate(button: BaseButton, key: String = "", selected: bool
 	var result := _apply_button_asset(button,"paper_cream","candidate",config)
 	button.set_meta("render_role","paper")
 	_bind_resize(button,"material_pivot_sync",_sync_pivot.bind(button))
-	button.rotation_degrees = _stable_angle(key,config,float(config.effects.candidate_degrees))
+	_bind_static_angle(button,_stable_angle(key,config,float(config.effects.candidate_degrees)))
 	button.set_meta("material_selected",selected)
 	var remembered: Variant = button.get_meta("material_stamp_node") if button.has_meta("material_stamp_node") else null
 	var stamp: Control = remembered if is_instance_valid(remembered) and remembered is Control and remembered.get_parent() == button else button.get_node_or_null("MaterialSelectionStamp") as Control
@@ -329,6 +327,30 @@ static func _bind_resize(control: Control, key: String, callback: Callable) -> v
 static func _sync_pivot(control: Variant) -> void:
 	if is_instance_valid(control) and control is Control: control.pivot_offset = control.size/2.0
 
+static func _bind_static_angle(button: BaseButton, angle: float) -> void:
+	button.set_meta("material_static_angle",angle)
+	button.rotation_degrees = angle
+	_install_static_angle.call_deferred(weakref(button))
+
+static func _install_static_angle(reference: WeakRef) -> void:
+	var button: BaseButton = reference.get_ref()
+	if not is_instance_valid(button) or not button.is_inside_tree(): return
+	var container := button.get_parent() as Container
+	if container != null and not container.get_meta("material_angles_bound",false):
+		container.sort_children.connect(_queue_container_angles.bind(weakref(container)))
+		container.set_meta("material_angles_bound",true)
+	_restore_static_angle(reference)
+
+static func _queue_container_angles(reference: WeakRef) -> void:
+	var container: Container = reference.get_ref()
+	if not is_instance_valid(container): return
+	for child: Node in container.get_children():
+		if child is BaseButton and child.has_meta("material_static_angle"): _restore_static_angle.call_deferred(weakref(child))
+
+static func _restore_static_angle(reference: WeakRef) -> void:
+	var button: BaseButton = reference.get_ref()
+	if is_instance_valid(button) and button.is_inside_tree() and not button.is_queued_for_deletion(): button.rotation_degrees = float(button.get_meta("material_static_angle",0.0))
+
 static func _sync_stamp(button: Variant, stamp: Variant, size: Array) -> void:
 	if not is_instance_valid(button) or not is_instance_valid(stamp) or not button is BaseButton or not stamp is Control or stamp.get_parent() != button: return
 	stamp.size = Vector2(size[0],size[1])
@@ -338,7 +360,7 @@ static func _sync_stamp(button: Variant, stamp: Variant, size: Array) -> void:
 static func _sync_card(button: Variant, art: Variant, shadow: Variant, config: Dictionary) -> void:
 	if not is_instance_valid(button) or not is_instance_valid(art) or not is_instance_valid(shadow) or not button is BaseButton or not art is TextureRect or not shadow is Panel: return
 	art.pivot_offset = Vector2(art.size.x/2.0,art.size.y)
-	art.scale.y = config.effects.card_y_scale
+	art.scale.y = 1.0 if art.get_meta("case_card_ratio",false) else float(config.effects.card_y_scale)
 	shadow.size = Vector2(art.size.x*float(config.effects.contact_shadow_width_ratio),float(config.effects.contact_shadow_height))
 	shadow.position = art.position+Vector2((art.size.x-shadow.size.x)/2.0,art.size.y-shadow.size.y/2.0)
 
@@ -348,8 +370,8 @@ static func apply_tarot_card(button: BaseButton, art: TextureRect, _key: String 
 	for state: String in ["normal","hover","pressed","disabled","focus"]: button.add_theme_stylebox_override(state,StyleBoxEmpty.new())
 	button.set_meta("material_role","tarot_card")
 	art.pivot_offset = Vector2(art.size.x/2.0,art.size.y)
-	art.scale.y = config.effects.card_y_scale
-	art.set_meta("material_card_y_scale",config.effects.card_y_scale)
+	art.scale.y = 1.0 if art.get_meta("case_card_ratio",false) else float(config.effects.card_y_scale)
+	art.set_meta("material_card_y_scale",art.scale.y)
 	var shadow := button.get_node_or_null("MaterialContactShadow") as Panel
 	if shadow == null:
 		shadow = Panel.new()
