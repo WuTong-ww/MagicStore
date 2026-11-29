@@ -24,6 +24,7 @@
 | 6 完整测试与停止记录 | `132e725` |
 | 6 用户授权的 LF／CRLF 修复 | `6f17bba` |
 | 7 封面输入合并 | `06bd749` |
+| 7 接入封面与标准完整回归 | `2c0193a` |
 
 ## 待处理清单
 
@@ -288,3 +289,13 @@
 | 封面回归 | `tests/art/test_cover_integration.py`、`tests/art/test_polish_manifest.py`、`tests/integration/cover_title.gd`、`tests/integration/title_ui.gd`、`tests/suites/r4_cover.txt` |
 | 旧档投影夹具 | `tests/divination/event_migration.gd`、`tests/shop/integration.gd`、`tests/integration/appearance_migration.gd`、`tests/integration/case_migration.gd`、`tests/integration/daily_loop_migration.gd`、`tests/integration/family_migration.gd`、`tests/integration/past_lives_migration.gd`、`tests/integration/shop_content_migration.gd` |
 | 导出与文档 | `.gitattributes`、`scripts/dev/run.ps1`、`docs/third-party.md`、`docs/features.md`、`docs/codex/PROGRESS.md`、本审阅包 |
+
+## 阶段 8 预览发布
+
+阶段 7 已提交 `2c0193a`。复制第三轮预览流程为 `.github/workflows/round4-pages.yml`，推送触发仅限 `codex/round4`，构建渠道固定 `preview`。保留现有四首已核验音乐的解密与实包检查，沿用 `magicstore-pages-root-and-preview` 排队发布，并由 `tools/merge_pages.py` 恢复当前正式站、校验全部保留文件，再替换预览目录。工作流的分支、渠道、并发、清洁检出、音乐与保留渠道六项本机配置检查通过。
+
+既有 `github-pages` 环境只允许 `codex/round3`、`codex/web-playtest` 和 `main`。按本轮发布授权新增精确的 `codex/round4` branch 规则，ID 为 `68774338`；三条原规则的 ID、名称与类型逐项保持。修改后第一次回读未显示新增项，随后独立只读请求已确认四条现存规则，未重复发送修改。
+
+发布前正式站基线为 `02d1d423aba4741c929acb1b2542a818ff939ef9`、16 个文件；原预览为 `091e0fe0498a1ac19a7f0affb36b46cb90ba02ef`。原始清单位于 `.tools/r4-release/site-before.json`，SHA256 为 `9d3e6044fe260e97927ce266661c0b4e7870e4edeeb93d5e07a50e36d4879b58`。当前已满足阶段 7 门槛，准备推送后等待工作流和公开浏览器验收。
+
+预览验收地址：[第四轮预览](https://wutong-ww.github.io/MagicStore/preview/)。
