@@ -1,4 +1,5 @@
 extends SceneTree
+const DetailsProjection = preload("res://tests/fixtures/person_details_projection.gd")
 var checks := 0
 var failures := 0
 var game: Node
@@ -54,8 +55,10 @@ func run() -> void:
 				old.processed_actions.erase(action_id)
 	# This historical version projection excludes future birth-policy fields.
 	old.people.erase("birth_identity_version")
+	old.people.erase("nationality_version")
 	for profile: Dictionary in old.people.profiles.values():
 		profile.erase("birth_identity")
+		profile.erase("nationality")
 	old.schema_version = 10
 	old.erase("story")
 	old.divination = historical_divination(old.divination)
@@ -69,7 +72,8 @@ func run() -> void:
 	check(migrated.schema_version==saves.CURRENT_SCHEMA and migrated.divination.settings=={"free_question":false},"schema11 migration defaults free question to false")
 	for key: String in ["save_id","name","state_version","clock_minutes","player","npcs","visits","processed_actions","active_visit_id"]:
 		check(migrated[key]==old[key],"migration preserves historic "+key)
-	var historical_people: Dictionary = migrated.people.duplicate(true)
+	check(saves.validate_snapshot(migrated).success,"current migrated metadata validates before comparing historical fields")
+	var historical_people: Dictionary = DetailsProjection.before16(migrated.people,old.people)
 	check(historical_people.get("birth_identity_version",0)==1,"migration adds the checked birth-policy marker")
 	historical_people.erase("birth_identity_version")
 	check(historical_people==old.people and migrated.shop==old.shop,"migration preserves identities, rewards and inventory")

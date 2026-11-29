@@ -78,10 +78,10 @@ func run() -> void:
 		await settle()
 		check_title_bounds()
 		await clear_highlights()
-		check(is_zero_approx(title.window_glow.modulate.a),"dusk starts with the actual independent light hidden")
+		check(is_zero_approx(title.window_glow.modulate.a) and title.window_glow.texture == null and title.layer_nodes.is_empty(),"cover background has no leftover S01 glow, canopy or hanging sign")
 		await capture("dusk-unlit")
 		await hover(title.buttons["new"])
-		check(title.window_glow.modulate.a > 0,"start hover reveals independent window glow after tween")
+		check(title.title_visual is Label and title.title_visual.text == config.copy.title and title.title_visual.get_theme_font("font").resource_path == config.assets.font and title._hovered.get("new",false),"real start hover retains the dynamic Chinese heading and configured calligraphy font")
 		await capture("hover-window-lit")
 		check(game.snapshot() == original,"hover and resizing never save, tick game time or disclose a note")
 	if input_failed or failures:

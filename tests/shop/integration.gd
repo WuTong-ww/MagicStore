@@ -162,9 +162,11 @@ func _arrival_schema_migration() -> void:
 				legacy.processed_actions.erase(action_id)
 	# Project only the future birth-policy fields out of this synthetic v3 input.
 	legacy.people.erase("birth_identity_version")
+	legacy.people.erase("nationality_version")
 	for profile: Dictionary in legacy.people.profiles.values():
 		profile.erase("birth_identity")
-	check(not legacy.people.has("birth_identity_version") and legacy.people.profiles.values().all(func(profile: Dictionary) -> bool: return not profile.has("birth_identity")),"G1 synthetic v3 people excludes future birth fields")
+		profile.erase("nationality")
+	check(not legacy.people.has("birth_identity_version") and not legacy.people.has("nationality_version") and legacy.people.profiles.values().all(func(profile: Dictionary) -> bool: return not profile.has("birth_identity") and not profile.has("nationality")),"G1 synthetic v3 people excludes future birth and nationality fields")
 	legacy.schema_version = 3
 	check(not legacy.divination.has("emergent_cases") or legacy.divination.get("emergent_cases")=={"version":1,"instances":{}},"historical projection retains no populated schema14 ordinary-case namespace")
 	legacy.divination.erase("emergent_cases")

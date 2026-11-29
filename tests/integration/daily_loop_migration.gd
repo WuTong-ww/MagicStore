@@ -1,4 +1,5 @@
 extends SceneTree
+const DetailsProjection = preload("res://tests/fixtures/person_details_projection.gd")
 var checks := 0
 var failures := 0
 var game: Node
@@ -23,8 +24,10 @@ func run() -> void:
 	var old: Dictionary = game.snapshot()
 	# A synthetic schema9 fixture cannot contain future birth-policy fields.
 	old.people.erase("birth_identity_version")
+	old.people.erase("nationality_version")
 	for profile: Dictionary in old.people.profiles.values():
 		profile.erase("birth_identity")
+		profile.erase("nationality")
 	old.schema_version = 9
 	check(not old.divination.has("emergent_cases") or old.divination.get("emergent_cases")=={"version":1,"instances":{}},"historical projection retains no populated schema14 ordinary-case namespace")
 	old.divination.erase("emergent_cases")
@@ -61,8 +64,10 @@ func active_schema9() -> void:
 				old.processed_actions.erase(action_id)
 	# A synthetic schema9 fixture cannot contain future birth-policy fields.
 	old.people.erase("birth_identity_version")
+	old.people.erase("nationality_version")
 	for profile: Dictionary in old.people.profiles.values():
 		profile.erase("birth_identity")
+		profile.erase("nationality")
 	old.schema_version = 9
 	check(not old.divination.has("emergent_cases") or old.divination.get("emergent_cases")=={"version":1,"instances":{}},"historical projection retains no populated schema14 ordinary-case namespace")
 	old.divination.erase("emergent_cases")
@@ -76,7 +81,8 @@ func active_schema9() -> void:
 	check(migrated.schema_version == SaveService.CURRENT_SCHEMA and migrated.daily_loop.phase == "reception" and migrated.active_visit_id == old.active_visit_id,"migration adopts the real active visit without a morning lock")
 	for key: String in ["player","npcs","clock_minutes","visits","processed_actions"]:
 		check(migrated[key] == old[key],"migration preserves exact historic "+key)
-	var historical_people: Dictionary = migrated.people.duplicate(true)
+	check(saves.validate_snapshot(migrated).success,"current active-visit metadata validates before comparing historical fields")
+	var historical_people: Dictionary = DetailsProjection.before16(migrated.people,old.people)
 	check(historical_people.get("birth_identity_version",0)==1,"migration adds the checked birth-policy marker")
 	historical_people.erase("birth_identity_version")
 	var historical_divination: Dictionary = migrated.divination.duplicate(true)
@@ -114,8 +120,10 @@ func crowded_schema9() -> void:
 				old.processed_actions.erase(action_id)
 	# A synthetic schema9 fixture cannot contain future birth-policy fields.
 	old.people.erase("birth_identity_version")
+	old.people.erase("nationality_version")
 	for profile: Dictionary in old.people.profiles.values():
 		profile.erase("birth_identity")
+		profile.erase("nationality")
 	old.schema_version = 9
 	check(not old.divination.has("emergent_cases") or old.divination.get("emergent_cases")=={"version":1,"instances":{}},"historical projection retains no populated schema14 ordinary-case namespace")
 	old.divination.erase("emergent_cases")
@@ -137,7 +145,8 @@ func crowded_schema9() -> void:
 	var sha := FileAccess.get_sha256(path)
 	game.daily_loop_config.enabled = true
 	check((await act("load_game",{"save_id":old.save_id})).success,"a historically full day loads without rewriting bytes")
-	var historical_people: Dictionary = game.state.people.duplicate(true)
+	check(saves.validate_snapshot(game.state).success,"current full-day metadata validates before comparing historical fields")
+	var historical_people: Dictionary = DetailsProjection.before16(game.state.people,old.people)
 	check(historical_people.get("birth_identity_version",0)==1,"full-day migration adds the checked birth-policy marker")
 	historical_people.erase("birth_identity_version")
 	check(historical_people == old.people and FileAccess.get_sha256(path) == sha,"full-day migration preserves every old person and arrival")
@@ -153,8 +162,9 @@ func crowded_schema9() -> void:
 	check(game.state.people.days == old.people.days,"old traffic plan is never recalculated")
 	for id: String in old.people.arrivals:
 		check(game.state.people.arrivals[id] == old.people.arrivals[id],"original arrival remains byte-equivalent after the new day / "+id)
+	var historical_after: Dictionary = DetailsProjection.before16(game.state.people,old.people)
 	for id: String in old.people.profiles:
-		var profile: Dictionary = game.state.people.profiles[id]
+		var profile: Dictionary = historical_after.profiles[id]
 		check(profile.name == old.people.profiles[id].name and profile.appearance == old.people.profiles[id].appearance and profile.origin == old.people.profiles[id].origin,"old name, origin and appearance never reroll / "+id)
 		if not game.state.visits.any(func(visit: Dictionary) -> bool: return visit.npc_id == id):
 			check(profile == old.people.profiles[id],"unvisited old profile is unchanged / "+id)

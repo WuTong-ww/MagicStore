@@ -5,6 +5,7 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 from pck_audit import audit_public
 import web_audio
+import web_cover
 
 ROOT=Path(__file__).resolve().parents[1]
 RUNTIME=('assets','data','scenes','scripts','themes','shaders','web')
@@ -43,7 +44,7 @@ def references(root):
 def excluded(path,optimized,refs,music):
     name=path.as_posix()
     if any(p.startswith('.') for p in path.parts) or path.suffix in ('.key','.pem','.env','.cfg'): return True
-    if name.startswith(('assets/_incoming/','data/art/','scripts/dev/','scenes/dev/')) or name=='assets/ART_ASSET_MANIFEST.json': return True
+    if name.startswith(('assets/_incoming/','assets/cover/','data/art/','scripts/dev/','scenes/dev/','web/icons/')) or name=='assets/ART_ASSET_MANIFEST.json': return True
     if name.startswith('data/build/') or name=='data/web_audio_build.json': return True
     if name.startswith('assets/audio/music/') and not music: return True
     if name.startswith('assets/audio/music/') and isinstance(music,set):
@@ -109,7 +110,7 @@ def build(variant='preview',baseline=False,music=False,attempt=''):
             content=re.sub(r'compress/lossy_quality=[0-9.]+','compress/lossy_quality=0.78',content)
             path.write_text(content,encoding='utf8'); compressed.append(original.relative_to(stage).as_posix())
     copy=json.loads((ROOT/'web/copy.json').read_text(encoding='utf8')); assert copy_valid(copy)
-    shell=(ROOT/'web/shell.html').read_text(encoding='utf8')
+    shell=web_cover.shell_values((ROOT/'web/shell.html').read_text(encoding='utf8'),variant)
     shell=shell.replace('$R3_FAILURE_JSON',json.dumps(copy['copy']['failure'],ensure_ascii=True))
     for key,value in copy['copy'].items(): shell=shell.replace('$R3_'+key.upper(),html.escape(value))
     # Keep the existing production root mount so its previous saves remain visible.
@@ -136,7 +137,7 @@ variant/extensions_support=false
 variant/thread_support=false
 vram_texture_compression/for_desktop=false
 vram_texture_compression/for_mobile=false
-html/export_icon=true
+html/export_icon=false
 html/custom_html_shell="res://web/shell.html"
 html/canvas_resize_policy=2
 html/focus_canvas_on_start=true
@@ -160,8 +161,9 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
         stages.append(run_engine(engine,pack_root,env,'pack-smoke',pack_args,area))
     shutil.copy2(str(ROOT/'web/wheel-focus.js'),str(output/'wheel-focus.js'))
     export_loading_font(copy,output/'loading.woff2')
+    web_cover.copy_public_files(output)
     licenses=output/'licenses'; licenses.mkdir()
-    for name in ('docs/GODOT-LICENSE.txt','docs/GODOT-COPYRIGHT.txt','docs/third-party.md','assets/fonts/LXGWWenKai-OFL.txt','assets/fonts/MidnightNumeric-OFL.txt','assets/audio/KENNEY-LICENSE.txt'):
+    for name in ('docs/GODOT-LICENSE.txt','docs/GODOT-COPYRIGHT.txt','docs/third-party.md','assets/fonts/LXGWWenKai-OFL.txt','assets/fonts/MidnightNumeric-OFL.txt','assets/fonts/ZhiMangXing-OFL.md','assets/audio/KENNEY-LICENSE.txt'):
         shutil.copy2(str(ROOT/name),str(licenses/Path(name).name))
     (output/'.nojekyll').write_text('',encoding='utf8')
     commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=str(ROOT)).decode().strip()

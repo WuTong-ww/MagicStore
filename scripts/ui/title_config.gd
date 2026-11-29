@@ -36,7 +36,7 @@ static func _qa_sizes(value: Variant) -> bool:
 	return true
 
 static func config_valid(data: Dictionary) -> bool:
-	if not _keys(data,["version","canvas","assets","copy","menu","layout","motion","qa","geometry"]) or data.version != 1:
+	if not _keys(data,["version","canvas","assets","copy","menu","layout","motion","qa","geometry"]) or not _integer(data.version,1,2):
 		return false
 	if not _pair(data.canvas) or not data.canvas.all(func(n: Variant) -> bool: return _integer(n,1)):
 		return false
@@ -44,8 +44,9 @@ static func config_valid(data: Dictionary) -> bool:
 	var assets: Variant = data.assets
 	if not _keys(assets,["status","background","window_glow","wood_sign","hanging_sign","tree_canopy","leaf","calligraphy","font","entry_chime","chime_key"]) or not assets.status in ["unprepared","ready"] or assets.chime_key != "entry_chime":
 		return false
-	for key: String in ["background","window_glow","wood_sign","hanging_sign","tree_canopy","leaf","calligraphy"]:
+	for key: String in ["window_glow","wood_sign","hanging_sign","tree_canopy","leaf","calligraphy"]:
 		if not _path(assets[key],".png"): return false
+	if not (_path(assets.background,".png") or (data.version == 2 and _path(assets.background,".webp"))): return false
 	if not _path(assets.font,".ttf") or not _path(assets.entry_chime,".ogg"):
 		return false
 	var copy_keys := ["title","subtitle","missing_assets","no_saves","name_prompt","default_name","create","retry","cancel","saving","close","notes_unavailable","entry_audio_missing","credits_title","credits_body","notes_entry"]
@@ -56,7 +57,11 @@ static func config_valid(data: Dictionary) -> bool:
 		if not _keys(row,["id","text","tooltip","rect"]) or not row.id in ["continue","new","settings","credits"] or row.id in ids or not _text(row.text) or not _text(row.tooltip) or not _rect(row.rect,data.canvas): return false
 		ids.append(row.id)
 	var layout_keys := ["title_rect","subtitle_rect","notice_rect","new_panel_rect","credits_rect","notes_rect","title_font","subtitle_font","menu_font","body_font","notice_font","panel_margin","gap","button_height","name_length","title_color","ink_grain_strength","text_color","disabled_text_color","fallback_color"]
+	if data.version == 2: layout_keys.append_array(["title_shadow_color","title_shadow_offset"])
 	if not _keys(data.layout,layout_keys): return false
+	if data.version == 2:
+		if not data.layout.title_shadow_color is String or not Color.html_is_valid(data.layout.title_shadow_color): return false
+		if not _pair(data.layout.title_shadow_offset) or not data.layout.title_shadow_offset.all(func(n: Variant) -> bool: return _integer(n,0,12)): return false
 	var layout: Dictionary = data.layout
 	for key: String in ["title_rect","subtitle_rect","notice_rect","new_panel_rect","credits_rect","notes_rect"]:
 		if not _rect(layout[key],data.canvas): return false

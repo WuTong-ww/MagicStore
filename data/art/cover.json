@@ -1,0 +1,591 @@
+{
+  "version": 1,
+  "generation": {
+    "a": {
+      "tool": "image_gen.imagegen",
+      "version": "COVER-v1",
+      "prompt_file": "tools/cover/prompt_a.txt",
+      "prompt_sha256": "b792b81c58b2d5c766eee05dcc4dc5b530c8f5ceb360ebb7aee9134c0a9ec2ee",
+      "prompt": "Use case: illustration-story\nAsset type: text-free game cover key art A, full bleed landscape 16:9, requested native 2560x1440 pixels; use the largest available native 16:9 output if that exact size is unavailable.\nPrimary request: A small two-storey old stone and timber curio shop on the corner of a quiet cobbled lane at blue hour, just after rain. The shop sits on the right half of the picture, seen at eye level from a slight three-quarter angle. Its arched front window and half-open green wooden door are lit from inside with warm lamplight; the light spills out in soft-edged shapes onto the wet cobblestones, which reflect it gently. Through the window you can see shelves of jars and a counter with a small oil lamp left burning, a teapot, and three tarot cards laid face-down. A single branch of wisteria hangs over the door; a plain wooden hanging sign with no writing sways from an iron bracket. Across the lane on the far left, a small bus-stop bench with a folded paper bread bag on it. The upper-left third of the picture is open sky: deep blue fading to a faint warm band near the rooftops, a thin crescent moon and a few small stars, kept calm and empty for a title. Puddles, a few fallen leaves, potted herbs by the step. Quiet, warm, inviting, slightly melancholy, as if someone left the light on for whoever comes next.\nStyle/medium: hand-painted background painting for a traditional animated film, made with opaque poster colors on paper, visible brush strokes and soft edges, natural and beautiful light with a clear source, warm interior lamplight against cool blue dusk, cool blue-green shadows never black, muted warm palette balanced with sage green and dusty teal, lived-in but tidy, detail concentrated at the focal point and painted more loosely toward the edges, matte paper texture, no text, no letters, no logo, no signature, no watermark, no bloom, no halo around lights, no light rays, no sparkles, no lens flare, no bokeh, no glossy surfaces, no ornate gold filigree\nStyle continuity: aged stone, timber framing, muted sage shutters, ochre terracotta roof tiles and softly painted cool blue dusk as in this project's v3 S01/S02 scenes. Opaque brushy background painting, never photorealistic.\nComposition constraints: genuinely calm open sky across upper left for five large Chinese title characters added later by code; keep the building on the right. Bottom foreground is calm cobblestone with no key objects, to allow a future 120px progress bar. Blank sign and blank jar labels. NO typography of any kind.\n"
+    },
+    "b": {
+      "tool": "image_gen.imagegen",
+      "version": "COVER-v1",
+      "prompt_file": "tools/cover/prompt_b.txt",
+      "prompt_sha256": "b1d87de9915f09c551041e0fcb99f3214f8810b2b3a143ab111d56dac94ce301",
+      "prompt": "Use case: illustration-story\nAsset type: text-free game cover key art B, full bleed landscape 16:9, requested native 2560x1440 pixels; use the largest available native 16:9 output if exact size unavailable.\nPrimary request: A close view across an old wooden shop counter at night, seen from the shopkeeper's side. On the counter: a small brass oil lamp casting a warm pool of light, an open old notebook with a ribbon bookmark and two pages neatly cut out near the spine, three tarot cards in a row with the middle one turned face-up showing a simple star design, a ceramic teacup with faint steam, a small music box with its lid open, and a paper bread bag. Behind the counter, a window shows a cool blue rainy lane with one warm street lamp far away. The upper third of the picture is a quiet, softly lit plaster wall with a few hanging dried herb bundles, kept calm for a title. Warm light falls off naturally toward the edges; everything else rests in cool blue-green shade.\nStyle/medium: hand-painted background painting for a traditional animated film, made with opaque poster colors on paper, visible brush strokes and soft edges, natural and beautiful light with a clear source, warm interior lamplight against cool blue dusk, cool blue-green shadows never black, muted warm palette balanced with sage green and dusty teal, lived-in but tidy, detail concentrated at the focal point and painted more loosely toward the edges, matte paper texture, no text, no letters, no logo, no signature, no watermark, no bloom, no halo around lights, no light rays, no sparkles, no lens flare, no bokeh, no glossy surfaces, no ornate gold filigree\nStyle continuity: same opaque brushy background painting, ochre warm lamp pools, aged wood and sage/dusty teal plaster as this project's v3 shop scenes. Not photorealistic.\nComposition constraints: upper third genuinely calm low-detail plaster wall for a title to be added later in code. Group notebook, cards, cup and music box in the lower two thirds. Notebook pages MUST be blank with no writing, just two clearly cut paper stubs near the spine; middle tarot card has one simple star pictogram, other cards are face-down, no lettering. All labels blank. NO typography of any kind.\n"
+    }
+  },
+  "composition": {
+    "script": "tools/cover/make_title.py",
+    "script_sha256": "c9d85436983e0e6185a9dd51ff8fc3f4c31be9219465425190b2dca713515bdb",
+    "layout": "tools/cover/title_layout.json",
+    "layout_sha256": "a93aa72a6489d8863903107136437dc831ddadcc6eabf33e5812d8d202ce0ab2",
+    "favicon_source": "assets/cover/square_1024.png",
+    "favicon_source_sha256": "e78edd05cc6a467e7f2047b17f5edb7b3d63501c17d75a0527a19155ecd115b1",
+    "favicon_filter": "Lanczos",
+    "favicon_processor": "Pillow 11.3.0"
+  },
+  "assets": [
+    {
+      "path": "assets/cover/capsule_1200x630.png",
+      "sha256": "a8849f6a6cf1a91ef98d359045830aa24d24b1ebc09bb4a723c0ad189e165f6f",
+      "dim": [
+        1200,
+        630
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/capsule_1200x630.webp",
+      "sha256": "e95062184c1b4ad2aba02a28fe36f89a1dc6d3df1fd521c6d5c703b8abf2494c",
+      "dim": [
+        1200,
+        630
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/capsule_630x500.png",
+      "sha256": "62058eeb564a48fd86cad01c716a0822c7f0b8e0b8fb7f4135fea88271ee83e5",
+      "dim": [
+        630,
+        500
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/capsule_630x500.webp",
+      "sha256": "cd81e3f721b3a96d250d6a1d2c004917cfc01c736beb6cdbc7adefb3dad29efc",
+      "dim": [
+        630,
+        500
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/compare/loading_longcang_1920x1080.png",
+      "sha256": "51771826fb6f610c6b8c0d4ff95bf666fb997a7449d59d10a48ad8bafbc11f31",
+      "dim": [
+        1920,
+        1080
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/compare/loading_longcang_1920x1080.webp",
+      "sha256": "70ed013a4a76070d19160f197186558bad5f5ad6cb7317d16b059b8835fa0179",
+      "dim": [
+        1920,
+        1080
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/compare/loading_mashanzheng_1920x1080.png",
+      "sha256": "57fc0dafa7d79f3c01e3de084e09786aa3e36c337c4adaf266940cf24dee295d",
+      "dim": [
+        1920,
+        1080
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/compare/loading_mashanzheng_1920x1080.webp",
+      "sha256": "1c7e24abbfdbdc6b979a3a7c1cf8ee2649d52b270b33bda8e4192f999b77fc78",
+      "dim": [
+        1920,
+        1080
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/compare/loading_zhimangxing_1920x1080.png",
+      "sha256": "6759fdd63a3eb2e0cd3cde0719463fd1fc32d054efa22d6031fb66ef24155b35",
+      "dim": [
+        1920,
+        1080
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/compare/loading_zhimangxing_1920x1080.webp",
+      "sha256": "fd6204303af6787b95a8c17a3f89752c5705bfe53a2271dc8d8c3b3a300e6291",
+      "dim": [
+        1920,
+        1080
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/key_art_a_2560x1440.png",
+      "sha256": "4e0db36b92ad453da2e8c9d85f99619d64ec9941a1bc3a3ae3172fb1c0f8bc1b",
+      "dim": [
+        1672,
+        941
+      ],
+      "version": 1,
+      "recipe": "a"
+    },
+    {
+      "path": "assets/cover/key_art_a_2560x1440.webp",
+      "sha256": "09904e02986495d149768a65f95de54826098a935ac6c90f9ca822b4e1a6c192",
+      "dim": [
+        1672,
+        941
+      ],
+      "version": 1,
+      "recipe": "a"
+    },
+    {
+      "path": "assets/cover/key_art_b_2560x1440.png",
+      "sha256": "1b82b828b2aefcf99237d98bf05df269a0abbb55c9d1e51b2e9cc2ae36bdad07",
+      "dim": [
+        1672,
+        941
+      ],
+      "version": 1,
+      "recipe": "b"
+    },
+    {
+      "path": "assets/cover/key_art_b_2560x1440.webp",
+      "sha256": "f099b10f331e636f53ce61a91ffa3f0394e5b2a116658cede68f4ae299e686f8",
+      "dim": [
+        1672,
+        941
+      ],
+      "version": 1,
+      "recipe": "b"
+    },
+    {
+      "path": "assets/cover/loading_1920x1080.png",
+      "sha256": "6759fdd63a3eb2e0cd3cde0719463fd1fc32d054efa22d6031fb66ef24155b35",
+      "dim": [
+        1920,
+        1080
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/loading_1920x1080.webp",
+      "sha256": "fd6204303af6787b95a8c17a3f89752c5705bfe53a2271dc8d8c3b3a300e6291",
+      "dim": [
+        1920,
+        1080
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/loading_vertical_1920x1080.png",
+      "sha256": "5ca23262201f4561b0ed17319c7d99941c4154f94467b93d97bcb4578b96ac9e",
+      "dim": [
+        1920,
+        1080
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/loading_vertical_1920x1080.webp",
+      "sha256": "63f8fb2c130dbc95adf0c50595aa20c4b7843218c64f314497821bfe144953d7",
+      "dim": [
+        1920,
+        1080
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/capsule_1200x630_300w.png",
+      "sha256": "95b55d2b3193ba97629244ab61adbd2ec21c86b323c0b1b35fcbd122386b7363",
+      "dim": [
+        300,
+        158
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/capsule_1200x630_300w.webp",
+      "sha256": "c73bd5112f9fb6fd33d7b37320f2915cb18e42ee303eafe02660d0beb1f0195e",
+      "dim": [
+        300,
+        158
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/capsule_630x500_300w.png",
+      "sha256": "7416afc377a7252aeafac0364b3ae4e499d4e2ccef7dfc9234f9d114f1228a17",
+      "dim": [
+        300,
+        238
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/capsule_630x500_300w.webp",
+      "sha256": "879a41e3eda66f54be7d31f2f529b0c1aa3fd42bfb9ee085accb3661b5fe2478",
+      "dim": [
+        300,
+        238
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/font_comparison.png",
+      "sha256": "d6c24ae351c22126ef5c1966116f05780ef2ade911958877a9fd1b4b9cdd81df",
+      "dim": [
+        1440,
+        332
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/font_comparison.webp",
+      "sha256": "1ede929327e690f21ebc8aaeca0bf6e87e0a4b8f7039f09b994788972c23036f",
+      "dim": [
+        1440,
+        332
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/loading_1920x1080_300w.png",
+      "sha256": "1be27a9131f57fb0ad68b876e084b70e56d72c944b45d444da6ffbaf53c6c2ca",
+      "dim": [
+        300,
+        169
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/loading_1920x1080_300w.webp",
+      "sha256": "350694e56da66bebb33db94086fb9e3d10392d1a9cdaf7f849d63fe2f527c37f",
+      "dim": [
+        300,
+        169
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/loading_longcang_1920x1080_300w.png",
+      "sha256": "ae9b6190a05c64a963d4aa1bc964cbd41ec031477f1e99b89e24b2ced134dec4",
+      "dim": [
+        300,
+        169
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/loading_longcang_1920x1080_300w.webp",
+      "sha256": "441ea1658ffc66c20a4743ac6533fecd2cb66bc9730111aed54feca8f29411d9",
+      "dim": [
+        300,
+        169
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/loading_mashanzheng_1920x1080_300w.png",
+      "sha256": "8b54b5d95d7f1aa91a68b0e12701e9b5e3478f75cc3a43346f74702671e29751",
+      "dim": [
+        300,
+        169
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/loading_mashanzheng_1920x1080_300w.webp",
+      "sha256": "5658caa187f1f90fdfec101be8e70767c6940685e6158c130ba724dfc1e65e27",
+      "dim": [
+        300,
+        169
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/loading_vertical_1920x1080_300w.png",
+      "sha256": "f194a6d7cbc08909e71f5d627d897304c2abe6921fcbf95af1841ebd4c3c90f7",
+      "dim": [
+        300,
+        169
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/loading_vertical_1920x1080_300w.webp",
+      "sha256": "0b881c295e55650c91db21fdb1edd8342ee2d04a6d182d35003aa7faf285d38f",
+      "dim": [
+        300,
+        169
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/loading_zhimangxing_1920x1080_300w.png",
+      "sha256": "1be27a9131f57fb0ad68b876e084b70e56d72c944b45d444da6ffbaf53c6c2ca",
+      "dim": [
+        300,
+        169
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/loading_zhimangxing_1920x1080_300w.webp",
+      "sha256": "350694e56da66bebb33db94086fb9e3d10392d1a9cdaf7f849d63fe2f527c37f",
+      "dim": [
+        300,
+        169
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/square_1024_300w.png",
+      "sha256": "f2e1e308258a700989c68b063f4408a55c1a4f421fc40e15ba4040e11cef5431",
+      "dim": [
+        300,
+        300
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/square_1024_300w.webp",
+      "sha256": "d7b5e3e6b67cef0c48027c72cdf057f5e1a3ff15a5f1e3399cabc234b6cfd811",
+      "dim": [
+        300,
+        300
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/style_comparison_a.png",
+      "sha256": "d50acabdb955046ef64b8165f6a4597dcc891333c2fd74bf175264de9cdf2f6b",
+      "dim": [
+        1440,
+        332
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/style_comparison_a.webp",
+      "sha256": "29eda87d92578d88ec2ddb9d71fbb3d335328a31e824f862672318ad3fb27ff1",
+      "dim": [
+        1440,
+        332
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/style_comparison_b.png",
+      "sha256": "e02db910ba999e0752f92473b68a9456827c7c27743632f7fef3c493ea57777f",
+      "dim": [
+        1440,
+        332
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/style_comparison_b.webp",
+      "sha256": "d7ddc58e568b0a15eb67b7c5559ce72b91f436c9a709e5d393e816d1da9a6875",
+      "dim": [
+        1440,
+        332
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/thumbnails_300w.png",
+      "sha256": "97bd23b69f486f6269fdd55df3842287cba170bfa80498dc04ecba0c1c34d74b",
+      "dim": [
+        1320,
+        660
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/review/thumbnails_300w.webp",
+      "sha256": "291f6dbc8ff4fb4d5762653ee0a32c5252ca183b444a18951a1a2bc2f4a48720",
+      "dim": [
+        1320,
+        660
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/square_1024.png",
+      "sha256": "e78edd05cc6a467e7f2047b17f5edb7b3d63501c17d75a0527a19155ecd115b1",
+      "dim": [
+        1024,
+        1024
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/square_1024.webp",
+      "sha256": "51aea744f0b189a511249a06b8cff3316b292c0190216767b6d55c492732bb4b",
+      "dim": [
+        1024,
+        1024
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/title_longcang.png",
+      "sha256": "38735d3bbd52527accd97995f92af83d4910c4d37ceeaed2e0e894e2ae8c825a",
+      "dim": [
+        1600,
+        332
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/title_longcang.webp",
+      "sha256": "42390122d5e55770f2449a6a05192bcd2b5d12c6947b8a2ee16f2e5a49638296",
+      "dim": [
+        1600,
+        332
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/title_mashanzheng.png",
+      "sha256": "408e444367c6be58b60b56416200bb40a763f7ffab0882dae45123cf00ff981d",
+      "dim": [
+        1600,
+        369
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/title_mashanzheng.webp",
+      "sha256": "11e6f043f8cb9bda97a9038df7a3559b57be7cf3dc1d31618df0a7c69e7d5572",
+      "dim": [
+        1600,
+        369
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/title_zhimangxing.png",
+      "sha256": "7af01ab88eea4cb415a60610bf06d222a945342dce5acb971fc31ced9175d5b6",
+      "dim": [
+        1600,
+        359
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/title_zhimangxing.webp",
+      "sha256": "92b749d8e03bf0b05d7c388745860a6fcdb5219ff2915a0a3d801f3e9b9d1981",
+      "dim": [
+        1600,
+        359
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/title_zhimangxing_vertical.png",
+      "sha256": "064ee6d5108fd72855f2d9333ef05ff894aadf403aed2607bf48d96f66c3f479",
+      "dim": [
+        400,
+        1492
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/title_zhimangxing_vertical.webp",
+      "sha256": "238abf125fc177d15646884395e19afd42ee86b7076f49c8152fef12bab6fa11",
+      "dim": [
+        400,
+        1492
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "web/icons/favicon-180.png",
+      "sha256": "3a6ab4f9646b289ced40826ce0ad277bfbe259a4880561a931ec2182129d174f",
+      "dim": [
+        180,
+        180
+      ],
+      "version": 1,
+      "recipe": "favicon"
+    },
+    {
+      "path": "web/icons/favicon-32.png",
+      "sha256": "5b7b95c8fa5e4211800c9da0b4c6dda183e84974978b66bdcd99a0c78ec66e91",
+      "dim": [
+        32,
+        32
+      ],
+      "version": 1,
+      "recipe": "favicon"
+    },
+    {
+      "path": "web/icons/favicon-512.png",
+      "sha256": "b6691db4a8077075eb9935b306c0b75097f08a4e5f43891e2b9f1625d164768a",
+      "dim": [
+        512,
+        512
+      ],
+      "version": 1,
+      "recipe": "favicon"
+    },
+    {
+      "path": "assets/ui/cover.webp",
+      "sha256": "f099b10f331e636f53ce61a91ffa3f0394e5b2a116658cede68f4ae299e686f8",
+      "dim": [
+        1672,
+        941
+      ],
+      "version": 1,
+      "recipe": "runtime"
+    }
+  ]
+}

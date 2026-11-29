@@ -125,7 +125,7 @@ func _build() -> void:
 	window_glow.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	window_glow.size = native
 	window_glow.modulate.a = 0
-	var raw_glow := _texture(str(config.assets.window_glow))
+	var raw_glow: Texture2D = _texture(str(config.assets.window_glow)) if config.version == 1 else null
 	if raw_glow != null:
 		var composed := Geometry.build_light(raw_glow,geometry)
 		if not composed.is_empty():
@@ -138,7 +138,8 @@ func _build() -> void:
 			glass.set_shader_parameter("glass_mask",ImageTexture.create_from_image(window_mask_image))
 			window_glow.material = glass
 	var descriptors: Dictionary = {}
-	for key: String in ["hanging_sign","tree_canopy"]:
+	var decorative_layers: Array = ["hanging_sign","tree_canopy"] if config.version == 1 else []
+	for key: String in decorative_layers:
 		var parent: Control = native_art_root
 		if key == "hanging_sign":
 			sign_static_parent = Control.new()
@@ -161,21 +162,31 @@ func _build() -> void:
 	var motion_config: Dictionary = Wind.load_settings()
 	if not motion_config.is_empty():
 		# Only real declared layers are expected; the original S01 remains untouched.
-		motion_config.expected_layers[scene_id] = descriptors.keys()
-		motion_controller = Motion.new()
-		add_child(motion_controller)
-		motion_controller.bind(self,{"layers":descriptors},motion_config)
+		if not descriptors.is_empty():
+			motion_config.expected_layers[scene_id] = descriptors.keys()
+			motion_controller = Motion.new()
+			add_child(motion_controller)
+			motion_controller.bind(self,{"layers":descriptors},motion_config)
 		for row: Dictionary in config.menu:
 			var spring = Spring.new()
 			var parameters: Dictionary = motion_config.spring.duplicate(true)
 			parameters.merge(motion_config.layer_defaults.pendulum,true)
 			spring.configure(parameters)
 			_springs[row.id] = spring
-	if ResourceLoader.exists(str(config.assets.calligraphy)):
+	if config.version == 1 and ResourceLoader.exists(str(config.assets.calligraphy)):
 		title_visual = _image(str(config.assets.calligraphy),safe_ui_root)
 	else:
 		var heading := UI.label(str(config.copy.title),int(config.layout.title_font),Color(config.layout.title_color))
-		if Fonts.composite() != null: heading.add_theme_font_override("font",Fonts.composite())
+		var heading_font: Font = Fonts.composite()
+		if config.version == 2 and ResourceLoader.exists(str(config.assets.font)): heading_font = load(config.assets.font) as Font
+		if heading_font != null: heading.add_theme_font_override("font",heading_font)
+		if config.version == 2:
+			heading.autowrap_mode = TextServer.AUTOWRAP_OFF
+			heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			heading.add_theme_color_override("font_shadow_color",Color(config.layout.title_shadow_color))
+			heading.add_theme_constant_override("shadow_offset_x",int(config.layout.title_shadow_offset[0]))
+			heading.add_theme_constant_override("shadow_offset_y",int(config.layout.title_shadow_offset[1]))
 		var ink := ShaderMaterial.new()
 		ink.shader = preload("res://shaders/title_ink.gdshader")
 		ink.set_shader_parameter("grain_strength",float(config.layout.ink_grain_strength))
@@ -183,11 +194,12 @@ func _build() -> void:
 		safe_ui_root.add_child(heading)
 		title_visual = heading
 	_place(title_visual,config.layout.title_rect)
-	var subtitle := UI.label(str(config.copy.subtitle),int(config.layout.subtitle_font),Color(config.layout.title_color))
-	if Fonts.composite() != null: subtitle.add_theme_font_override("font",Fonts.composite())
-	if title_visual is Label: subtitle.material = title_visual.material
-	safe_ui_root.add_child(subtitle)
-	_place(subtitle,config.layout.subtitle_rect)
+	if config.version == 1:
+		var subtitle := UI.label(str(config.copy.subtitle),int(config.layout.subtitle_font),Color(config.layout.title_color))
+		if Fonts.composite() != null: subtitle.add_theme_font_override("font",Fonts.composite())
+		if title_visual is Label: subtitle.material = title_visual.material
+		safe_ui_root.add_child(subtitle)
+		_place(subtitle,config.layout.subtitle_rect)
 	for row: Dictionary in config.menu:
 		var id := str(row.id)
 		var button := UI.button(str(row.text),_activate.bind(id))
@@ -235,7 +247,7 @@ func _build() -> void:
 	opening_notes.body.focus_mode = Control.FOCUS_ALL
 	opening_notes.close_requested.connect(_close_opening)
 	notes_panel.hide()
-	_build_leaves()
+	if config.version == 1: _build_leaves()
 
 func _panel(rect: Array) -> PanelContainer:
 	var panel := UI.panel()
@@ -313,6 +325,7 @@ func set_request_pending(value: bool, message: String = "") -> void:
 func _set_highlight(id: String, enabled: bool, focus: bool) -> void:
 	if focus: _focused[id] = enabled
 	else: _hovered[id] = enabled
+	if config.version == 2: return
 	if light_tween != null and light_tween.is_running(): light_tween.kill()
 	var lit := ["continue","new"].any(func(key: String) -> bool: return not buttons[key].disabled and (_hovered.get(key,false) or _focused.get(key,false)))
 	light_tween = create_tween()

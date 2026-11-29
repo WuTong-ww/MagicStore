@@ -1,0 +1,124 @@
+"""Cover provenance, public copying and loading parameters through real builders."""
+import copy
+import hashlib
+
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from fontTools.ttLib import TTFont
+from PIL import Image, ImageChops
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import web_build
+import web_cover
+from art import cover_provenance as cover
+
+
+class CoverIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.manifest = json.loads((ROOT / "assets/ART_ASSET_MANIFEST.json").read_text("utf-8"))
+        self.catalog = json.loads((ROOT / cover.CATALOG).read_text("utf-8"))
+
+    def test_complete_source_catalog_and_runtime_copy(self):
+        rows = cover.validate(ROOT, self.manifest)
+        self.assertEqual(len(rows), 56)
+        self.assertEqual(len({row["path"] for row in rows}), len(rows))
+        source = ROOT / "assets/cover/key_art_b_2560x1440.webp"
+        self.assertEqual((ROOT / cover.RUNTIME).read_bytes(), source.read_bytes())
+        self.assertLess(len((ROOT / "assets/ART_ASSET_MANIFEST.json").read_bytes()) + 94, 500000)
+
+    def test_checksum_and_semantic_corruption_are_rejected(self):
+        changed = copy.deepcopy(self.manifest)
+        changed["cover_catalog"]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            cover.validate(ROOT, changed)
+        for mutation in ("version", "extra", "missing", "duplicate", "dimension", "recipe", "prompt"):
+            value = copy.deepcopy(self.catalog)
+            if mutation == "version":
+                value["version"] = True
+            elif mutation == "extra":
+                value["unexpected"] = True
+            elif mutation == "missing":
+                value["assets"].pop()
+            elif mutation == "duplicate":
+                value["assets"].append(copy.deepcopy(value["assets"][0]))
+            elif mutation == "dimension":
+                value["assets"][0]["dim"][0] = True
+            elif mutation == "recipe":
+                value["assets"][0]["recipe"] = "unregistered"
+            else:
+                value["generation"]["b"]["prompt"] += " changed"
+            with self.subTest(mutation=mutation), patch.object(cover.json, "loads", return_value=value), self.assertRaises(ValueError):
+                cover.validate(ROOT, self.manifest)
+
+    def test_font_is_the_supplied_face_and_covers_the_dynamic_title(self):
+        source = ROOT / "assets/cover/fonts/ZhiMangXing-Regular.ttf"
+        runtime = ROOT / "assets/fonts/ZhiMangXing-Regular.ttf"
+        self.assertEqual(source.read_bytes(), runtime.read_bytes())
+        self.assertEqual(hashlib.sha256(runtime.read_bytes()).hexdigest(), "644e0cae9b40f0b10ab729a01bd32032e3973bac22be3dccae01bf6ae7fde969")
+        title = json.loads((ROOT / "data/ui/title.json").read_text("utf-8"))["copy"]["title"]
+        with TTFont(runtime) as font:
+            self.assertTrue(all(ord(char) in font.getBestCmap() for char in title))
+
+    def test_favicons_are_exact_resizes_of_the_supplied_square(self):
+        with Image.open(ROOT / "assets/cover/square_1024.png") as source:
+            for name, dimensions in cover.ICONS.items():
+                with Image.open(ROOT / name) as image:
+                    self.assertEqual(list(image.size), dimensions)
+                    expected = source.resize(tuple(dimensions), Image.Resampling.LANCZOS)
+                    self.assertIsNone(ImageChops.difference(image, expected).getbbox())
+
+    def test_loading_config_rejects_unknown_or_unsafe_values(self):
+        config = web_cover.load_config()
+        self.assertTrue(web_cover.valid(config))
+        for mutation in ("version", "extra", "source", "icon", "color", "height", "position"):
+            value = copy.deepcopy(config)
+            if mutation == "version":
+                value["version"] = True
+            elif mutation == "extra":
+                value["unexpected"] = 1
+            elif mutation == "source":
+                value["images"][0] = "../private.png"
+            elif mutation == "icon":
+                value["icons"][0] = {}
+            elif mutation == "color":
+                value["layout"]["fill_color"] = "url(private)"
+            elif mutation == "height":
+                value["layout"]["progress_height_px"] = True
+            else:
+                value["layout"]["object_position"] = "center"
+            with self.subTest(mutation=mutation):
+                self.assertFalse(web_cover.valid(value))
+
+    def test_shell_uses_channel_specific_share_image_and_three_icons(self):
+        template = (ROOT / "web/shell.html").read_text("utf-8")
+        for variant, suffix in (("preview", "preview/"), ("main", "")):
+            shell = web_cover.shell_values(template, variant)
+            self.assertNotIn("$R4_", shell)
+            self.assertIn("https://wutong-ww.github.io/MagicStore/" + suffix + "capsule_1200x630.png", shell)
+            self.assertIn("object-fit:cover", shell)
+            self.assertIn("bottom:20vh", shell)
+            for name in cover.ICONS:
+                self.assertIn(Path(name).name, shell)
+
+    def test_public_builder_excludes_source_directory_and_copies_only_six_files(self):
+        for name in ("assets/cover/loading_1920x1080.webp", "assets/cover/fonts/ZhiMangXing-Regular.ttf", "web/icons/favicon-32.png"):
+            self.assertTrue(web_build.excluded(Path(name), True, set(), False))
+        for name in (cover.RUNTIME, "assets/fonts/ZhiMangXing-Regular.ttf"):
+            self.assertFalse(web_build.excluded(Path(name), True, set(), False))
+        temporary_root = ROOT / ".tools/r4-cover/py-tests"
+        temporary_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=temporary_root) as directory:
+            web_cover.copy_public_files(Path(directory))
+            expected = web_cover.load_config()["images"] + web_cover.load_config()["icons"]
+            self.assertEqual({p.name for p in Path(directory).iterdir()}, {Path(name).name for name in expected})
+            for name in expected:
+                self.assertEqual((Path(directory) / Path(name).name).read_bytes(), (ROOT / name).read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main()

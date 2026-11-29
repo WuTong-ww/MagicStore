@@ -146,3 +146,13 @@ Fabric Of Life.ogg｜`8622ec2d6391153a52fe53cfc278a53fa62bf03a46ca6215df98a57f63
 
 耳机、围巾前片与后片由内置 image_gen.imagegen 各生成一次，无重做；原 v3 部件只作风格/尺度参考。六个脸型挂载输出与围巾前后层在 `assets/portraits/r4/`。提示词、实际原生尺寸、原稿 SHA256、输出 SHA256、挂载矩阵与版本均登记在 `assets/ART_ASSET_MANIFEST.json`，不冒用第三方素材授权。原稿保留在忽略的 `.tools/r4-b/generated/`，不提交候选。
 
+
+## 第四轮封面字体
+
+| 字体 | 作者与版权年份 | 来源 URL | 授权 | SHA256 |
+| --- | --- | --- | --- | --- |
+| ZhiMangXing | 2018 The Zhi Mang Xing Project Authors | [Google Fonts 源文件](https://raw.githubusercontent.com/google/fonts/main/ofl/zhimangxing/ZhiMangXing-Regular.ttf) | SIL OFL 1.1 | 644e0cae9b40f0b10ab729a01bd32032e3973bac22be3dccae01bf6ae7fde969 |
+| MaShanZheng | 2018 The Ma Shan Zheng Project Authors | [Google Fonts 源文件](https://raw.githubusercontent.com/google/fonts/main/ofl/mashanzheng/MaShanZheng-Regular.ttf) | SIL OFL 1.1 | 6d2546bb189c732a8ca29af9e22457b152387d158aa459e4ac2ce1e51788b7fb |
+| LongCang | 2018 The Long Cang Project Authors | [Google Fonts 源文件](https://raw.githubusercontent.com/google/fonts/main/ofl/longcang/LongCang-Regular.ttf) | SIL OFL 1.1 | e5bf2c3f24ef2327c6f136d8f73e2f9dfdf44896fdbeb35a9515f44777bb91bc |
+
+三份原始许可证保存在 `assets/cover/fonts/`。运行时采用志莽行书，完整字体复制到 `assets/fonts/ZhiMangXing-Regular.ttf`，对应许可证为 `assets/fonts/ZhiMangXing-OFL.md`。网页与原生导出随包提供该许可证。封面原画、字体排版与三种 favicon 的来源、提示词和版本通过中央清单绑定到 `data/art/cover.json`。

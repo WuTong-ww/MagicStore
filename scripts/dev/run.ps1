@@ -177,7 +177,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'play-export.ps1') -Destination (Join-Path $outDir 'play-export.ps1') -Force
         $licenseDir = Join-Path $outDir 'licenses'
         New-Item -ItemType Directory -Force -Path $licenseDir | Out-Null
-        foreach ($licenseFile in @('docs/GODOT-LICENSE.txt', 'docs/GODOT-COPYRIGHT.txt', 'docs/third-party.md', 'assets/fonts/OFL.txt')) {
+        foreach ($licenseFile in @('docs/GODOT-LICENSE.txt', 'docs/GODOT-COPYRIGHT.txt', 'docs/third-party.md', 'assets/fonts/OFL.txt', 'assets/fonts/ZhiMangXing-OFL.md')) {
             Copy-Item -LiteralPath (Join-Path $repo $licenseFile) -Destination $licenseDir -Force
         }
         @'

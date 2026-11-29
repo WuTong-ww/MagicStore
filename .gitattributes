@@ -5,6 +5,7 @@
 *.godot text eol=lf
 *.json text eol=lf
 *.md text eol=lf
+tools/cover/prompt_*.txt text eol=lf
 *.ps1 text eol=crlf
 *.py text eol=lf
 assets/items/inventory-reference.svg text eol=lf
@@ -13,6 +14,7 @@ assets/ui/status_v3/reputation_star.svg text eol=lf
 # User instruction, 2026-11-21: store assets in ordinary Git, without LFS.
 *.ttf binary -filter
 *.png binary -filter
+*.webp binary -filter
 *.jpg binary -filter
 *.jpeg binary -filter
 *.ogg binary -filter

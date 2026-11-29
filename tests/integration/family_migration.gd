@@ -49,8 +49,10 @@ func legacy_copy(schema: int) -> Dictionary:
 				value.processed_actions.erase(action_id)
 	# This synthetic historical input excludes the later birth-policy fields.
 	value.people.erase("birth_identity_version")
+	value.people.erase("nationality_version")
 	for profile: Dictionary in value.people.profiles.values():
 		profile.erase("birth_identity")
+		profile.erase("nationality")
 	value.schema_version = schema
 	check(not value.divination.has("emergent_cases") or value.divination.get("emergent_cases")=={"version":1,"instances":{}},"historical projection retains no populated schema14 ordinary-case namespace")
 	value.divination.erase("emergent_cases")

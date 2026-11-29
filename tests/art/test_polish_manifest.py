@@ -101,13 +101,17 @@ class PolishManifestTests(unittest.TestCase):
         self.assertEqual(mounts,pipeline.R4_PORTRAIT_PATHS)
         ref=expanded.pop('r4_portrait_catalog')
         self.assertEqual(ref,{'path':pipeline.R4_PORTRAIT_CATALOG,'sha256':digest(ROOT/pipeline.R4_PORTRAIT_CATALOG)})
+        cover=pipeline.validate_cover_provenance(ROOT,manifest)
+        cover_runtime={row['path'] for row in cover if row['path']=='assets/ui/cover.webp'}
+        self.assertEqual(cover_runtime,{'assets/ui/cover.webp'})
+        self.assertEqual(expanded.pop('cover_catalog'),{'path':'data/art/cover.json','sha256':digest(ROOT/'data/art/cover.json')})
         material_ids=('notebook','letter','paper_cream','paper_blue','paper_lilac','tag_cream','tag_blue',
                       'tag_lilac','tag_neutral','wax_seal','paper_tag','red_stamp','vine')
         material_paths={'assets/ui/material_v3/'+key+'.png' for key in material_ids}
         historical_material_rows={'assets/generated_scenes/v2/slices/S04_slot.png','assets/generated_scenes/v2/slices/S04_door_closed.png'}
         expanded['assets']=[pipeline.resolve_polish_provenance(ROOT,row) if row['path']==STYLE_PATH else
                             pipeline.resolve_material_provenance(ROOT,row) if row['path'] in historical_material_rows else row
-                            for row in expanded['assets'] if row['path'] not in set(NEW_PATHS.values())|material_paths|mounts]
+                            for row in expanded['assets'] if row['path'] not in set(NEW_PATHS.values())|material_paths|mounts|cover_runtime]
         self.assertEqual(len(expanded['assets']),370)
         self.assertEqual(hashlib.sha256(canonical(expanded)).hexdigest(),LEGACY_EXPANDED_SHA)
         style=next(row for row in rows if row['path']==STYLE_PATH)

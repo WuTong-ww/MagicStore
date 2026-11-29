@@ -500,6 +500,13 @@ def validate_r4_portrait_provenance(workspace, manifest, assets):
              "R4 portrait provenance differs from formal PNG records")
 
 
+def validate_cover_provenance(workspace, manifest):
+    spec = importlib.util.spec_from_file_location("magic_cover_provenance", Path(__file__).parent / "art/cover_provenance.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.validate(workspace, manifest)
+
+
 def validate_compact_manifest(workspace, manifest):
     """Validate metadata, not the optional retired audit or absent style draft."""
     _require(type(manifest.get("schema_version")) is int and manifest["schema_version"] == 3,
@@ -510,6 +517,7 @@ def validate_compact_manifest(workspace, manifest):
     assets = expand_compact_metadata(manifest).get("assets")
     _require(isinstance(assets, list), "compact assets must be an array")
     validate_r4_portrait_provenance(workspace, manifest, assets)
+    validate_cover_provenance(workspace, manifest)
     paths, item_ids = set(), set()
     for asset in assets:
         _require(isinstance(asset, dict), "invalid compact asset")

@@ -1,4 +1,5 @@
 extends SceneTree
+const DetailsProjection = preload("res://tests/fixtures/person_details_projection.gd")
 ## Real isolated SaveService and async action boundaries, no live user save edits.
 const Appearance = preload("res://scripts/people/appearance.gd")
 const Generated = preload("res://scripts/people/generated_person.gd")
@@ -54,8 +55,10 @@ func old_copy(schema: int) -> Dictionary:
 				legacy.processed_actions.erase(action_id)
 	# Historical fixture versions cannot carry future birth-policy fields.
 	legacy.people.erase("birth_identity_version")
+	legacy.people.erase("nationality_version")
 	for profile: Dictionary in legacy.people.profiles.values():
 		profile.erase("birth_identity")
+		profile.erase("nationality")
 	legacy.schema_version = schema
 	check(not legacy.divination.has("emergent_cases") or legacy.divination.get("emergent_cases")=={"version":1,"instances":{}},"historical projection retains no populated schema14 ordinary-case namespace")
 	legacy.divination.erase("emergent_cases")
@@ -154,8 +157,10 @@ func historical_selection_boundary(hat: String = "accessory_10") -> void:
 	# Keep the historical A4 input at schema6, predating G2's separate metadata.
 	# Historical fixture versions cannot carry future birth-policy fields.
 	old_snapshot.people.erase("birth_identity_version")
+	old_snapshot.people.erase("nationality_version")
 	for profile: Dictionary in old_snapshot.people.profiles.values():
 		profile.erase("birth_identity")
+		profile.erase("nationality")
 	old_snapshot.schema_version = 6
 	check(not old_snapshot.divination.has("emergent_cases") or old_snapshot.divination.get("emergent_cases")=={"version":1,"instances":{}},"historical projection retains no populated schema14 ordinary-case namespace")
 	old_snapshot.divination.erase("emergent_cases")
@@ -174,7 +179,8 @@ func historical_selection_boundary(hat: String = "accessory_10") -> void:
 	var path: String = saves._path(old_snapshot.save_id)
 	var disk_sha := FileAccess.get_sha256(path)
 	check((await act("load_game",{"save_id":old_snapshot.save_id})).success,"load stored appearance despite stricter new-selection guidance")
-	check(game.state.people.player_appearance == historical and game.state.people.profiles == old_snapshot.people.profiles and FileAccess.get_sha256(path) == disk_sha,"loading preserves permanent appearance, profile hashes and disk bytes")
+	check(saves.validate_snapshot(game.state).success,"current appearance metadata validates before comparing historical fields")
+	check(game.state.people.player_appearance == historical and DetailsProjection.before16(game.state.people,old_snapshot.people).profiles == old_snapshot.people.profiles and FileAccess.get_sha256(path) == disk_sha,"loading preserves permanent appearance, profile hashes and disk bytes")
 	var before: Dictionary = game.snapshot()
 	var rejected: Dictionary = await act("save_appearance",{"appearance":historical})
 	check(not rejected.success and rejected.error_code == "INVALID_APPEARANCE" and game.snapshot() == before and FileAccess.get_sha256(path) == disk_sha,"new appearance transaction rejects real tail/hat overlap without changing old committed identity / "+hat)

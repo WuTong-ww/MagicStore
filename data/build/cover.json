@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "images": [
+    "assets/cover/loading_1920x1080.webp",
+    "assets/cover/capsule_1200x630.png",
+    "assets/cover/square_1024.png"
+  ],
+  "icons": [
+    "web/icons/favicon-32.png",
+    "web/icons/favicon-180.png",
+    "web/icons/favicon-512.png"
+  ],
+  "public_base": "https://wutong-ww.github.io/MagicStore/",
+  "layout": {
+    "font_px": 20,
+    "progress_height_px": 7,
+    "panel_width_px": 540,
+    "edge_px": 24,
+    "bottom_vh": 20,
+    "text_color": "#f7eedb",
+    "track_color": "#eadbc0",
+    "fill_color": "#a47851",
+    "background_color": "#364943",
+    "object_position": "left center"
+  }
+}

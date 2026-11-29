@@ -1,19 +1,19 @@
 {
-  "version": 1,
+  "version": 2,
   "canvas": [
     1920,
     1080
   ],
   "assets": {
     "status": "ready",
-    "background": "res://assets/generated_scenes/runtime/title/S01_dusk_unlit.png",
+    "background": "res://assets/ui/cover.webp",
     "window_glow": "res://assets/generated_scenes/runtime/title/S01_window_glow.png",
     "wood_sign": "res://assets/ui/title_wood_sign.png",
     "hanging_sign": "res://assets/generated_scenes/runtime/title/S01_hanging_sign.png",
     "tree_canopy": "res://assets/generated_scenes/runtime/title/S01_tree_canopy.png",
     "leaf": "res://assets/ui/title_leaf.png",
     "calligraphy": "res://assets/ui/title_calligraphy.png",
-    "font": "res://assets/fonts/LXGWWenKai-Regular.ttf",
+    "font": "res://assets/fonts/ZhiMangXing-Regular.ttf",
     "entry_chime": "res://assets/audio/ui/notify.ogg",
     "chime_key": "entry_chime"
   },
@@ -41,10 +41,10 @@
       "text": "继续",
       "tooltip": "选择存档继续原来的故事",
       "rect": [
-        1170,
-        400,
-        350,
-        98
+        430,
+        330,
+        440,
+        124
       ]
     },
     {
@@ -52,10 +52,10 @@
       "text": "新的一天",
       "tooltip": "新建独立存档，已有进度仍保留",
       "rect": [
-        1185,
-        516,
-        350,
-        98
+        930,
+        330,
+        440,
+        124
       ]
     },
     {
@@ -63,10 +63,10 @@
       "text": "设置",
       "tooltip": "调整接口、声音与动态偏好",
       "rect": [
-        1175,
-        632,
-        350,
-        98
+        430,
+        478,
+        440,
+        124
       ]
     },
     {
@@ -74,19 +74,19 @@
       "text": "制作名单",
       "tooltip": "查看制作与资源信息",
       "rect": [
-        1190,
-        748,
-        350,
-        98
+        930,
+        478,
+        440,
+        124
       ]
     }
   ],
   "layout": {
     "title_rect": [
-      1500,
-      70,
-      390,
-      110
+      430,
+      60,
+      960,
+      210
     ],
     "subtitle_rect": [
       1505,
@@ -118,7 +118,7 @@
       1200,
       800
     ],
-    "title_font": 70,
+    "title_font": 128,
     "subtitle_font": 25,
     "menu_font": 34,
     "body_font": 24,
@@ -127,11 +127,16 @@
     "gap": 16,
     "button_height": 64,
     "name_length": 32,
-    "title_color": "#352b25",
+    "title_color": "#f7eedb",
     "ink_grain_strength": 0.13,
     "text_color": "#f1dfbf",
     "disabled_text_color": "#c7b497",
-    "fallback_color": "#302d32"
+    "fallback_color": "#302d32",
+    "title_shadow_color": "#253029",
+    "title_shadow_offset": [
+      2,
+      3
+    ]
   },
   "motion": {
     "hover_degrees": 1.7,

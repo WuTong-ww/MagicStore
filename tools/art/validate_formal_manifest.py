@@ -14,6 +14,9 @@ RASTER_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".t
 def validate_formal_sources(workspace, manifest):
     """Check exact retained bytes; only raster assets have Pillow dimensions."""
     sources=list(manifest["assets"])
+    registered_cover = art_pipeline.validate_cover_provenance(workspace, manifest)
+    source_paths = {asset["path"] for asset in sources}
+    sources.extend(row for row in registered_cover if row["path"] not in source_paths)
     known={row["path"].casefold()for row in sources}
     for alias in manifest.get("runtime_copies",[]):
         if alias["path"].casefold() not in known:
