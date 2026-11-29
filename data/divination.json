@@ -180,7 +180,7 @@
             "outcome": "met",
             "evidence": "sufficient",
             "feedback": "delayed",
-            "text": "我先发了短消息。她回了时间，我们在展览上说上话了。",
+            "text": "我先发了一句“最近好吗”。她十分钟就回了，说窗边的位置一直空着。我们在展览里坐了一下午，像从前一样。回信我当面给她了，她说要夹进她的新书里。",
             "delay_minutes": 180,
             "effects": []
           },
@@ -189,7 +189,7 @@
             "outcome": "met",
             "evidence": "sufficient",
             "feedback": "delayed",
-            "text": "我找到了入口。她真的留了靠窗的位置，我们说上话了。",
+            "text": "我直接去了。门口贴着改从侧门进的告示，差点错过。她看见我的时候，先愣了一下，然后笑出来：“你还是那么爱迟到。”",
             "delay_minutes": 180,
             "effects": []
           },
@@ -198,7 +198,7 @@
             "outcome": "missed",
             "evidence": "sufficient",
             "feedback": "delayed",
-            "text": "我在原来的入口等了很久，后来打烊了，我们没说上话。",
+            "text": "我在原来的大门等了很久，后来才知道入口改到了侧门。等我找过去，展厅已经快打烊了。她在留言簿上写了一句：“下次一定。”",
             "delay_minutes": 180,
             "effects": []
           },
@@ -216,7 +216,7 @@
             "outcome": "missed",
             "evidence": "partial",
             "feedback": "delayed",
-            "text": "这件事让我有些惦记，还没得到能核对的消息。",
+            "text": "这件事我还记挂着，等有了确切的消息再告诉你。",
             "delay_minutes": 1140,
             "effects": []
           },
@@ -225,7 +225,7 @@
             "outcome": "missed",
             "evidence": "sufficient",
             "feedback": "delayed",
-            "text": "那天我没有去，也没和她说上话。",
+            "text": "那天我没有去。展览结束了。回信还夹在书里，我想，我得找个别的理由再开始一次。",
             "delay_minutes": 180,
             "effects": []
           }
@@ -239,11 +239,11 @@
         },
         "advice": {
           "message": {
-            "text": "先发一条消息确认，再按约去展览。",
+            "text": "先发一条消息问近况，再按约去看展。",
             "requires_clue": "unfinished_letter"
           },
           "attend": {
-            "text": "直接去展览，按邀请寻找靠窗的位置。",
+            "text": "直接去展览，找那个靠窗的位置。",
             "requires_clue": "invitation_note"
           },
           "private": {
@@ -254,7 +254,7 @@
             "text": "先把信留给展馆前台，请他们转交。"
           },
           "wait": {
-            "text": "这次先不赴约，等自己准备好再联系。"
+            "text": "这次先不去，等自己准备好再说。"
           }
         },
         "version": 1,
@@ -305,12 +305,12 @@
         "advice_options": [
           {
             "key": "message",
-            "label": "先发一条消息确认，再按约去展览。",
+            "label": "先发一条消息问近况，再按约去看展。",
             "requires_clue": "unfinished_letter"
           },
           {
             "key": "attend",
-            "label": "直接去展览，按邀请寻找靠窗的位置。",
+            "label": "直接去展览，找那个靠窗的位置。",
             "requires_clue": "invitation_note",
             "item_effect_keys": [
               "stay_and_ask"
@@ -327,7 +327,7 @@
           },
           {
             "key": "wait",
-            "label": "这次先不赴约，等自己准备好再联系。"
+            "label": "这次先不去，等自己准备好再说。"
           }
         ],
         "rules": [

@@ -8,6 +8,8 @@ const RULES_PATH := "res://data/cases/rules.json"
 const MOODS_PATH := "res://data/people/character_protocol.json"
 const MAX_INT := 2147483647
 const MAX_TEXT := 2000
+const HISTORY_PATH := "res://data/cases/history.json"
+static var _fixed_history: Dictionary = {}
 const COST_KEYS := ["question","extra_question","flip_card","extra_card","attach_evidence","choose_answer","eliminate","close"]
 const LIMIT_KEYS := ["question_rounds","questions_per_round","base_cards","extra_cards","extra_questions","eliminations","minimum_stars","maximum_stars"]
 const COPY_KEYS := ["unavailable","invalid_action","wrong_phase","closed","question_locked","question_asked","extra_question_used","question_recorded","card_revealed","card_already_revealed","card_limit","energy_low","skill_required","evidence_unavailable","evidence_wrong_slot","evidence_attached","slot_locked","invalid_answer","answer_selected","elimination_used","candidate_eliminated","incomplete","advice_unavailable","closed_message","familiarity_required","free_question_saved","invalid_free_question","free_question_disabled"]
@@ -19,10 +21,49 @@ static func load_all(catalog: Dictionary) -> Dictionary:
 	var definitions := {}
 	for entry: Dictionary in index.definitions:
 		var definition: Variant = _read(entry.path)
-		if not validate_definition(definition,catalog) or definition.id != entry.id:
+		if not validate_definition(definition,catalog) or definition.id != entry.id or not rounds_unlock_slots(definition.questions,definition.deduction_slots):
 			return {}
 		definitions[entry.id] = definition
+	if _fixed_history.is_empty():
+		var history: Variant = _read(HISTORY_PATH)
+		if not validate_history(history,catalog,definitions):
+			return {}
+		_fixed_history = history.definitions
 	return definitions
+
+## A saved board pins its authored content by hash, including revealed card text.
+## Newly opened boards always use the current index, even in an older save.
+static func definition_for_board(board: Dictionary, definitions: Dictionary) -> Dictionary:
+	var current: Dictionary = definitions.get(board.get("definition_id",""),{})
+	var historical: Dictionary = _fixed_history.get(board.get("hash",""),{})
+	if not current.is_empty() and historical.get("id","") == current.id:
+		return historical
+	return current
+
+static func validate_history(value: Variant, catalog: Dictionary, fixed: Dictionary) -> bool:
+	if not value is Dictionary or value.get("version") is bool or value.get("version") != 1 or not value.get("definitions") is Dictionary or value.definitions.is_empty():
+		return false
+	if not EventSchema.event_valid(value.get("invitation_event")) or not catalog.get("cases",{}).get("invitation") is Dictionary:
+		return false
+	var archived_catalog := catalog.duplicate()
+	archived_catalog.cases = catalog.cases.duplicate()
+	archived_catalog.cases.invitation = catalog.cases.invitation.duplicate()
+	archived_catalog.cases.invitation.event = value.invitation_event
+	for hash_key: Variant in value.definitions:
+		var revision: Variant = value.definitions[hash_key]
+		if not revision is Dictionary or not fixed.has(revision.get("id")) or definition_hash(revision) != hash_key or not validate_definition(revision,archived_catalog):
+			return false
+	return true
+
+static func rounds_unlock_slots(rounds: Array, slots: Array) -> bool:
+	if rounds.size() != slots.size():
+		return false
+	for index: int in range(rounds.size()):
+		var allowed: Array = slots[index].unlock_evidence
+		for question: Dictionary in rounds[index]:
+			if not question.evidence_ids.any(func(id: String) -> bool: return id in allowed):
+				return false
+	return true
 
 static func load_rules() -> Dictionary:
 	var value: Variant = _read(RULES_PATH)

@@ -66,7 +66,7 @@ static func handle(state: Dictionary, visit: Dictionary, case: Dictionary, actio
 	var rules := trusted_rules.duplicate(true) if not trusted_rules.is_empty() else Schema.load_rules()
 	if not Schema.validate_rules(rules): return _fail({},"CASE_UNAVAILABLE","unavailable")
 	var board: Dictionary = case.get("board",{})
-	var definition: Dictionary = definitions.get(board.get("definition_id"),{})
+	var definition: Dictionary = Schema.definition_for_board(board,definitions)
 	if rules.is_empty() or board.is_empty() or definition.is_empty():
 		return _fail(rules,"CASE_UNAVAILABLE","unavailable")
 	if board.phase == "closed":
@@ -217,7 +217,7 @@ static func handle(state: Dictionary, visit: Dictionary, case: Dictionary, actio
 
 static func public_view(state: Dictionary, visit: Dictionary, case: Dictionary, definitions: Dictionary, trusted_rules: Dictionary = {}) -> Dictionary:
 	var board: Dictionary = case.get("board",{})
-	var definition: Dictionary = definitions.get(board.get("definition_id"),{})
+	var definition: Dictionary = Schema.definition_for_board(board,definitions)
 	var rules := trusted_rules.duplicate(true) if not trusted_rules.is_empty() else Schema.load_rules()
 	if not Schema.validate_rules(rules): return {"enabled":false}
 	if board.is_empty() or definition.is_empty() or rules.is_empty():
@@ -313,7 +313,7 @@ static func valid(state: Dictionary, visit: Dictionary, case: Dictionary, defini
 	var board: Dictionary = value
 	if board.is_empty():
 		return true
-	var definition: Dictionary = definitions.get(board.get("definition_id"),{})
+	var definition: Dictionary = Schema.definition_for_board(board,definitions)
 	var rules := Schema.load_rules()
 	if definition.is_empty() or rules.is_empty() or Schema.g3_case_id(definition) != case.case_id or board.get("version") != definition.version or board.get("hash") != Schema.definition_hash(definition) or board.get("phase") not in ["questions","cards","deduction","closed"]:
 		return false

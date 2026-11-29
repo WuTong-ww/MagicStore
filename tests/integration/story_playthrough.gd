@@ -159,6 +159,8 @@ func solve_board(id: String) -> bool:
 		if not (await act("story_choice",{"choice_id":choice_id})).get("success",false):
 			return false
 	check(not game.case_board_view().get("prelude",{}).get("blocks_progress",false),"prelude completes without a waiting or energy lock")
+	if route == "best" and rules.cases.has(id):
+		capture_save("ui-start-"+id)
 	for round_index: int in range(3):
 		var options: Array = game.case_board_view().questions.filter(func(row: Dictionary) -> bool: return row.enabled)
 		if not best and id == "fixed_invitation":

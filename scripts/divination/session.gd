@@ -176,7 +176,7 @@ func case_clue_overrides(state: Dictionary, visit: Dictionary) -> Dictionary:
 			continue
 		var overrides := StoryProgress.evidence_overrides(state,prior,config)
 		var case: Dictionary = state.divination.cases.get(prior.visit_id,{})
-		var definition: Dictionary = definitions.get(case.get("board",{}).get("definition_id"),{})
+		var definition: Dictionary = CaseSchema.definition_for_board(case.get("board",{}),definitions)
 		for material: Dictionary in definition.get("evidence",[]):
 			if overrides.has(material.id):
 				for clue_id: String in material.get("legacy_clue_ids",[]):
@@ -301,7 +301,7 @@ func _board_action(state: Dictionary, visit: Dictionary, case: Dictionary, actio
 	var outcome := DeductionBoard.handle(state,visit,case,action,data,definitions)
 	if not outcome.success or action.type != "case_close":
 		return outcome
-	var definition: Dictionary = definitions[case.board.definition_id]
+	var definition: Dictionary = CaseSchema.definition_for_board(case.board,definitions)
 	var chosen: Dictionary = {}
 	for advice: Dictionary in definition.advice:
 		if advice.id == action.advice_id:
@@ -606,7 +606,7 @@ func _prediction(state: Dictionary, visit: Dictionary, case: Dictionary, action:
 	if not case.prediction.is_empty():
 		return _fail("PREDICTION_EXISTS", "本案已经交给顾客一条正式预测。")
 	var board: Dictionary = case.get("board",{})
-	var definition: Dictionary = definitions_for(state).get(board.get("definition_id"),{})
+	var definition: Dictionary = CaseSchema.definition_for_board(board,definitions_for(state))
 	var complete_board: bool = not definition.is_empty() and board.get("phase") == "closed" and DeductionBoard.complete(board,definition)
 	if visit.reading.is_empty() and not case.services.values().any(func(service: Dictionary) -> bool: return service.status == "paid") and not complete_board:
 		return _fail("NEEDS_PAID_SERVICE", "请先完成正式问卜，再把预测交给来客。")

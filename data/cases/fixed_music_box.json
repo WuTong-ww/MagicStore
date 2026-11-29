@@ -73,8 +73,7 @@
       ],
       "correct_answer": "local",
       "unlock_evidence": [
-        "elders_hum",
-        "repair_mark"
+        "elders_hum"
       ]
     },
     {
@@ -201,8 +200,7 @@
       "type": "fact",
       "source": "底座内侧",
       "slot_ids": [
-        "changed",
-        "song"
+        "changed"
       ],
       "legacy_clue_ids": [
         "fixed_music_box_repair_mark"

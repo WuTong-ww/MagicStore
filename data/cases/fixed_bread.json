@@ -69,8 +69,7 @@
       ],
       "correct_answer": "window",
       "unlock_evidence": [
-        "window_scratches",
-        "station_bag"
+        "window_scratches"
       ]
     },
     {
@@ -249,8 +248,7 @@
       "source": "公交站长椅",
       "slot_ids": [
         "taker",
-        "motive",
-        "entry"
+        "motive"
       ],
       "legacy_clue_ids": [
         "fixed_bread_station_bag"

@@ -51,7 +51,8 @@ func run() -> void:
 		check(not config.rules.cases[id].get("fragment",{}).get("text","").is_empty(),"every route can disclose canonical story fragment / "+id)
 	check(config.rules.cases.fixed_key.followup_npc_ids==["npc_tao_shuning"],"key case has an explicit ordinary followup trigger")
 	check(config.rules.ending.routes.phone.title=="真正的店主" and config.rules.ending.routes.travel.title.is_empty() and config.rules.ending.routes.letter.title.is_empty(),"only the canonical best finale awards the title")
-	check(not definitions.fixed_last_pages.outcomes.outcomes.letter.text.contains("团圆") and definitions.fixed_last_pages.outcomes.outcomes.letter.text.contains("还没有见面"),"letter G3 feedback does not predeclare a future reunion")
+	var final_letter: String = definitions.fixed_last_pages.outcomes.outcomes.letter.text
+	check(not final_letter.contains("团圆") and final_letter.contains("这个周末") and final_letter.contains("来喝茶"),"letter feedback gives a future weekend invitation after the three-day wait")
 	check(config.rules.cases.fixed_music_box.get("defer_disclosure_advice_ids",[])==["accuse"],"music-box accusation waits for its real feedback before note and fragment disclosure")
 	var bad_deferred: Dictionary = config.rules.duplicate(true)
 	bad_deferred.cases.fixed_music_box["defer_disclosure_advice_ids"] = ["not_offered"]
