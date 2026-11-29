@@ -7,6 +7,8 @@ $lock = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'toolchain.json') -Raw
 $engine = Join-Path $repo ".tools/godot/Godot_v$($lock.version)-stable_win64_console.exe"
 if (!(Test-Path -LiteralPath $engine)) { throw 'Run scripts/dev/bootstrap.ps1 first.' }
 function Invoke-Godot([string[]]$GodotArgs) {
+    # Windows PowerShell wraps native stderr in ErrorRecord, including plain warnings.
+    $ErrorActionPreference = 'Continue'
     $output = & $engine @GodotArgs 2>&1
     $code = $LASTEXITCODE
     $output | ForEach-Object { Write-Host $_ }
@@ -67,244 +69,85 @@ try {
     }
     if ($Test) {
         Invoke-Godot @('--headless', '--path', $repo, '--import')
-        & python (Join-Path $repo 'tests/web/build_policy.py')
-        if ($LASTEXITCODE -ne 0) { throw 'Pages channel-preservation checks failed.' }
-        & python (Join-Path $repo 'tests/web/audio_bundle.py')
-        if ($LASTEXITCODE -ne 0) { throw 'Web audio bundle checks failed.' }
-        & node (Join-Path $repo 'tests/web/wheel_focus.cjs')
-        if ($LASTEXITCODE -ne 0) { throw 'Web wheel focus checks failed.' }
-        foreach ($learningTarget in @('tests/learning/content.gd','tests/learning/transactions.gd','tests/learning/migration.gd')) {
-            Invoke-Godot @('--headless', '--path', $repo, '--script', "res://$learningTarget")
-        }
-        foreach ($craftTarget in @('tests/shop/crafting.gd','tests/integration/craft_migration.gd')) {
-            Invoke-Godot @('--headless', '--path', $repo, '--script', "res://$craftTarget")
-        }
-        # The shared schema16 boundary is verified once with the full suite.
-        foreach ($personTarget in @('tests/people/nationality.gd','tests/people/face_details.gd','tests/integration/person_details_migration.gd')) {
-            Invoke-Godot @('--headless', '--path', $repo, '--script', "res://$personTarget")
-        }
-        # MUSIC uses synthetic voices; licensed local Ogg checks require explicit opt-in.
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/audio/music_catalog.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/music_runtime.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/music_host.gd')
-        # POLISH presentation contracts share the normal save/action boundaries.
-        foreach ($polishTarget in @(
-            'tests/audio/music_sheep.gd',
-            'tests/people/portrait_clipping.gd',
-            'tests/integration/polish_style_config.gd',
-            'tests/integration/polish_style.gd',
-            'tests/integration/polish_font_arrays.gd',
-            'tests/integration/polish_icon_contract.gd',
-            'tests/integration/polish_button_materials.gd',
-            'tests/integration/polish_card_choice.gd',
-            'tests/integration/polish_layout.gd',
-            'tests/integration/polish_windows.gd',
-            'tests/integration/polish_wheel.gd',
-            'tests/integration/web_drawer_input.gd',
-            'tests/integration/web_wheel_pointer.gd',
-            'tests/integration/polish_header.gd',
-            'tests/integration/polish_panel_materials.gd',
-            'tests/integration/polish_motion_lifecycle.gd',
-            'tests/integration/polish_notebook_pages.gd',
-            'tests/integration/polish_surface_consumers.gd',
-            'tests/integration/polish_case_materials.gd'
-        )) {
-            Invoke-Godot @('--headless', '--path', $repo, '--script', ('res://' + $polishTarget))
-        }
-        & python -B (Join-Path $repo 'tools/check_font_coverage.py') --check --report (Join-Path $repo '.tools/font-coverage.json')
-        if ($LASTEXITCODE -ne 0) { throw 'Bundled font coverage validation failed.' }
-        & python -B (Join-Path $repo 'tools/check_portrait_clipping.py') --report (Join-Path $repo '.tools/portrait-clipping.json')
-        if ($LASTEXITCODE -ne 0) { throw 'Portrait clipping validation failed.' }
-        # TITLE runs first; each invocation gets new local evidence and restart identity.
         $titleRunId = 'title_full_' + [Guid]::NewGuid().ToString('N')
         $titleLogDir = Join-Path $repo (".tools/r3-title/full-runs/" + $titleRunId)
         $titleSaveRoot = "res://.tools/r3-title/full-saves/" + $titleRunId
-        New-Item -ItemType Directory -Path $titleLogDir -ErrorAction Stop | Out-Null
+        New-Item -ItemType Directory -Path $titleLogDir | Out-Null
+        $seen = @{}
+        $targetCount = 0
+        $failedTargets = [Collections.Generic.List[string]]::new()
+        $suites = @(Get-ChildItem -LiteralPath (Join-Path $repo 'tests/suites') -Filter '*.txt' -File | Sort-Object Name)
+        if (!$suites.Count) { throw 'No test suite manifests found.' }
         Write-Host "TITLE_FULL_RUN_ID $titleRunId"
-        Invoke-Godot @('--headless', '--path', $repo, '--log-file', (Join-Path $titleLogDir 'creation.native.log'), '--script', 'res://tests/integration/title_creation.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--log-file', (Join-Path $titleLogDir 'migration.native.log'), '--script', 'res://tests/integration/title_creation_migration.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--log-file', (Join-Path $titleLogDir 'ownership.native.log'), '--script', 'res://tests/integration/title_creation_ownership.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--log-file', (Join-Path $titleLogDir 'restart-seed.native.log'), '--script', 'res://tests/integration/title_creation_restart.gd', '--', '--seed', $titleRunId)
-        Invoke-Godot @('--headless', '--path', $repo, '--log-file', (Join-Path $titleLogDir 'restart-replay.native.log'), '--script', 'res://tests/integration/title_creation_restart.gd', '--', '--replay', $titleRunId)
-        Invoke-Godot @('--headless', '--path', $repo, '--log-file', (Join-Path $titleLogDir 'geometry.native.log'), '--script', 'res://tests/integration/title_geometry.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--log-file', (Join-Path $titleLogDir 'entry-audio.native.log'), '--script', 'res://tests/integration/title_entry_audio.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--log-file', (Join-Path $titleLogDir 'presence.native.log'), '--script', 'res://tests/integration/title_presence.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--log-file', (Join-Path $titleLogDir 'ui.native.log'), '--script', 'res://tests/integration/title_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--log-file', (Join-Path $titleLogDir 'invalid-empty-missing.native.log'), '--script', 'res://tests/integration/title_invalid_config.gd', '--', '--case=missing', "--save-dir=$titleSaveRoot/invalid-empty-missing")
-        Invoke-Godot @('--headless', '--path', $repo, '--log-file', (Join-Path $titleLogDir 'invalid-empty-syntax.native.log'), '--script', 'res://tests/integration/title_invalid_config.gd', '--', '--case=syntax', "--save-dir=$titleSaveRoot/invalid-empty-syntax")
-        Invoke-Godot @('--headless', '--path', $repo, '--log-file', (Join-Path $titleLogDir 'invalid-empty-field.native.log'), '--script', 'res://tests/integration/title_invalid_config.gd', '--', '--case=field', "--save-dir=$titleSaveRoot/invalid-empty-field")
-        Invoke-Godot @('--headless', '--path', $repo, '--log-file', (Join-Path $titleLogDir 'invalid-prepare-existing.native.log'), '--script', 'res://tests/integration/title_invalid_config.gd', '--', '--prepare-existing', "--save-dir=$titleSaveRoot/invalid-existing")
-        Invoke-Godot @('--headless', '--path', $repo, '--log-file', (Join-Path $titleLogDir 'invalid-existing-missing.native.log'), '--script', 'res://tests/integration/title_invalid_config.gd', '--', '--case=missing', "--existing-receipt=$titleSaveRoot/invalid-existing.receipt.json")
-        Invoke-Godot @('--headless', '--path', $repo, '--log-file', (Join-Path $titleLogDir 'invalid-existing-syntax.native.log'), '--script', 'res://tests/integration/title_invalid_config.gd', '--', '--case=syntax', "--existing-receipt=$titleSaveRoot/invalid-existing.receipt.json")
-        Invoke-Godot @('--headless', '--path', $repo, '--log-file', (Join-Path $titleLogDir 'invalid-existing-field.native.log'), '--script', 'res://tests/integration/title_invalid_config.gd', '--', '--case=field', "--existing-receipt=$titleSaveRoot/invalid-existing.receipt.json")
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/divination/emergent_case_kernel_v1.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/divination/full_definition_codec_v1.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/emergent_case_transactions.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/emergent_model_admission.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/emergent_saved_shapes.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/emergent_schema13_target.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/emergent_catalog_target.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/emergent_template_history_target.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/providers/emergent_request_privacy.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/emergent_mode_recovery.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/providers/emergent_transport.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/emergent_case_routes.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/divination/case_schema.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/divination/deduction_board.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/case_host.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/case_deadline.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/case_save_bad_rules.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/case_transactions.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/case_migration.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/case_board_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/story/content.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/story/progress.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/story_playthrough.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/story_transactions.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/story_return_backlog.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/story_migration.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/story_followup_transactions.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/story_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/story_board_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/lin_appearance.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/lin_transactions.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/lin_legacy.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/lin_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/birth_identity.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/names_ordinary.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/names_protocol.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/names_provider.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/names_copy.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/names_catalog.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/names_dialogue.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/names_birth_failures.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/names_migration.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/names_transactions.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/names_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/smoke.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/daily_loop.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/daily_loop_migration.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/daily_loop_guards.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/save_delete.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/provider_contract.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/dialogue/grounding.gd')
-		Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/dialogue/followup_questions.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/divination/oracle_rules.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/divination/acceptance.gd')
-		Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/divination/legacy_guests.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/divination/generated_cases.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/divination/event_golden.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/divination/invitation_feedback_golden.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/divination/event_data_rules.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/divination/event_migration.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/divination/event_workflows.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/divination/g4_components.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/generic_effects.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/event_effects.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/invitation_referral.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/event_notebook_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/ui_capture.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/restart.gd', '--', 'write')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/restart.gd', '--', 'read')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/shop/rules.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/shop/integration.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/shop/content_rules.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/shop/economic_validation.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/ordinary_content.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/ordinary_population.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/shop_content_migration.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/shop_content_transactions.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/traffic_activation.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/shop_component_feedback.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/shop_content_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/shop_content_capture.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/people_bridge.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/people_restart.gd', '--', 'write')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/people_restart.gd', '--', 'read')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/shop_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/daily_loop_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/item_visuals.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/shop/shelf_layout.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/shelf_render.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/presentation/wind_and_spring.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/presentation/committed_events.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/scene_motion.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/motion_settings.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/motion_performance.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/motion_preview.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/appearance.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/appearance_birth.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/appearance_description.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/appearance_migration.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/appearance_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/portrait_preview.gd', '--', '--schema-only')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/dialogue/mood.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/family_library.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/family_arrival_budget.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/family_library_flow.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/family_library_distribution.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/family_migration.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/family_transactions.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/family_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/past_lives/library.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/past_lives_migration.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/past_lives_transactions.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/past_lives_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/past_lives_capture.gd', '--', '--schema-only')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/people/style_report.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/style_report_transactions.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/style_report_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/style_report_capture.gd', '--', '--schema-only')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/dialogue/family_policy.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/scene_visuals.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/aligned_scene_layers.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/scene_asset_acceptance.gd')
-        foreach ($localPreview in @('data/art/scene_preview.json', 'data/art/scene_review.json')) {
-            if (Test-OptionalLocalArt $localPreview) {
-                Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/scene_asset_acceptance.gd', '--', '--config', "res://$localPreview")
+        $previousPythonPath = $env:PYTHONPATH
+        $previousPath = $env:Path
+        Push-Location -LiteralPath $repo
+        try {
+            $testVenv = Join-Path $repo '.tools/r4-b/venv/Scripts'
+            if (Test-Path -LiteralPath (Join-Path $testVenv 'python.exe')) { $env:Path = "$testVenv;$previousPath" }
+            $pythonRoots = @($repo)
+            $artPython = Join-Path $repo '.tools/r4-b/python'
+            if (Test-Path -LiteralPath $artPython) { $pythonRoots += $artPython }
+            if ($env:PYTHONPATH) { $pythonRoots += $env:PYTHONPATH }
+            $env:PYTHONPATH = $pythonRoots -join [IO.Path]::PathSeparator
+            foreach ($suite in $suites) {
+                foreach ($entry in (Get-Content -Encoding UTF8 -LiteralPath $suite.FullName)) {
+                    $line = $entry.Trim()
+                    if (!$line -or $line.StartsWith('#')) { continue }
+                    $fields = @($line.Split('|') | ForEach-Object { $_.Trim() })
+                    $group = ''
+                    $relative = $fields[0]
+                    if ($fields.Count -gt 1) { $group = $fields[0]; $relative = $fields[1] }
+                    $relative = $relative -creplace '^res://',''
+                    if ($relative -notmatch '^(tests|scripts/dev|tools)/' -or $relative -match '\.\.|[:\\]' -or !(Test-Path -LiteralPath $relative)) {
+                        throw "Invalid test target in $($suite.Name): $line"
+                    }
+                    $arguments = @($fields | Select-Object -Skip 2 | ForEach-Object {
+                        $_.Replace('{run}', $titleRunId).Replace('{saves}', $titleSaveRoot)
+                    })
+                    $key = (@($relative) + $arguments) -join '|'
+                    if ($seen.ContainsKey($key)) { continue }
+                    if ($group.StartsWith('local:') -and !(Test-OptionalLocalArt $group.Substring(6))) { continue }
+                    $targetCount++
+                    Write-Host "TEST $key"
+                    try {
+                        if ($group -eq 'unittest') {
+                            & python -B -m unittest discover -s $relative -p 'test_*.py' -v
+                            if ($LASTEXITCODE -ne 0) { throw "Python discovery failed: $relative" }
+                            foreach ($file in (Get-ChildItem -File -LiteralPath $relative -Filter 'test_*.py')) {
+                                $seen["$relative/$($file.Name)"] = $true
+                            }
+                        } else {
+                            switch ([IO.Path]::GetExtension($relative)) {
+                                '.gd' {
+                                    $options = @('--headless', '--path', $repo)
+                                    if ($group.StartsWith('title:')) {
+                                        $options += @('--log-file', (Join-Path $titleLogDir ($group.Substring(6) + '.native.log')))
+                                    }
+                                    $options += @('--script', "res://$relative")
+                                    if ($arguments.Count) { $options += @('--') + $arguments }
+                                    Invoke-Godot $options
+                                }
+                                '.py'  { & python -B $relative @arguments }
+                                '.cjs' { & node $relative @arguments }
+                                '.ps1' { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $relative @arguments }
+                                default { throw "Unsupported test target: $relative" }
+                            }
+                            if ($LASTEXITCODE -ne 0) { throw "Test failed: $key (exit $LASTEXITCODE)" }
+                        }
+                    } catch {
+                        $failedTargets.Add($key)
+                        Write-Host "FAIL $key / $_"
+                    }
+                    $seen[$key] = $true
+                }
             }
-        }
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/arrival_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/consultation_layout.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/round2_shell.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/round2_shell_edges.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/round2_consultation.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/round2_audio_theme.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/audio_lifecycle.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/arrival_transactions.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/save_delete_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/generated_people.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/generation_arrival_slots.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/generated_people_ui.gd')
-		Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/followup_questions.gd')
-		Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/followup_questions_ui.gd')
-		Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/chat_keyboard_ui.gd')
-        Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/opening_guests.gd')
-		Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/project_cleanup.gd')
-		Invoke-Godot @('--headless', '--path', $repo, '--script', 'res://tests/integration/api_settings_ui.gd')
-        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'test-http.ps1')
-        if ($LASTEXITCODE -ne 0) { throw 'HTTP integration tests failed.' }
-        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'test-person-http.ps1')
-        if ($LASTEXITCODE -ne 0) { throw 'Background person HTTP tests failed.' }
-        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'test-people.ps1')
-        if ($LASTEXITCODE -ne 0) { throw 'People regression tests failed.' }
-        $artErrorPreference = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        $artTestOutput = & python -m unittest discover -s (Join-Path $repo 'tests/art') -p 'test_*.py' -v 2>&1
-        $artTestCode = $LASTEXITCODE
-        $ErrorActionPreference = $artErrorPreference
-        $artTestOutput | ForEach-Object {
-            $line = [string]$_
-            if (![string]::IsNullOrWhiteSpace($line) -and $line -ne 'System.Management.Automation.RemoteException') { Write-Host $line }
-        }
-        if ($artTestCode -ne 0) { throw 'Art pipeline regression tests failed.' }
-        & python -B (Join-Path $repo 'tools/art/validate_formal_manifest.py') --workspace $repo
-        if ($LASTEXITCODE -ne 0) { throw 'Formal art manifest validation failed.' }
-        & python -B (Join-Path $repo 'tools/check_alpha.py') --workspace $repo --visuals 'data/shop/visuals.json'
-        if ($LASTEXITCODE -ne 0) { throw 'Production item alpha validation failed.' }
-        if (Test-OptionalLocalArt 'data/art/real_scene_registry.json') {
-            & python -B (Join-Path $repo 'tools/art/register_real_scenes.py') --validate-only
-            if ($LASTEXITCODE -ne 0) { throw 'Retained real scene data validation failed.' }
+            Write-Host "Suite targets: $targetCount executed, $($failedTargets.Count) failed."
+            if ($failedTargets.Count) { throw ("Failed test targets: " + ($failedTargets -join ', ')) }
+        } finally {
+            [Environment]::SetEnvironmentVariable('PYTHONPATH', $previousPythonPath, 'Process')
+            $env:Path = $previousPath
+            Pop-Location
         }
     } elseif ($Export) {
         # Build from a fresh input tree. Default packages never contain local music.

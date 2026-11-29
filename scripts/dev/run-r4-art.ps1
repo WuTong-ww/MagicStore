@@ -18,29 +18,27 @@ $savedEnvironment = @{}
 foreach ($name in $environmentNames) { $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name,'Process') }
 $results = @()
 function Invoke-BProcess([string]$Executable,[string[]]$TargetArguments,[string]$LogPath) {
-    $stdoutPath = $LogPath + '.stdout'
-    $stderrPath = $LogPath + '.stderr'
-    # These arguments are fixed suite paths; quoting also supports a checkout
-    # under a directory containing spaces. No shell or credential is passed.
-    $quotedArguments = @($TargetArguments | ForEach-Object { '"' + $_.Replace('"','\"') + '"' })
-    $process = Start-Process -FilePath $Executable -ArgumentList $quotedArguments -WorkingDirectory $repo -WindowStyle Hidden -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -PassThru
-    $watch = [Diagnostics.Stopwatch]::StartNew()
-    $timedOut = $false
-    while (!$process.WaitForExit(1000)) {
-        if ($watch.Elapsed.TotalSeconds -ge $TargetTimeoutSeconds) {
-            $timedOut = $true
-            Stop-Process -Id $process.Id -Force
-            $process.WaitForExit()
-            break
-        }
-    }
-    $process.Refresh()
-    $code = if ($timedOut) { 124 } else { $process.ExitCode }
-    if ($null -eq $code) { throw 'Native process exit status is unavailable.' }
-    $stdout = [IO.File]::ReadAllText($stdoutPath)
-    $stderr = [IO.File]::ReadAllText($stderrPath)
-    [IO.File]::WriteAllText($LogPath,$stdout + "`n" + $stderr,[Text.UTF8Encoding]::new($false))
-    return [pscustomobject]@{code=[int]$code;timed_out=$timedOut}
+    $settings = New-Object Diagnostics.ProcessStartInfo
+    $settings.FileName = $Executable
+    $settings.Arguments = (@($TargetArguments | ForEach-Object { '"' + $_.Replace('"','\"') + '"' }) -join ' ')
+    $settings.WorkingDirectory = $repo
+    $settings.UseShellExecute = $false
+    $settings.CreateNoWindow = $true
+    $settings.RedirectStandardOutput = $true
+    $settings.RedirectStandardError = $true
+    $settings.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $settings.StandardErrorEncoding = [Text.Encoding]::UTF8
+    $process = [Diagnostics.Process]::Start($settings)
+    try {
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        $timedOut = !$process.WaitForExit($TargetTimeoutSeconds * 1000)
+        if ($timedOut) { $process.Kill() }
+        $process.WaitForExit()
+        $code = if ($timedOut) { 124 } else { $process.ExitCode }
+        [IO.File]::WriteAllText($LogPath,$stdout.Result + [Environment]::NewLine + $stderr.Result,[Text.UTF8Encoding]::new($false))
+        return [pscustomobject]@{code=[int]$code;timed_out=$timedOut}
+    } finally { $process.Dispose() }
 }
 try {
     foreach ($entry in @{APPDATA='appdata';LOCALAPPDATA='localappdata';TEMP='temp';TMP='temp'}.GetEnumerator()) {
@@ -56,10 +54,9 @@ try {
     $env:CONDA_DLL_SEARCH_MODIFICATION_ENABLE = '1'
     if (!$SkipImport) {
         $importLog = Join-Path $evidence 'import.log'
-        & $engine --headless --path $repo --import *> $importLog
-        $importExit = $LASTEXITCODE
+        $import = Invoke-BProcess -Executable $engine -TargetArguments @('--headless','--path',$repo,'--import') -LogPath $importLog
         $importText = Get-Content -LiteralPath $importLog -Raw
-        if ($importExit -ne 0 -or $importText -match 'SCRIPT ERROR:|ERROR:') { throw "Godot import failed; see $importLog" }
+        if ($import.code -ne 0 -or $importText -match 'SCRIPT ERROR:|ERROR:') { throw "Godot import failed; see $importLog" }
     }
     foreach ($line in (Get-Content -LiteralPath (Join-Path $repo 'tests/suites/r4_art.txt'))) {
         $line = $line.Trim()
