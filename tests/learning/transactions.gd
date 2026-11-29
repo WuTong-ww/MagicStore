@@ -22,6 +22,12 @@ func run() -> void:
 	var b := Store.bundle(game._divination.data)
 	for definition: Dictionary in b.definitions.values(): check(not Mechanics.annotation(definition).is_empty(),"hash-bound practice hints / "+definition.id)
 	for definition: Dictionary in Schema.load_all(game._divination.data).values(): check(not Mechanics.annotation(definition).is_empty(),"hash-bound fixed hints / "+definition.id)
+	var archived: Dictionary = Rules.read_json(Schema.HISTORY_PATH).definitions
+	for digest: String in archived:
+		check(Mechanics.annotation(archived[digest]).get("definition_hash") == digest,"historic board retains its own valid hints / "+str(archived[digest].id))
+	var altered: Dictionary = Schema.load_all(game._divination.data).fixed_invitation.duplicate(true)
+	altered.question += "？"
+	check(Mechanics.annotation(altered).is_empty(),"unregistered content with the same case ID cannot borrow hints")
 	var before: Dictionary = game.snapshot()
 	var command := {"type":"purchase_method_book","method_id":"tarot","action_id":game.make_id("buy"),"expected_version":before.state_version}
 	var path: String = saves._path(before.save_id)

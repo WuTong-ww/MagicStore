@@ -143,11 +143,20 @@ func check_portrait() -> void:
 		var body: TextureRect = portrait.get_node("PortraitLayers/body")
 		check(body.texture.get_image().get_pixel(8,8).r == 1.0,"same-path source SHA replacement updates the live layer on an identical configure tuple")
 		check(body.material is ShaderMaterial and body.material.shader == load("res://shaders/gradient_map.gdshader"),"live layer preview uses the Compatibility gradient map shader")
-		var record_count := 0
+		var expected_layers: Array = Appearance.render_plan(identity,"neutral",fixture).layers
+		var draw_order: Array = []
+		var logical_parts := {}
 		for layer: Node in portrait.get_node("PortraitLayers").get_children():
-			if layer is TextureRect:
-				record_count += 1
-		check(record_count == 10,"missing art preserves the ten-layer order without fabricating body parts")
+			if layer.has_meta("render_layer"):
+				draw_order.append(str(layer.get_meta("render_layer")))
+			else:
+				check(layer is TextureRect and fixture.face_variation.overlays.any(func(row: Dictionary) -> bool: return str(layer.name) == "FaceOverlay_"+str(row.id) and layer.get_meta("face_mask_layer","") == row.mask),"only registered face overlays may extend the draw order")
+		for record: Dictionary in expected_layers:
+			logical_parts[record.layer] = record.id
+			var node := portrait.get_node_or_null("PortraitLayers/"+str(record.get("node_name",record.layer))) as TextureRect
+			check(node != null and node.get_meta("part_id","") == record.id and (record.available or node.texture == null),"missing art cannot fabricate an image for "+str(record.layer))
+		check(logical_parts == identity.parts,"the ten saved part selections survive accessory splitting and missing art")
+		check(draw_order == expected_layers.map(func(row: Dictionary) -> String: return str(row.render_layer)),"every physical layer follows the catalog render order")
 		check(portrait.get_node("PortraitArtStatus").visible,"a partial fixture reports missing art instead of pretending to be a complete character")
 		portrait.set_mood("sad")
 		check(portrait.mood == "sad","validated expression changes remain separate from permanent part IDs")

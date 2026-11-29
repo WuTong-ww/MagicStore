@@ -124,6 +124,36 @@ class PortraitPipelineTests(unittest.TestCase):
         bad = copy.deepcopy(self.config)
         bad['assets'][0]['part_id'] = 'invented_part'
         with self.assertRaises(ValueError): pipeline.validate_config(bad,self.root)
+        shifted = copy.deepcopy(self.config)
+        shifted['anchors']['center_x'] += 1
+        with self.assertRaisesRegex(ValueError, 'portrait catalog/rig mismatch'):
+            pipeline.validate_config(shifted, self.root)
+
+    def test_round4_catalog_preserves_all_eight_original_generation_records(self):
+        common = self.module('tools/art_pipeline.py', 'portrait_r4_catalog_test')
+        complete = common.read_json(ROOT / 'assets/ART_ASSET_MANIFEST.json')
+        mounts = [row for row in complete['assets'] if row['path'].startswith(common.R4_PORTRAIT_ROOT)]
+        manifest = {'assets': mounts, 'r4_portrait_catalog': complete['r4_portrait_catalog']}
+        source = ROOT / common.R4_PORTRAIT_CATALOG
+        records = common.read_json(source)['assets']
+        encoded = json.dumps(records, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
+        self.assertEqual(hashlib.sha256(encoded).hexdigest(), 'a60dfd401c0741f60d3770d5cc1b17b7404415a2a0077648f24a0e17f4b12b45')
+        destination = self.root / common.R4_PORTRAIT_CATALOG
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        packed = {'assets': []}
+        destination.write_bytes(common.pack_r4_portrait_provenance(packed, records))
+        self.assertEqual(packed, manifest)
+        self.assertEqual(destination.read_bytes(), source.read_bytes())
+        common.validate_r4_portrait_provenance(self.root, manifest, mounts)
+        with self.assertRaises(ValueError):
+            common.validate_r4_portrait_provenance(self.root, manifest, mounts[:-1])
+        changed = copy.deepcopy(mounts)
+        changed[0]['sha256'] = '0' * 64
+        with self.assertRaises(ValueError):
+            common.validate_r4_portrait_provenance(self.root, manifest, changed)
+        destination.write_bytes(destination.read_bytes().replace(b'anchor_mount', b'other_mount', 1))
+        with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+            common.validate_r4_portrait_provenance(self.root, manifest, mounts)
 
     def test_builtin_queue_binds_real_mannequin_style_mask_shas_once_per_part(self):
         pipeline = self.module('tools/art/portrait_pipeline.py','portrait_queue_test')

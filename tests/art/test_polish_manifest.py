@@ -95,13 +95,19 @@ class PolishManifestTests(unittest.TestCase):
     def test_all_old_370_expanded_records_and_top_level_metadata_are_semantically_equal(self):
         manifest,_,rows=self.inputs()
         expanded=pipeline.expand_compact_metadata(manifest)
+        # The R4 pack contributes exactly eight mounted accessories after POLISH.
+        # Check its boundary before comparing every earlier field to its pinned digest.
+        mounts={row['path'] for row in expanded['assets'] if row['path'].startswith(pipeline.R4_PORTRAIT_ROOT)}
+        self.assertEqual(mounts,pipeline.R4_PORTRAIT_PATHS)
+        ref=expanded.pop('r4_portrait_catalog')
+        self.assertEqual(ref,{'path':pipeline.R4_PORTRAIT_CATALOG,'sha256':digest(ROOT/pipeline.R4_PORTRAIT_CATALOG)})
         material_ids=('notebook','letter','paper_cream','paper_blue','paper_lilac','tag_cream','tag_blue',
                       'tag_lilac','tag_neutral','wax_seal','paper_tag','red_stamp','vine')
         material_paths={'assets/ui/material_v3/'+key+'.png' for key in material_ids}
         historical_material_rows={'assets/generated_scenes/v2/slices/S04_slot.png','assets/generated_scenes/v2/slices/S04_door_closed.png'}
         expanded['assets']=[pipeline.resolve_polish_provenance(ROOT,row) if row['path']==STYLE_PATH else
                             pipeline.resolve_material_provenance(ROOT,row) if row['path'] in historical_material_rows else row
-                            for row in expanded['assets'] if row['path'] not in set(NEW_PATHS.values())|material_paths]
+                            for row in expanded['assets'] if row['path'] not in set(NEW_PATHS.values())|material_paths|mounts]
         self.assertEqual(len(expanded['assets']),370)
         self.assertEqual(hashlib.sha256(canonical(expanded)).hexdigest(),LEGACY_EXPANDED_SHA)
         style=next(row for row in rows if row['path']==STYLE_PATH)

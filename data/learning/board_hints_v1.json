@@ -2,7 +2,7 @@
   "version": 1,
   "definitions": {
     "fixed_bread": {
-      "definition_hash": "ff5e8d79493445d7ac766828dd0167b611b658133c2de1abdb59d7fa490408a6",
+      "definition_hash": "8e93d53f6508297d65994ef600a7da7ed73c9d63d2e797d9e707611e344f200f",
       "advice_tones": {
         "police": "difficult",
         "leave_bread": "favorable",
@@ -15,7 +15,7 @@
       ]
     },
     "fixed_invitation": {
-      "definition_hash": "a6215885debb9f8e8e8d4b5315d12bd664e4abc1021250755ffb7443e2f48a42",
+      "definition_hash": "12152d0e5225fb090a0d3cbdb6b7eca03a64e6db7599e795d0de4f135de20c99",
       "advice_tones": {
         "message": "favorable",
         "attend": "favorable",
@@ -28,7 +28,7 @@
       ]
     },
     "fixed_key": {
-      "definition_hash": "3bdd683a2f2af436dfc5e5e30c4271c67e79ff82f78f493ee71262c9daaf617d",
+      "definition_hash": "eb8245c29453777c95c350cd3415e7d28627d2971cfc505e5ba73cc1543c4488",
       "advice_tones": {
         "sell": "neutral",
         "meet_buyer": "favorable",
@@ -41,7 +41,7 @@
       ]
     },
     "fixed_last_pages": {
-      "definition_hash": "827430ad273ed8c43503f3201847e7b806225195855747b74d90e264d2883d6d",
+      "definition_hash": "301142cb697f0b5bd592c91932a2769800bf9a600641d7966705b090bbc0f1d7",
       "advice_tones": {
         "phone": "favorable",
         "travel": "neutral",
@@ -54,7 +54,7 @@
       ]
     },
     "fixed_music_box": {
-      "definition_hash": "c16be2ce658dca5cf362e5440a6dbcb556c7bf50a4f7d36c56a3b0d048f04ae8",
+      "definition_hash": "0af22f4a1fc37ff103f713e1fe6d6296140fdcb0dd90108e2aed74b68ea22f4b",
       "advice_tones": {
         "restore": "favorable",
         "keep_both": "favorable",
@@ -464,5 +464,16 @@
         "step"
       ]
     }
+  },
+  "historical_definitions": {
+    "a6215885debb9f8e8e8d4b5315d12bd664e4abc1021250755ffb7443e2f48a42": "fixed_invitation",
+    "bbea0d8830578964d195b1ca6fb7178867dd0d799e3e95afe9c05bb07c113213": "fixed_invitation",
+    "ff5e8d79493445d7ac766828dd0167b611b658133c2de1abdb59d7fa490408a6": "fixed_bread",
+    "d92d8989577de64bde6b2010d7c5acab43ca80c6e71cea78acbeedb029d9a39a": "fixed_bread",
+    "3bdd683a2f2af436dfc5e5e30c4271c67e79ff82f78f493ee71262c9daaf617d": "fixed_key",
+    "c16be2ce658dca5cf362e5440a6dbcb556c7bf50a4f7d36c56a3b0d048f04ae8": "fixed_music_box",
+    "f9d01d6aff13900cc655478e02c4e65a2891e6ca95b20bd46545aa5276a4dd74": "fixed_music_box",
+    "827430ad273ed8c43503f3201847e7b806225195855747b74d90e264d2883d6d": "fixed_last_pages",
+    "58312b64b0a30a8c52c650f362d3a5efc19c0bd4606eaa86630b3fcc1c293b13": "fixed_last_pages"
   }
 }

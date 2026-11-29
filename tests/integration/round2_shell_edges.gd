@@ -142,7 +142,11 @@ func check_header() -> void:
 		check(main.resources.size.y + 1 >= main.resources.get_line_count() * main.resources.get_line_height(), "every status line has its full height / " + str(dimensions))
 		for child: Node in main.shell_header.find_children("*","Button",true,false):
 			var button := child as Button
-			check(button.get_theme_font_size("font_size") == expected_size and header.encloses(button.get_global_rect()), "header actions share readable size and fit / " + button.text + " / " + str(dimensions))
+			var physical: Vector2 = preload("res://scripts/ui/readability.gd").css_scale(button)
+			var title: String = button.tooltip_text
+			check(button.get_theme_font_size("font_size")*physical.y >= float(main.readability_config.button_font) and button.size.y*physical.y+1 >= float(main.readability_config.button_height),"header action meets the physical button type and hit size / "+title+" / "+str(dimensions))
+			check(header.encloses(button.get_global_rect()),"header action fits / "+title+" / "+str(dimensions))
+			check(not title.is_empty() and (button.text == title or (button.text.is_empty() and button.icon != null)),"header text or its compact icon retains the full accessible label / "+title)
 		if energy != null:
 			check(energy.is_visible_in_tree() and energy.text == main.shell_config.energy_format % [int(game.state.player.energy),int(game.content.rules.max_energy)], "energy text uses the actual snapshot and configured maximum / " + str(dimensions))
 			check(energy.get_theme_font_size("font_size") == expected_size and header.encloses(energy.get_global_rect()) and header.encloses(main.energy_bar.get_global_rect()), "energy label and bar fit at the same font size / " + str(dimensions))

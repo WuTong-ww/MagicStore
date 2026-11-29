@@ -443,6 +443,63 @@ def resolve_material_provenance(workspace, asset):
     return _material_provenance_leaf().resolve_material_provenance(workspace, asset)
 
 
+R4_PORTRAIT_ROOT = "assets/portraits/r4/"
+R4_PORTRAIT_CATALOG = "data/art/r4_portrait_provenance.json"
+R4_PORTRAIT_PATHS = {R4_PORTRAIT_ROOT + name + ".png" for name in (
+    *(f"headphones-face_{face:02d}" for face in range(1, 7)), "scarf-front", "scarf-back")}
+
+
+def _r4_portrait_index(records):
+    _require(isinstance(records, list) and len(records) == len(R4_PORTRAIT_PATHS),
+             "R4 portrait catalog needs six headphone mounts and both sides of the scarf")
+    index = []
+    for row in records:
+        _require(isinstance(row, dict) and row.get("path") in R4_PORTRAIT_PATHS and
+                 row.get("art_pack") == "R4_B_v3" and row.get("operation") == "anchor_mount" and
+                 row.get("group") == "portraits" and row.get("generation_tool") == "image_gen.imagegen" and
+                 row.get("processing_script") == "tools/art/build_r4_portraits.py" and
+                 _integer(row.get("version"), 1) and row.get("dim") == [768, 1024] and
+                 isinstance(row.get("prompt"), str) and row["prompt"].strip() and
+                 isinstance(row.get("geometry"), dict) and row["geometry"],
+                 "invalid R4 portrait generation or placement record")
+        for field in ("sha256", "source_raw_sha256"):
+            _require(isinstance(row.get(field), str) and re.fullmatch(r"[0-9a-f]{64}", row[field]),
+                     "invalid R4 portrait hash")
+        index.append({key: row[key] for key in ("path", "sha256", "dim", "version")})
+    _require({row["path"] for row in index} == R4_PORTRAIT_PATHS, "duplicate or missing R4 portrait mount")
+    return index
+
+
+def pack_r4_portrait_provenance(manifest, records):
+    """Return the full catalog bytes and bind them to the eight formal PNG rows."""
+    index = _r4_portrait_index(records)
+    raw = (json.dumps({"version": 1, "assets": records}, ensure_ascii=False, indent=2,
+                      allow_nan=False) + "\n").encode("utf-8")
+    manifest["assets"] = [row for row in manifest["assets"] if not row["path"].startswith(R4_PORTRAIT_ROOT)] + index
+    manifest["r4_portrait_catalog"] = {"path": R4_PORTRAIT_CATALOG, "sha256": hashlib.sha256(raw).hexdigest()}
+    return raw
+
+
+def validate_r4_portrait_provenance(workspace, manifest, assets):
+    mounts = [row for row in assets if isinstance(row, dict) and isinstance(row.get("path"), str) and
+              row["path"].casefold().startswith(R4_PORTRAIT_ROOT)]
+    if not mounts and "r4_portrait_catalog" not in manifest:
+        return
+    ref = manifest.get("r4_portrait_catalog")
+    _require(isinstance(ref, dict) and set(ref) == {"path", "sha256"} and ref["path"] == R4_PORTRAIT_CATALOG,
+             "missing R4 portrait provenance reference")
+    raw = safe_path(workspace, ref["path"], must_exist=True).read_bytes()
+    _require(hashlib.sha256(raw).hexdigest() == ref["sha256"], "R4 portrait provenance checksum mismatch")
+    catalog = json.loads(raw)
+    _require(isinstance(catalog, dict) and set(catalog) == {"version", "assets"} and
+             _integer(catalog["version"], 1, 1), "invalid R4 portrait provenance catalog")
+    index = _r4_portrait_index(catalog["assets"])
+    for row in catalog["assets"]:
+        safe_path(workspace, row.get("source_raw"))
+    _require(len(mounts) == len(index) and {r["path"]: r for r in mounts} == {r["path"]: r for r in index},
+             "R4 portrait provenance differs from formal PNG records")
+
+
 def validate_compact_manifest(workspace, manifest):
     """Validate metadata, not the optional retired audit or absent style draft."""
     _require(type(manifest.get("schema_version")) is int and manifest["schema_version"] == 3,
@@ -452,6 +509,7 @@ def validate_compact_manifest(workspace, manifest):
     _require(isinstance(profiles, dict) and isinstance(profiles.get("v3", {}), dict), "invalid v3 style profile")
     assets = expand_compact_metadata(manifest).get("assets")
     _require(isinstance(assets, list), "compact assets must be an array")
+    validate_r4_portrait_provenance(workspace, manifest, assets)
     paths, item_ids = set(), set()
     for asset in assets:
         _require(isinstance(asset, dict), "invalid compact asset")

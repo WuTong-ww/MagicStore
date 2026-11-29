@@ -1,0 +1,409 @@
+{
+  "version": 1,
+  "assets": [
+    {
+      "path": "assets/portraits/r4/headphones-face_01.png",
+      "sha256": "4d7c981cae97140502fb8d6d2d68dd320f9854bd4ab0f7d1d7318c768e059adf",
+      "dim": [
+        768,
+        1024
+      ],
+      "group": "portraits",
+      "art_pack": "R4_B_v3",
+      "operation": "anchor_mount",
+      "version": 1,
+      "style": "v3",
+      "generation_tool": "image_gen.imagegen",
+      "attempt": 1,
+      "selected_attempt": 1,
+      "style_score": 8,
+      "prompt": "Use case: precise-object-edit. Game portrait accessory sprite, orthographic front view. Input 1 is the existing oversized headphones to REDRAW; input 2 is the mannequin face, a scale and anatomical placement reference ONLY, never paint the face. Output ONLY a single pair of modest over-ear headphones on genuine transparent background. Same neutral grayscale opaque poster-paint brushwork, matte cloth cushions, soft light from upper left and cooler right shadow; not photographic, no logos/text/glow. The ear cushions must be MUCH SMALLER, roughly 90px tall and 62px wide relative to the reference 768x1024 canvas. Keep a natural curved slender padded headband reaching the top of the skull, with believable telescopic arms. Intended native 768x1024 placement: padded band midpoint at (400,130), left cushion acoustic center at (239,400), right at (562,400). Ear cushions end around y445, never near the chin at y594. Maintain that tall arch and small cushion proportion. Transparent inside the arch and outside the object; no head, skin, ears, hair, neck, body, wire, shadow on background, extra parts or annotations. Centered fully visible single accessory, preserve spare canvas. Make the painting clean and structurally consistent with the references.",
+      "source_raw": ".tools/r4-b/generated/headphones.png",
+      "source_raw_sha256": "ce1c555aa368540abf9b523367e118fccc7fd6c898871cd2ce34ce79dcce1eb1",
+      "source_raw_native_size": [
+        1086,
+        1448
+      ],
+      "processing_script": "tools/art/build_r4_portraits.py",
+      "geometry": {
+        "affine": [
+          [
+            0.7889673870969396,
+            0.005107424794731088,
+            -31.609536020399965
+          ],
+          [
+            -0.009959207421941126,
+            0.6444660411924013,
+            -17.041670050100244
+          ]
+        ],
+        "cushion_regions": {
+          "ear_l": [
+            179,
+            344,
+            299,
+            468
+          ],
+          "ear_r": [
+            503,
+            340,
+            623,
+            464
+          ]
+        }
+      },
+      "alpha_cleanup": "largest connected component above alpha 8; preserve remaining edge alpha"
+    },
+    {
+      "path": "assets/portraits/r4/headphones-face_02.png",
+      "sha256": "6c6dea6cb01867afb6d9948f18364024553866aa938e5e945b3ace0c99a41239",
+      "dim": [
+        768,
+        1024
+      ],
+      "group": "portraits",
+      "art_pack": "R4_B_v3",
+      "operation": "anchor_mount",
+      "version": 1,
+      "style": "v3",
+      "generation_tool": "image_gen.imagegen",
+      "attempt": 1,
+      "selected_attempt": 1,
+      "style_score": 8,
+      "prompt": "Use case: precise-object-edit. Game portrait accessory sprite, orthographic front view. Input 1 is the existing oversized headphones to REDRAW; input 2 is the mannequin face, a scale and anatomical placement reference ONLY, never paint the face. Output ONLY a single pair of modest over-ear headphones on genuine transparent background. Same neutral grayscale opaque poster-paint brushwork, matte cloth cushions, soft light from upper left and cooler right shadow; not photographic, no logos/text/glow. The ear cushions must be MUCH SMALLER, roughly 90px tall and 62px wide relative to the reference 768x1024 canvas. Keep a natural curved slender padded headband reaching the top of the skull, with believable telescopic arms. Intended native 768x1024 placement: padded band midpoint at (400,130), left cushion acoustic center at (239,400), right at (562,400). Ear cushions end around y445, never near the chin at y594. Maintain that tall arch and small cushion proportion. Transparent inside the arch and outside the object; no head, skin, ears, hair, neck, body, wire, shadow on background, extra parts or annotations. Centered fully visible single accessory, preserve spare canvas. Make the painting clean and structurally consistent with the references.",
+      "source_raw": ".tools/r4-b/generated/headphones.png",
+      "source_raw_sha256": "ce1c555aa368540abf9b523367e118fccc7fd6c898871cd2ce34ce79dcce1eb1",
+      "source_raw_native_size": [
+        1086,
+        1448
+      ],
+      "processing_script": "tools/art/build_r4_portraits.py",
+      "geometry": {
+        "affine": [
+          [
+            0.784143017105804,
+            0.002737093343366906,
+            -28.43287522414278
+          ],
+          [
+            -0.009962594339464772,
+            0.6515482961461663,
+            -21.704160868019674
+          ]
+        ],
+        "cushion_regions": {
+          "ear_l": [
+            180,
+            344,
+            299,
+            469
+          ],
+          "ear_r": [
+            502,
+            340,
+            620,
+            465
+          ]
+        }
+      },
+      "alpha_cleanup": "largest connected component above alpha 8; preserve remaining edge alpha"
+    },
+    {
+      "path": "assets/portraits/r4/headphones-face_03.png",
+      "sha256": "c2246dcb5432242eb3df3c35b826fe68a4dd77d43b23d6038d2d1af3f19da488",
+      "dim": [
+        768,
+        1024
+      ],
+      "group": "portraits",
+      "art_pack": "R4_B_v3",
+      "operation": "anchor_mount",
+      "version": 1,
+      "style": "v3",
+      "generation_tool": "image_gen.imagegen",
+      "attempt": 1,
+      "selected_attempt": 1,
+      "style_score": 8,
+      "prompt": "Use case: precise-object-edit. Game portrait accessory sprite, orthographic front view. Input 1 is the existing oversized headphones to REDRAW; input 2 is the mannequin face, a scale and anatomical placement reference ONLY, never paint the face. Output ONLY a single pair of modest over-ear headphones on genuine transparent background. Same neutral grayscale opaque poster-paint brushwork, matte cloth cushions, soft light from upper left and cooler right shadow; not photographic, no logos/text/glow. The ear cushions must be MUCH SMALLER, roughly 90px tall and 62px wide relative to the reference 768x1024 canvas. Keep a natural curved slender padded headband reaching the top of the skull, with believable telescopic arms. Intended native 768x1024 placement: padded band midpoint at (400,130), left cushion acoustic center at (239,400), right at (562,400). Ear cushions end around y445, never near the chin at y594. Maintain that tall arch and small cushion proportion. Transparent inside the arch and outside the object; no head, skin, ears, hair, neck, body, wire, shadow on background, extra parts or annotations. Centered fully visible single accessory, preserve spare canvas. Make the painting clean and structurally consistent with the references.",
+      "source_raw": ".tools/r4-b/generated/headphones.png",
+      "source_raw_sha256": "ce1c555aa368540abf9b523367e118fccc7fd6c898871cd2ce34ce79dcce1eb1",
+      "source_raw_native_size": [
+        1086,
+        1448
+      ],
+      "processing_script": "tools/art/build_r4_portraits.py",
+      "geometry": {
+        "affine": [
+          [
+            0.7769042041740849,
+            0.003903099468830669,
+            -24.776211241703297
+          ],
+          [
+            -0.009958078449433212,
+            0.6421052895411462,
+            -15.4875064441271
+          ]
+        ],
+        "cushion_regions": {
+          "ear_l": [
+            182,
+            345,
+            300,
+            468
+          ],
+          "ear_r": [
+            501,
+            341,
+            619,
+            464
+          ]
+        }
+      },
+      "alpha_cleanup": "largest connected component above alpha 8; preserve remaining edge alpha"
+    },
+    {
+      "path": "assets/portraits/r4/headphones-face_04.png",
+      "sha256": "db3a7fdafa6df55ab6dde71fa91dcd2d786db458d1c5987cc823ac387bf04269",
+      "dim": [
+        768,
+        1024
+      ],
+      "group": "portraits",
+      "art_pack": "R4_B_v3",
+      "operation": "anchor_mount",
+      "version": 1,
+      "style": "v3",
+      "generation_tool": "image_gen.imagegen",
+      "attempt": 1,
+      "selected_attempt": 1,
+      "style_score": 8,
+      "prompt": "Use case: precise-object-edit. Game portrait accessory sprite, orthographic front view. Input 1 is the existing oversized headphones to REDRAW; input 2 is the mannequin face, a scale and anatomical placement reference ONLY, never paint the face. Output ONLY a single pair of modest over-ear headphones on genuine transparent background. Same neutral grayscale opaque poster-paint brushwork, matte cloth cushions, soft light from upper left and cooler right shadow; not photographic, no logos/text/glow. The ear cushions must be MUCH SMALLER, roughly 90px tall and 62px wide relative to the reference 768x1024 canvas. Keep a natural curved slender padded headband reaching the top of the skull, with believable telescopic arms. Intended native 768x1024 placement: padded band midpoint at (400,130), left cushion acoustic center at (239,400), right at (562,400). Ear cushions end around y445, never near the chin at y594. Maintain that tall arch and small cushion proportion. Transparent inside the arch and outside the object; no head, skin, ears, hair, neck, body, wire, shadow on background, extra parts or annotations. Centered fully visible single accessory, preserve spare canvas. Make the painting clean and structurally consistent with the references.",
+      "source_raw": ".tools/r4-b/generated/headphones.png",
+      "source_raw_sha256": "ce1c555aa368540abf9b523367e118fccc7fd6c898871cd2ce34ce79dcce1eb1",
+      "source_raw_native_size": [
+        1086,
+        1448
+      ],
+      "processing_script": "tools/art/build_r4_portraits.py",
+      "geometry": {
+        "affine": [
+          [
+            0.7769064621191007,
+            -0.0008184038336793679,
+            -23.66788402975701
+          ],
+          [
+            -0.009959207421941126,
+            0.6444660411924013,
+            -17.041670050100244
+          ]
+        ],
+        "cushion_regions": {
+          "ear_l": [
+            180,
+            344,
+            298,
+            468
+          ],
+          "ear_r": [
+            500,
+            340,
+            617,
+            464
+          ]
+        }
+      },
+      "alpha_cleanup": "largest connected component above alpha 8; preserve remaining edge alpha"
+    },
+    {
+      "path": "assets/portraits/r4/headphones-face_05.png",
+      "sha256": "cba970216219b07df96e99695120ed65688c02be50d5a0f19c56b028ac79ced7",
+      "dim": [
+        768,
+        1024
+      ],
+      "group": "portraits",
+      "art_pack": "R4_B_v3",
+      "operation": "anchor_mount",
+      "version": 1,
+      "style": "v3",
+      "generation_tool": "image_gen.imagegen",
+      "attempt": 1,
+      "selected_attempt": 1,
+      "style_score": 8,
+      "prompt": "Use case: precise-object-edit. Game portrait accessory sprite, orthographic front view. Input 1 is the existing oversized headphones to REDRAW; input 2 is the mannequin face, a scale and anatomical placement reference ONLY, never paint the face. Output ONLY a single pair of modest over-ear headphones on genuine transparent background. Same neutral grayscale opaque poster-paint brushwork, matte cloth cushions, soft light from upper left and cooler right shadow; not photographic, no logos/text/glow. The ear cushions must be MUCH SMALLER, roughly 90px tall and 62px wide relative to the reference 768x1024 canvas. Keep a natural curved slender padded headband reaching the top of the skull, with believable telescopic arms. Intended native 768x1024 placement: padded band midpoint at (400,130), left cushion acoustic center at (239,400), right at (562,400). Ear cushions end around y445, never near the chin at y594. Maintain that tall arch and small cushion proportion. Transparent inside the arch and outside the object; no head, skin, ears, hair, neck, body, wire, shadow on background, extra parts or annotations. Centered fully visible single accessory, preserve spare canvas. Make the painting clean and structurally consistent with the references.",
+      "source_raw": ".tools/r4-b/generated/headphones.png",
+      "source_raw_sha256": "ce1c555aa368540abf9b523367e118fccc7fd6c898871cd2ce34ce79dcce1eb1",
+      "source_raw_native_size": [
+        1086,
+        1448
+      ],
+      "processing_script": "tools/art/build_r4_portraits.py",
+      "geometry": {
+        "affine": [
+          [
+            0.7865552021013719,
+            0.003922259069048991,
+            -30.021205622271367
+          ],
+          [
+            -0.009956949476925395,
+            0.6397445378898913,
+            -14.933342838153948
+          ]
+        ],
+        "cushion_regions": {
+          "ear_l": [
+            179,
+            344,
+            299,
+            467
+          ],
+          "ear_r": [
+            503,
+            340,
+            622,
+            462
+          ]
+        }
+      },
+      "alpha_cleanup": "largest connected component above alpha 8; preserve remaining edge alpha"
+    },
+    {
+      "path": "assets/portraits/r4/headphones-face_06.png",
+      "sha256": "d41ec9ab8a2b22c9791e5aa834f1a9d6a13ca18df0da8dc4d00ac5ba2a0b27ad",
+      "dim": [
+        768,
+        1024
+      ],
+      "group": "portraits",
+      "art_pack": "R4_B_v3",
+      "operation": "anchor_mount",
+      "version": 1,
+      "style": "v3",
+      "generation_tool": "image_gen.imagegen",
+      "attempt": 1,
+      "selected_attempt": 1,
+      "style_score": 8,
+      "prompt": "Use case: precise-object-edit. Game portrait accessory sprite, orthographic front view. Input 1 is the existing oversized headphones to REDRAW; input 2 is the mannequin face, a scale and anatomical placement reference ONLY, never paint the face. Output ONLY a single pair of modest over-ear headphones on genuine transparent background. Same neutral grayscale opaque poster-paint brushwork, matte cloth cushions, soft light from upper left and cooler right shadow; not photographic, no logos/text/glow. The ear cushions must be MUCH SMALLER, roughly 90px tall and 62px wide relative to the reference 768x1024 canvas. Keep a natural curved slender padded headband reaching the top of the skull, with believable telescopic arms. Intended native 768x1024 placement: padded band midpoint at (400,130), left cushion acoustic center at (239,400), right at (562,400). Ear cushions end around y445, never near the chin at y594. Maintain that tall arch and small cushion proportion. Transparent inside the arch and outside the object; no head, skin, ears, hair, neck, body, wire, shadow on background, extra parts or annotations. Centered fully visible single accessory, preserve spare canvas. Make the painting clean and structurally consistent with the references.",
+      "source_raw": ".tools/r4-b/generated/headphones.png",
+      "source_raw_sha256": "ce1c555aa368540abf9b523367e118fccc7fd6c898871cd2ce34ce79dcce1eb1",
+      "source_raw_native_size": [
+        1086,
+        1448
+      ],
+      "processing_script": "tools/art/build_r4_portraits.py",
+      "geometry": {
+        "affine": [
+          [
+            0.7913829590100309,
+            -0.0007896644333518667,
+            -32.53537560060912
+          ],
+          [
+            -0.012374779335032534,
+            0.6503631304204842,
+            -16.11583046989111
+          ]
+        ],
+        "cushion_regions": {
+          "ear_l": [
+            175,
+            348,
+            295,
+            473
+          ],
+          "ear_r": [
+            501,
+            343,
+            620,
+            468
+          ]
+        }
+      },
+      "alpha_cleanup": "largest connected component above alpha 8; preserve remaining edge alpha"
+    },
+    {
+      "path": "assets/portraits/r4/scarf-front.png",
+      "sha256": "5aaf1cef0021b73af26175ceb4cb1e208867c94313ec211b71c9ee52e1c28866",
+      "dim": [
+        768,
+        1024
+      ],
+      "group": "portraits",
+      "art_pack": "R4_B_v3",
+      "operation": "anchor_mount",
+      "version": 1,
+      "style": "v3",
+      "generation_tool": "image_gen.imagegen",
+      "attempt": 1,
+      "selected_attempt": 1,
+      "style_score": 8,
+      "prompt": "Use case: precise-object-edit. A replacement FRONT layer of a scarf for a layered game portrait. Reference is the old one-piece scarf, used ONLY for grayscale brushwork and matte wool material. Redraw as ONE natural modest scarf front: a shallow U-shaped neck wrap, two small folded tails and a clearly visible small loose knot slightly to the right at the collarbone. Front orthographic view. Top of the front wrap is a downward-curving scoop, with a completely transparent OPEN neck area above it; absolutely NO back-facing inner collar, NO rear rim or rear neck band across the opening. The rear part is a separate sprite and must not be painted in this image. The wrap sits around the base of the neck, below the chin; knot at collarbone below the neck base, soft tails down the chest. Same hand-painted opaque poster-color strokes as reference, neutral grayscale for runtime tinting, soft light from upper left, cooler gray shadow on right, restrained folds, clear physical structure. Only the front cloth, no mannequin/head/neck/body/skin/hair/hat, no detached pieces. Genuine transparent background and transparent opening above the front wrap, no cast background shadow, text, logos, glow, ornaments. Centered complete accessory with spare canvas; do not crop tails.",
+      "source_raw": ".tools/r4-b/generated/scarf_front.png",
+      "source_raw_sha256": "083a04322a9066f04a9835f7b86677ab923c737d57a65f4ab8dee53185406e2d",
+      "source_raw_native_size": [
+        1086,
+        1448
+      ],
+      "processing_script": "tools/art/build_r4_portraits.py",
+      "geometry": {
+        "source_box": [
+          319,
+          884,
+          767,
+          1333
+        ],
+        "target_box": [
+          250,
+          660,
+          536,
+          998
+        ]
+      },
+      "alpha_cleanup": "largest connected component above alpha 8; preserve remaining edge alpha"
+    },
+    {
+      "path": "assets/portraits/r4/scarf-back.png",
+      "sha256": "6faee9c5e3ead51a6c4584a2c132d146096afa213859bf4bdc0ff674bcac635c",
+      "dim": [
+        768,
+        1024
+      ],
+      "group": "portraits",
+      "art_pack": "R4_B_v3",
+      "operation": "anchor_mount",
+      "version": 1,
+      "style": "v3",
+      "generation_tool": "image_gen.imagegen",
+      "attempt": 1,
+      "selected_attempt": 1,
+      "style_score": 8,
+      "prompt": "Use case: precise-object-edit. A single BACK layer of a scarf for a layered portrait game, isolated transparent sprite. Reference is the old scarf for grayscale matte wool and visible opaque poster-paint brushwork only. Output only a SHORT LOW curved strip of folded wool that passes BEHIND the neck. Front orthographic view: a softly curved shallow arch, wider than high, like the rear third of a scarf collar. Simple continuous narrow fabric band, about 4 times wider than its height, subtle thick folded cloth edges, symmetric, soft upper-left light and slightly cooler right shadow. Neutral grayscale so it can be tinted at runtime. There must be NO front wrap, NO knot, NO scarf tails, NO person/head/body/neck/skin, NO full circular donut or tall collar. It is a separate rear sprite to be almost entirely occluded by the neck and body later. Genuine transparent background around the entire band. No cast background shadow, text, logos, sparkles, ornaments or glow. Centered single complete strip with spare canvas, fully visible. Match the restrained hand-painted brushwork of the reference.",
+      "source_raw": ".tools/r4-b/generated/scarf_back.png",
+      "source_raw_sha256": "f89a7c15a46744fc5d0b799b35cffaed61138e96b519b2ed58c9186e400a8ad7",
+      "source_raw_native_size": [
+        2172,
+        724
+      ],
+      "processing_script": "tools/art/build_r4_portraits.py",
+      "geometry": {
+        "source_box": [
+          510,
+          241,
+          1661,
+          488
+        ],
+        "target_box": [
+          266,
+          680,
+          512,
+          735
+        ]
+      },
+      "alpha_cleanup": "largest connected component above alpha 8; preserve remaining edge alpha"
+    }
+  ]
+}

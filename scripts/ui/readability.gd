@@ -29,34 +29,55 @@ static func css_scale(control: Control) -> Vector2:
 	return (control.get_global_transform_with_canvas().get_scale()*physical/logical).abs()
 func _ready() -> void:
 	config = load_config()
+	set_process(false)
 	get_tree().node_added.connect(register)
 	get_tree().root.size_changed.connect(refit)
 	for node: Node in host.find_children("*","Button",true,false): register(node)
+
 func _exit_tree() -> void:
 	if get_tree().node_added.is_connected(register): get_tree().node_added.disconnect(register)
 	if get_tree().root.size_changed.is_connected(refit): get_tree().root.size_changed.disconnect(refit)
+	_queued.clear()
+	_buttons.clear()
+	set_process(false)
+
 func register(node: Node) -> void:
-	if not node is Button or not host.is_ancestor_of(node): return
-	_buttons[node.get_instance_id()] = weakref(node)
-	if not node.resized.is_connected(queue_fit.bind(node)): node.resized.connect(queue_fit.bind(node))
-	if not node.visibility_changed.is_connected(queue_fit.bind(node)): node.visibility_changed.connect(queue_fit.bind(node))
-	queue_fit(node)
-func refit() -> void:
-	for id: int in _buttons.keys():
-		var button: Button = _buttons[id].get_ref()
-		if button == null: _buttons.erase(id)
-		else: queue_fit(button)
-func queue_fit(node: Button) -> void:
-	if not is_instance_valid(node) or _queued.has(node.get_instance_id()): return
-	_queued[node.get_instance_id()] = true
-	fit.call_deferred(weakref(node),node.get_instance_id())
-func fit(reference: WeakRef, id: int) -> void:
+	if not node is Button or not is_instance_valid(host) or host.is_queued_for_deletion() or not host.is_ancestor_of(node): return
+	var id := node.get_instance_id()
+	_buttons[id] = true
+	var changed := queue_fit.bind(id)
+	if not node.resized.is_connected(changed): node.resized.connect(changed)
+	if not node.visibility_changed.is_connected(changed): node.visibility_changed.connect(changed)
+	var exiting := _forget.bind(id)
+	if not node.tree_exiting.is_connected(exiting): node.tree_exiting.connect(exiting,CONNECT_ONE_SHOT)
+	queue_fit(id)
+
+func _forget(id: int) -> void:
+	_buttons.erase(id)
 	_queued.erase(id)
-	var button: Button = reference.get_ref()
-	if button == null:
-		_buttons.erase(id)
-		return
-	if config.is_empty() or not button.is_inside_tree(): return
+
+func refit() -> void:
+	for id: int in _buttons: queue_fit(id)
+
+func queue_fit(id: int) -> void:
+	if not _buttons.has(id) or _queued.has(id) or is_queued_for_deletion(): return
+	_queued[id] = true
+	set_process(true)
+
+func _process(_delta: float) -> void:
+	# Resize and visibility signals can fire while a dialog is releasing children.
+	# Resolve the live controls on the next frame, outside the signal callback.
+	set_process(false)
+	var pending := _queued.keys()
+	_queued.clear()
+	for id: int in pending:
+		if not _buttons.has(id) or not is_instance_id_valid(id): continue
+		var button := instance_from_id(id) as Button
+		if button != null and button.is_inside_tree() and not button.is_queued_for_deletion():
+			fit(button)
+
+func fit(button: Button) -> void:
+	if config.is_empty(): return
 	if not button.is_visible_in_tree(): return
 	button.clip_text = false
 	button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING

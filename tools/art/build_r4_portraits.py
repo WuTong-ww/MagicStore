@@ -8,12 +8,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
 import numpy as np
 from PIL import Image
 from scipy import ndimage
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import art_pipeline
+
 ANCHORS = {
     "face_01": [[398,129],[236,404],[563,400],[386,754],[387,592]],
     "face_02": [[398,126],[236,404],[561,400],[386,754],[387,594]],
@@ -70,7 +74,6 @@ def main(args):
     output.mkdir(parents=True, exist_ok=True)
     manifest_path = ROOT / "assets/ART_ASSET_MANIFEST.json"
     manifest = load(manifest_path)
-    manifest["assets"] = [r for r in manifest["assets"] if not r["path"].startswith("assets/portraits/r4/")]
     sources = {k: Path(getattr(args,k)).resolve() for k in ("headphones","scarf_front","scarf_back")}
     prompts = load(args.prompts)
     paintings = {k: clean(p) for k,p in sources.items()}
@@ -87,7 +90,6 @@ def main(args):
                    source_raw_native_size=list(Image.open(sources[source]).size),
                    processing_script="tools/art/build_r4_portraits.py",geometry=geometry,
                    alpha_cleanup="largest connected component above alpha 8; preserve remaining edge alpha")
-        manifest["assets"].append(row)
         records.append(row)
         return dict(path="res://"+rel,sha256=row["sha256"])
 
@@ -136,6 +138,8 @@ def main(args):
                                 scarf=dict(accessory_id="accessory_07",front=front_record,back=back_record),
                                 limits=dict(ear_distance_px=6,back_visible_fraction=0.05))
     config_path.write_text(json.dumps(config,ensure_ascii=False,indent=2)+"\n",encoding="utf-8",newline="\n")
+    provenance = art_pipeline.pack_r4_portrait_provenance(manifest, records)
+    (ROOT / art_pipeline.R4_PORTRAIT_CATALOG).write_bytes(provenance)
     manifest_path.write_text(json.dumps(manifest,ensure_ascii=False,separators=(',',':'))+"\n",encoding="utf-8",newline="\n")
     print(json.dumps(dict(assets=len(records),bytes=sum((ROOT/r['path']).stat().st_size for r in records),knot=knot,source_centers=source_centers)))
 

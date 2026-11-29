@@ -30,8 +30,23 @@ func run() -> void:
 	game.set_people_generation_options(false)
 	root.get_node("SaveService").base_dir = "res://.tools/test-generated-ui/" + game.make_id("run")
 	main = load("res://scenes/main.tscn").instantiate()
+	root.size = Vector2i(1280,720)
+	root.content_scale_size = root.size
 	root.add_child(main)
 	await settle()
+	# Hosts can move a live button or discard it before its queued layout pass.
+	var moved := Button.new()
+	moved.text = "查看来客"
+	main.add_child(moved)
+	main.remove_child(moved)
+	main.add_child(moved)
+	var discarded := Button.new()
+	main.add_child(discarded)
+	discarded.queue_free()
+	await settle()
+	check(not is_instance_valid(discarded),"queued button can be freed before layout")
+	check(moved.has_meta("r4_requested_font") and moved.custom_minimum_size.y >= float(main.readability_config.button_height),"reparented button is registered and sized again")
+	moved.queue_free()
 	check((await main.run_action("new_game",{"name":"新来客界面检查"})).success,"create isolated UI save")
 	for suffix: String in ["first","second"]:
 		var id := "ui_generated_" + suffix

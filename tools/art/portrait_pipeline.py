@@ -70,7 +70,12 @@ def validate_config(config, workspace=ROOT):
     require(config["source_root"].startswith("assets/_incoming/") and config["formal_root"].startswith("assets/portraits/v3/"), "invalid portrait roots")
     catalog = common.read_json(common.safe_path(workspace, config["catalog_path"], must_exist=True))
     expected = {x["id"]: x for x in catalog_records(catalog)}
-    require(len(expected) == 139 and catalog.get("canvas") == config["canvas"] and catalog.get("anchors") == config.get("anchors"), "portrait catalog/rig mismatch")
+    anchors = catalog.get("anchors")
+    require(isinstance(anchors, dict), "missing portrait catalog anchors")
+    # Face-specific accessory mounts extend the original shared generation rig.
+    shared_anchors = {key: value for key, value in anchors.items() if key != "faces"}
+    require(len(expected) == 139 and catalog.get("canvas") == config["canvas"] and
+            shared_anchors == config.get("anchors"), "portrait catalog/rig mismatch")
     actual = {x["id"]: {k: x.get(k) for k in ("id", "category", "part_id", "mood", "formal_path")} for x in config["assets"]}
     require(expected == actual, "portrait catalog exact identity/mood/path mismatch")
     for row in config["assets"]:

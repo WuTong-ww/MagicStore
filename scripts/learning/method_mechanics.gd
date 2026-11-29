@@ -64,10 +64,16 @@ static func annotation(definition: Dictionary, state: Dictionary = {}) -> Dictio
 	var data: Dictionary = _hints
 	var row: Variant = data.definitions.get(definition.id,{})
 	if row.is_empty(): row = _fallback_annotation(definition,state,data)
-	return row if _annotation_valid(row,definition) else {}
+	if row.is_empty(): return {}
+	var digest := Schema.definition_hash(definition)
+	if data.historical_definitions.get(digest) == definition.id:
+		# Only listed authored revisions share these advice IDs and deductions.
+		row = row.duplicate()
+		row.definition_hash = digest
+	return row if _annotation_valid(row,definition,digest) else {}
 
-static func _annotation_valid(row: Variant, definition: Dictionary) -> bool:
-	if not Rules.keys(row,["definition_hash","advice_tones","critical_slots"]) or row.definition_hash != Schema.definition_hash(definition) or not row.advice_tones is Dictionary or not row.critical_slots is Array: return false
+static func _annotation_valid(row: Variant, definition: Dictionary, digest: String) -> bool:
+	if not Rules.keys(row,["definition_hash","advice_tones","critical_slots"]) or row.definition_hash != digest or not row.advice_tones is Dictionary or not row.critical_slots is Array: return false
 	var advice_ids: Array = definition.advice.map(func(advice: Dictionary) -> String: return advice.id)
 	if not Rules.keys(row.advice_tones,advice_ids) or not row.advice_tones.values().all(func(tone: Variant) -> bool: return tone in ["favorable","neutral","difficult"]): return false
 	var expected: Array = definition.deduction_slots.map(func(slot: Dictionary) -> String: return slot.id)
@@ -76,7 +82,9 @@ static func _annotation_valid(row: Variant, definition: Dictionary) -> bool:
 	return expected == actual
 
 static func hint_config_valid(data: Variant) -> bool:
-	if not Rules.keys(data,["version","definitions","fallbacks"]) or data.version != 1 or not data.definitions is Dictionary or not data.fallbacks is Dictionary: return false
+	if not Rules.keys(data,["version","definitions","fallbacks","historical_definitions"]) or data.version != 1 or not data.definitions is Dictionary or not data.fallbacks is Dictionary or not data.historical_definitions is Dictionary: return false
+	for digest: Variant in data.historical_definitions:
+		if not digest is String or digest.length() != 64 or not digest.is_valid_hex_number(false) or not data.definitions.has(data.historical_definitions[digest]): return false
 	for id: Variant in data.definitions:
 		var row: Variant = data.definitions[id]
 		if not Rules.identifier(id) or not Rules.keys(row,["definition_hash","advice_tones","critical_slots"]) or not row.definition_hash is String or row.definition_hash.length() != 64 or not row.definition_hash.is_valid_hex_number(false) or not row.advice_tones is Dictionary or not Rules.strings(row.critical_slots): return false
