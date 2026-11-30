@@ -5,6 +5,7 @@ signal chat_closed(visit_id: String)
 
 const Flow = preload("res://scripts/shop/commission_flow.gd")
 const UI = preload("res://scripts/ui/ui_kit.gd")
+const Units = preload("res://scripts/ui/ui_units.gd")
 const Materials = preload("res://scripts/ui/panel_materials.gd")
 const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 const Layout = preload("res://scripts/ui/responsive_layout.gd")
@@ -43,6 +44,10 @@ func _ready() -> void:
 
 func setup(owner_host: Node) -> bool:
 	host = owner_host
+	if is_instance_valid(host):
+		for property: String in ["shell_header","shell_dock"]:
+			var chrome := host.get(property) as Control
+			if is_instance_valid(chrome) and not chrome.item_rect_changed.is_connected(_queue_layout): chrome.item_rect_changed.connect(_queue_layout)
 	config = Flow.load_config()
 	if config.is_empty():
 		hide()
@@ -51,6 +56,9 @@ func setup(owner_host: Node) -> bool:
 	if not is_instance_valid(paper): _build()
 	layout.call_deferred()
 	return true
+
+func _queue_layout() -> void:
+	layout.call_deferred()
 
 func _build() -> void:
 	var f: Dictionary = config.layout
@@ -61,10 +69,10 @@ func _build() -> void:
 	var margin := UI.margin(int(f.padding))
 	paper.add_child(margin)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation",int(f.gap))
+	Units.constant(column,"separation",f.gap,1)
 	margin.add_child(column)
 	var title_row := HBoxContainer.new()
-	title_row.add_theme_constant_override("separation",int(f.gap))
+	Units.constant(title_row,"separation",f.gap,0)
 	column.add_child(title_row)
 	heading = UI.label(str(config.copy.heading),int(f.title_font))
 	heading.name = "CommissionHeading"
@@ -82,7 +90,7 @@ func _build() -> void:
 	column.add_child(scroll)
 	var body := VBoxContainer.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation",int(f.gap))
+	Units.constant(body,"separation",f.gap,1)
 	scroll.add_child(body)
 	opening = UI.label("",int(f.body_font))
 	opening.name = "CommissionOpening"
@@ -93,12 +101,12 @@ func _build() -> void:
 	items = GridContainer.new()
 	items.name = "CommissionItems"
 	items.columns = int(f.columns)
-	items.add_theme_constant_override("h_separation",int(f.gap))
-	items.add_theme_constant_override("v_separation",int(f.gap))
+	Units.constant(items,"h_separation",f.gap,0)
+	Units.constant(items,"v_separation",f.gap,1)
 	body.add_child(items)
 	options = VBoxContainer.new()
 	options.name = "CommissionOptions"
-	options.add_theme_constant_override("separation",int(f.gap))
+	Units.constant(options,"separation",f.gap,1)
 	body.add_child(options)
 	reaction = UI.label("",int(f.body_font))
 	reaction.name = "CommissionReaction"
@@ -108,22 +116,22 @@ func _build() -> void:
 	body.add_child(income)
 	_footer = HBoxContainer.new()
 	_footer.name = "CommissionFooter"
-	_footer.add_theme_constant_override("separation",int(f.gap))
+	Units.constant(_footer,"separation",f.gap,0)
 	column.add_child(_footer)
 	chat_button = UI.button(str(config.copy.chat),_toggle_chat)
 	chat_button.name = "CommissionChat"
 	chat_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	chat_button.add_theme_font_size_override("font_size",int(f.small_font))
-	chat_button.custom_minimum_size.y = float(f.button_height)
+	Units.font(chat_button,"font_size",float(f.small_font))
+	Units.minimum(chat_button,Vector2(0,float(f.button_height)))
 	_footer.add_child(chat_button)
 	primary = UI.button("",advance,"primary")
 	primary.name = "CommissionPrimary"
-	primary.custom_minimum_size = Vector2(f.primary_width,f.primary_height)
-	primary.add_theme_font_size_override("font_size",int(f.body_font))
+	Units.minimum(primary,Vector2(f.primary_width,f.primary_height))
+	Units.font(primary,"font_size",float(f.body_font))
 	_footer.add_child(primary)
 	chat_return = UI.button(str(config.copy.chat_back),_toggle_chat)
 	chat_return.name = "CommissionChatReturn"
-	chat_return.add_theme_font_size_override("font_size",int(f.small_font))
+	Units.font(chat_return,"font_size",float(f.small_font))
 	chat_return.hide()
 	add_child(chat_return)
 	hide()
@@ -198,8 +206,8 @@ func _render() -> void:
 			button.set_meta("commission_item_id",id)
 			button.set_meta("item_price",int(item.price))
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			button.custom_minimum_size.y = float(config.layout.item_height)
-			button.add_theme_font_size_override("font_size",int(config.layout.body_font))
+			Units.minimum(button,Vector2(0,float(config.layout.item_height)))
+			Units.font(button,"font_size",float(config.layout.body_font))
 			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			button.disabled = _last_busy
 			Materials.apply_button(button,"wax" if id == _selected_item else "paper_tag")
@@ -212,8 +220,8 @@ func _render() -> void:
 			var button := UI.button(str(option.label),_select_option.bind(id))
 			button.name = "CommissionOption_"+id
 			button.set_meta("commission_choice_id",id)
-			button.custom_minimum_size.y = float(config.layout.button_height)
-			button.add_theme_font_size_override("font_size",int(config.layout.body_font))
+			Units.minimum(button,Vector2(0,float(config.layout.button_height)))
+			Units.font(button,"font_size",float(config.layout.body_font))
 			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			button.disabled = _last_busy
 			Materials.apply_button(button,"wax" if id == _selected_choice else "paper_tag")
@@ -288,30 +296,34 @@ func layout() -> void:
 	if config.is_empty() or not is_instance_valid(paper) or not is_inside_tree(): return
 	var metrics := Metrics.measure(self)
 	if not Metrics.valid(metrics): return
+	Units.ensure_tree(self)
 	var f: Dictionary = config.layout
 	var client: Vector2 = metrics.visible_css
-	var edge := float(f.edge)
-	var top := float(f.top)
-	var bottom := client.y-float(f.bottom)
+	var edge := Units.css(self,float(f.edge))
+	var gap := Units.css(self,float(f.gap))
+	var portrait_width := Units.css(self,float(f.portrait_width))
+	var top := Units.css(self,float(f.top))
+	var bottom := client.y-Units.css(self,float(f.bottom))
 	if is_instance_valid(host):
 		var header: Control = host.get("shell_header") as Control
 		var dock: Control = host.get("shell_dock") as Control
 		if is_instance_valid(header):
-			top = Metrics.css_rect(header,metrics).end.y+float(host.call("notice_band_height"))+float(f.gap) if host.has_method("notice_band_height") else Metrics.css_rect(header,metrics).end.y+edge
+			top = Metrics.css_rect(header,metrics).end.y+float(host.call("notice_band_height"))+gap if host.has_method("notice_band_height") else Metrics.css_rect(header,metrics).end.y+edge
 		if is_instance_valid(dock): bottom = Metrics.css_rect(dock,metrics).position.y-edge
-	var available_width := maxf(1,client.x-edge*2-float(f.portrait_width)-float(f.gap))
-	var width := minf(float(f.panel_width),available_width)
-	var bounds := Rect2(Vector2(edge+float(f.portrait_width)+float(f.gap),top),Vector2(width,maxf(1,bottom-top)))
+	var available_width := maxf(1,client.x-edge*2-portrait_width-gap)
+	var width := minf(Units.css(self,float(f.panel_width)),available_width)
+	var bounds := Rect2(Vector2(edge+portrait_width+gap,top),Vector2(width,maxf(1,bottom-top)))
 	_content_bounds = bounds
 	Layout.apply(paper,Layout.fit_minimum(bounds.size,bounds,metrics))
-	var close_size := Vector2(float(f.primary_width),float(f.button_height))
+	var close_size := Units.css_vector(self,Vector2(float(f.primary_width),float(f.button_height)))
 	var close_bounds := Rect2(Vector2(bounds.end.x-close_size.x,bounds.position.y),close_size)
 	Layout.apply(chat_return,Layout.fit_minimum(close_size,close_bounds,metrics))
-	items.columns = int(f.columns) if width >= float(f.panel_minimum_width)*2 else 1
-	paper.set_meta("material_effective_css_scale",Vector2.ONE)
-	paper.set_meta("material_effective_font_sizes",{"body":float(f.body_font),"title":float(f.title_font)})
+	items.columns = int(f.columns) if width >= Units.css(self,float(f.panel_minimum_width))*2 else 1
+	var effective: Vector2 = paper.get_global_transform_with_canvas().get_scale()*metrics.css_per_local_unit
+	paper.set_meta("material_effective_css_scale",effective)
+	paper.set_meta("material_effective_font_sizes",{"body":opening.get_theme_font_size("font_size")*effective.y,"title":heading.get_theme_font_size("font_size")*effective.y})
 
 func chat_rect() -> Rect2:
 	if config.is_empty(): return Rect2()
-	var top_band := float(config.layout.button_height)+float(config.layout.gap)
+	var top_band := Units.css(self,float(config.layout.button_height)+float(config.layout.gap))
 	return Rect2(_content_bounds.position+Vector2(0,top_band),Vector2(_content_bounds.size.x,maxf(1,_content_bounds.size.y-top_band)))

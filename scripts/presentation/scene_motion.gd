@@ -460,7 +460,11 @@ func _sync_particles() -> void:
 		texture.fill_from = Vector2(0.5,0.5)
 		texture.fill_to = Vector2(1.0,0.5)
 		texture.gradient = gradient
-		emitter.texture = texture
+		# GradientTexture2D has no mipmap generation option in Godot 4.6.
+		var image := texture.get_image()
+		image.generate_mipmaps()
+		emitter.texture = ImageTexture.create_from_image(image)
+		emitter.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		emitter.scale_amount_min = float(region.size_px)/float(texture.width)
 		emitter.scale_amount_max = emitter.scale_amount_min
 		emitter.set_meta("region",region.duplicate(true))

@@ -5,6 +5,9 @@ const MusicContext = preload("res://scripts/audio/music_context.gd")
 const ResponsiveConfig = preload("res://scripts/ui/responsive_config.gd")
 const ViewportMetrics = preload("res://scripts/ui/viewport_metrics.gd")
 const ResponsiveLayout = preload("res://scripts/ui/responsive_layout.gd")
+const Units = preload("res://scripts/ui/ui_units.gd")
+var _units_dirty := true
+var _units_revision := -1
 const WebWheelPointer = preload("res://scripts/ui/web_wheel_pointer.gd")
 var _web_wheel_pointer := WebWheelPointer.new()
 const MotionConfig = preload("res://scripts/presentation/wind_field.gd")
@@ -91,6 +94,7 @@ var provider_badge: Label
 var busy := false
 var notice_paper: PanelContainer
 var _notice_tween: Tween
+var _notice_layout_queued := false
 var _busy_feedback_buttons: Array[BaseButton] = []
 var _readability_fitter: Node
 var current_screen := "front"
@@ -127,12 +131,28 @@ var practice_panel_window: Window
 var _learning_commands: Dictionary = {}
 
 func _process(_delta: float) -> void:
+	# CSS/DPR can change while the backing canvas dimensions remain unchanged.
+	# Sample before the title gate so menus and their embedded papers also reflow.
+	ViewportMetrics.poll(get_tree().root)
+	var revision: int = int(ViewportMetrics.measure(self).get("revision",-1))
+	if revision != _units_revision:
+		_units_revision = revision
+		_units_dirty = true
+		get_tree().root.size_changed.emit()
+	if _units_dirty:
+		_units_dirty = false
+		Units.ensure_tree(self)
+		_queue_presentation_chrome()
+		if is_instance_valid(_readability_fitter): _readability_fitter.refit()
 	if not _closing and not _title_blocking:
 		var occupied: bool = busy or (is_instance_valid(craft_window) and craft_window.visible) or (is_instance_valid(practice_room) and practice_room.visible)
 		GameState.pump_background_people(occupied)
 		GameState.pump_background_cases(occupied)
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	get_tree().root.gui_snap_controls_to_pixels = true
+	get_tree().node_added.connect(_units_node_added)
 	get_tree().auto_accept_quit = false
 	get_tree().root.close_requested.connect(_request_close)
 	shell_config = Shell.load_config()
@@ -231,7 +251,7 @@ func _build_shell() -> void:
 	shell_header.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	shell_header.offset_bottom = shell_config.top_height
 	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation",int(shell_config.layout.gap))
+	Units.constant(header,"separation",int(shell_config.layout.gap))
 	shell_header.add_child(header)
 	var brand := UI.label(shell_config.brand,int(shell_config.layout.brand_size),Color("f3e9d6"))
 	brand.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -257,7 +277,7 @@ func _build_shell() -> void:
 		resources.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		header.add_child(resources)
 		energy_group = VBoxContainer.new()
-		energy_group.add_theme_constant_override("separation",int(shell_config.layout.energy_gap))
+		Units.constant(energy_group,"separation",int(shell_config.layout.energy_gap))
 		energy_group.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		header.add_child(energy_group)
 		energy_label = UI.label("",int(shell_config.layout.status_size),Color("f3e9d6"))
@@ -273,12 +293,12 @@ func _build_shell() -> void:
 	open_button = UI.button(shell_config.save_label,open_saves)
 	open_button.name = "OpenSaves"
 	open_button.set_meta("chrome_role","save")
-	open_button.add_theme_font_size_override("font_size",int(shell_config.layout.status_size))
+	Units.font(open_button,"font_size",int(shell_config.layout.status_size))
 	header.add_child(open_button)
 	var settings_button := UI.button(shell_config.settings_label,open_network_settings)
 	settings_button.name = "OpenSettings"
 	settings_button.set_meta("chrome_role","settings")
-	settings_button.add_theme_font_size_override("font_size",int(shell_config.layout.status_size))
+	Units.font(settings_button,"font_size",int(shell_config.layout.status_size))
 	header.add_child(settings_button)
 	var dock := PanelContainer.new()
 	shell_dock = dock
@@ -297,12 +317,16 @@ func _build_shell() -> void:
 		nav.name = "Navigate_"+destination
 		nav.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		nav.icon = Icons.texture(str(row.icon))
-		nav.add_theme_font_size_override("font_size",int(shell_config.layout.status_size))
+		Units.font(nav,"font_size",int(shell_config.layout.status_size))
 		navigation.add_child(nav)
 	# Keep the material on the physical strip; its labels remain live controls.
 	PanelMaterials.apply_panel(shell_header,"wood")
 	shell_header.get_theme_stylebox("panel").content_margin_left = float(shell_config.feedback.header_left_padding)
 	PanelMaterials.apply_panel(dock,"wood")
+	for chrome_panel: Control in [shell_header,dock]:
+		var material := chrome_panel.get_theme_stylebox("panel")
+		material.content_margin_top = 0
+		material.content_margin_bottom = 0
 	var responsive: Dictionary = ResponsiveConfig.load_config()
 	if not responsive.is_empty():
 		shell_header.z_index = int(responsive.title_z)-1
@@ -325,6 +349,12 @@ func _build_shell() -> void:
 	notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	notice_margin.add_child(notice)
 	notice_paper.hide()
+	notice_paper.visibility_changed.connect(func():
+		if is_inside_tree(): get_tree().root.size_changed.emit())
+	notice_paper.minimum_size_changed.connect(_queue_notice_layout)
+	notice_paper.resized.connect(func():
+		if notice_paper.visible and is_inside_tree(): get_tree().root.size_changed.emit())
+	get_tree().root.size_changed.connect(_queue_notice_layout)
 	cancel_button = UI.button(shell_config.cancel_label,func(): GameState.cancel_dialogue())
 	cancel_button.name = "CancelDialogue"
 	add_child(cancel_button)
@@ -450,10 +480,7 @@ func _refresh() -> void:
 		energy_bar.value = int(player.get("energy",0))
 		energy_label.text = shell_config.energy_format % [int(player.get("energy",0)),int(GameState.content.rules.max_energy)]
 		energy_bar.tooltip_text = energy_label.text
-		var energy_fill := energy_bar.get_theme_stylebox("fill").duplicate() as StyleBoxFlat
-		if energy_fill != null:
-			energy_fill.bg_color = UI.Palette.ROSE if energy_bar.ratio < float(shell_config.layout.low_energy_ratio) else UI.Palette.MOSS
-			energy_bar.add_theme_stylebox_override("fill",energy_fill)
+		_refresh_energy_presentation()
 
 	Perf.section("main.status:"+current_screen,perf_status)
 	var perf_screen := Perf.begin()
@@ -580,7 +607,7 @@ func _build_title() -> void:
 	title_control.new_requested.connect(_ui_create_game)
 	title_control.opening_notes.page_read_requested.connect(_mark_note_read)
 	var notebook := UI.button(str(title_control.config.copy.notes_entry),open_story_notes)
-	notebook.add_theme_font_size_override("font_size",int(shell_config.layout.status_size))
+	Units.font(notebook,"font_size",int(shell_config.layout.status_size))
 	notebook.name = "OpenStoryNotes"
 	notebook.set_meta("chrome_role","notes")
 	shell_header.get_child(0).add_child(notebook)
@@ -894,10 +921,11 @@ func _fit_window(window: Window, desired: Vector2i) -> void:
 	var design: Vector2i = desired
 	if design == Vector2i.ZERO:
 		design = window.get_meta("responsive_design_size",window.size)
-	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+notice_band_height()+float(shell_config.layout.gap) if window in [people_window,echo_window,ending_window] and is_instance_valid(shell_header) else 0.0
-	if not responsive.is_empty() and ResponsiveLayout.fit_window(window,Vector2(design),metrics,float(responsive.safe_margin),top):
+	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+notice_band_height()+Units.css(self,float(shell_config.layout.gap)) if window in [people_window,echo_window,ending_window] and is_instance_valid(shell_header) else 0.0
+	if not responsive.is_empty() and ResponsiveLayout.fit_window(window,Units.css_vector(self,Vector2(design)),metrics,Units.css(self,float(responsive.safe_margin)),top):
 		window.set_meta("responsive_design_size",design)
 		window.set_meta("responsive_last_size",window.size)
+		Units.ensure_tree(window)
 		return
 	var inset := int(shell_config.layout.margin)*2
 	window.size = design.min(Vector2i(size)-Vector2i(inset,inset))
@@ -951,7 +979,7 @@ func open_network_settings() -> void:
 	var letter_layout: Dictionary = PanelMaterials.load_config().layout
 	for side: String in ["left","top","right","bottom"]:
 		var side_index: int = ["left","top","right","bottom"].find(side)
-		settings_root.add_theme_constant_override("margin_"+side,maxi(int(letter_layout.content_margins[side_index]),int(readability_config.get("window_padding",0))))
+		Units.constant(settings_root,"margin_"+side,maxi(int(letter_layout.content_margins[side_index]),int(readability_config.get("window_padding",0))))
 	var settings_box := VBoxContainer.new()
 	settings_root.add_child(settings_box)
 	var settings_scroll := ScrollContainer.new()
@@ -1103,23 +1131,38 @@ func show_notice(message: String) -> void:
 			return
 	if is_instance_valid(_notice_tween): _notice_tween.kill()
 	notice.text = message
-	var metrics := presentation_metrics()
-	if not ViewportMetrics.valid(metrics): return
-	var gap := float(shell_config.layout.gap)
-	var width := minf(float(shell_config.feedback.width),metrics.visible_css.x-gap*2)
-	var padding := float(readability_config.vertical_padding)*2
-	notice.custom_minimum_size.x = width-padding
-	var text_size := notice.get_theme_font("font").get_multiline_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,width-padding,notice.get_theme_font_size("font_size"))
-	var extent := Vector2(width,text_size.y+padding)
-	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+gap
-	var position := Vector2((metrics.visible_css.x-extent.x)/2.0,top)
-	ResponsiveLayout.apply(notice_paper,ResponsiveLayout.fit_minimum(extent,Rect2(position,extent),metrics))
 	notice_paper.modulate.a = 1
 	notice_paper.show()
+	_reflow_notice()
 	_notice_tween = create_tween()
 	_notice_tween.tween_interval(float(shell_config.feedback.seconds))
 	_notice_tween.tween_property(notice_paper,"modulate:a",0.0,float(shell_config.feedback.fade_seconds))
 	_notice_tween.tween_callback(notice_paper.hide)
+
+func _queue_notice_layout() -> void:
+	if _notice_layout_queued or not is_instance_valid(notice_paper) or not notice_paper.visible: return
+	_notice_layout_queued = true
+	_reflow_notice.call_deferred()
+
+func _reflow_notice() -> void:
+	_notice_layout_queued = false
+	if not is_instance_valid(notice_paper) or not notice_paper.visible: return
+	var metrics := presentation_metrics()
+	if not ViewportMetrics.valid(metrics): return
+	Units.ensure_tree(notice_paper)
+	var gap := Units.css(self,float(shell_config.layout.gap))
+	var width := minf(Units.css(self,float(shell_config.feedback.width)),metrics.visible_css.x-gap*2)
+	var margin := notice.get_parent() as MarginContainer
+	var inset := notice_paper.get_theme_stylebox("panel").get_minimum_size()+Vector2(margin.get_theme_constant("margin_left")+margin.get_theme_constant("margin_right"),margin.get_theme_constant("margin_top")+margin.get_theme_constant("margin_bottom"))
+	notice.custom_minimum_size = Vector2.ZERO
+	var text_width: float = maxf(1,width/metrics.css_per_local_unit.x-inset.x)
+	# Establish the new width before Label computes its wrapped minimum height.
+	notice.size.x = text_width
+	var text_size := notice.get_theme_font("font").get_multiline_string_size(notice.text,HORIZONTAL_ALIGNMENT_LEFT,text_width,notice.get_theme_font_size("font_size"))
+	var extent := Vector2(width,(text_size.y+inset.y)*metrics.css_per_local_unit.y)
+	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+gap
+	var position := Vector2((metrics.visible_css.x-extent.x)/2.0,top)
+	ResponsiveLayout.apply(notice_paper,ResponsiveLayout.fit_minimum(extent,Rect2(position,extent),metrics))
 
 func _visible_drawer_notice() -> Control:
 	if not is_instance_valid(screen): return null
@@ -1635,6 +1678,18 @@ func _refresh_music() -> void:
 func presentation_metrics() -> Dictionary:
 	return ViewportMetrics.measure(self)
 
+func _refresh_energy_presentation() -> void:
+	var energy_fill := energy_bar.get_theme_stylebox("fill").duplicate() as StyleBoxFlat
+	if energy_fill == null: return
+	energy_fill.bg_color = UI.Palette.ROSE if energy_bar.ratio < float(shell_config.layout.low_energy_ratio) else UI.Palette.MOSS
+	# This copy already has surface units; keep its current public status colour.
+	Units.local_style(energy_bar,"fill",energy_fill)
+
+func _units_node_added(node: Node) -> void:
+	if node is Control and is_ancestor_of(node):
+		Units.capture(node)
+		_units_dirty = true
+
 func _input(event: InputEvent) -> void:
 	_show_busy_feedback(event)
 	if _title_blocking or busy or not is_instance_valid(screen): return
@@ -1710,48 +1765,44 @@ func _queue_presentation_chrome() -> void:
 
 func _layout_presentation_chrome() -> void:
 	if _closing or not is_instance_valid(shell_header) or not is_instance_valid(shell_dock): return
-	for child: Node in shell_header.get_child(0).get_children():
-		if child is Button: child.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var metrics: Dictionary = presentation_metrics()
+	var metrics := presentation_metrics()
 	if not ViewportMetrics.valid(metrics): return
-	var client_size: Vector2 = metrics.visible_css
-	if not readability_config.is_empty():
-		var needed := 0.0
-		var actions: Array[Button] = []
-		for child: Control in shell_header.get_child(0).get_children():
-			if child is Button:
-				actions.append(child)
-				if not child.has_meta("chrome_full_text"): child.set_meta("chrome_full_text",child.text)
-				var font_size := maxi(int(readability_config.button_font),child.get_theme_font_size("font_size"))
-				if not child.has_theme_font_size_override("font_size") or child.get_theme_font_size("font_size") != font_size: child.add_theme_font_size_override("font_size",font_size)
-				needed += child.get_theme_font("font").get_string_size(str(child.get_meta("chrome_full_text")),HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x+float(readability_config.horizontal_padding)*2
-			elif child.visible: needed += child.get_combined_minimum_size().x
-		needed += float(shell_config.layout.gap)*shell_header.get_child(0).get_child_count()
-		var compact: bool = needed > client_size.x
-		for button: Button in actions:
-			var full := str(button.get_meta("chrome_full_text"))
-			var target_text := "" if compact else full
-			if button.text != target_text: button.text = target_text
-			button.tooltip_text = full
-			button.set_meta("r4_chrome",true)
-			button.autowrap_mode = TextServer.AUTOWRAP_OFF
-			button.icon = Icons.texture(str(readability_config.header_icons.get(button.get_meta("chrome_role",""),"nav_archive"))) if compact else null
-			button.custom_minimum_size.x = float(readability_config.header_icon_size)+float(readability_config.horizontal_padding)*2+float(button.get_theme_constant("h_separation")) if compact else button.get_theme_font("font").get_string_size(full,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x+float(readability_config.horizontal_padding)*2
-			button.custom_minimum_size.y = maxf(button.custom_minimum_size.y,float(readability_config.button_height))
-	var header_box := Rect2(Vector2.ZERO,Vector2(client_size.x,float(shell_config.top_height)))
-	var header_minimum := shell_header.get_combined_minimum_size().max(Vector2(1,float(shell_config.top_height)))
+	Units.ensure_tree(shell_header)
+	Units.ensure_tree(shell_dock)
+	var client: Vector2 = metrics.visible_css
+	var pad := Units.local(self,float(readability_config.horizontal_padding))
+	var actions: Array[Button] = []
+	var needed := 0.0
+	for child: Control in shell_header.get_child(0).get_children():
+		if child is Button:
+			child.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			actions.append(child)
+			if not child.has_meta("chrome_full_text"): child.set_meta("chrome_full_text",child.text)
+			needed += child.get_theme_font("font").get_string_size(str(child.get_meta("chrome_full_text")),HORIZONTAL_ALIGNMENT_LEFT,-1,child.get_theme_font_size("font_size")).x+pad*2
+		elif child.visible: needed += child.get_combined_minimum_size().x
+	needed += Units.local(self,float(shell_config.layout.gap))*shell_header.get_child(0).get_child_count()
+	var compact: bool = needed*metrics.css_per_local_unit.x > client.x
+	for button: Button in actions:
+		var full := str(button.get_meta("chrome_full_text"))
+		var target_text := "" if compact else full
+		if button.text != target_text: button.text = target_text
+		button.tooltip_text = full
+		button.set_meta("r4_chrome",true)
+		button.autowrap_mode = TextServer.AUTOWRAP_OFF
+		button.icon = Icons.texture(str(readability_config.header_icons.get(button.get_meta("chrome_role",""),"nav_archive"))) if compact else null
+		button.custom_minimum_size.x = Units.local(self,float(readability_config.header_icon_size))+pad*2+button.get_theme_constant("h_separation") if compact else button.get_theme_font("font").get_string_size(full,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x+pad*2
+		button.custom_minimum_size.y = maxf(button.custom_minimum_size.y,Units.local(self,float(readability_config.button_height)))
+	var header_minimum: Vector2 = shell_header.get_combined_minimum_size()*metrics.css_per_local_unit
+	var header_height := maxf(Units.css(self,float(shell_config.top_height)),header_minimum.y)
+	var header_box := Rect2(Vector2.ZERO,Vector2(client.x,header_height))
 	shell_header.set_anchors_preset(Control.PRESET_TOP_LEFT,true)
-	ResponsiveLayout.apply(shell_header,ResponsiveLayout.fit_minimum(header_minimum,header_box,metrics,Vector2(0.5,0),true))
-	var chrome_scale := Readability.css_scale(shell_header)
-	var previous_scale: Vector2 = shell_header.get_meta("readability_css_scale",Vector2.ZERO)
-	if not chrome_scale.is_equal_approx(previous_scale):
-		shell_header.set_meta("readability_css_scale",chrome_scale)
-		if is_instance_valid(_readability_fitter): _readability_fitter.refit()
-	var dock_minimum := shell_dock.get_combined_minimum_size().max(Vector2(1,float(shell_config.dock_height)))
-	var margin := float(shell_config.layout.margin)
-	var dock_box := Rect2(Vector2(margin,client_size.y-float(shell_config.dock_height)),Vector2(client_size.x-margin*2.0,float(shell_config.dock_height)))
+	ResponsiveLayout.apply(shell_header,ResponsiveLayout.fit_minimum(header_box.size,header_box,metrics,Vector2(0.5,0),true))
+	var dock_minimum: Vector2 = shell_dock.get_combined_minimum_size()*metrics.css_per_local_unit
+	var dock_height := maxf(Units.css(self,float(shell_config.dock_height)),dock_minimum.y)
+	var margin := Units.css(self,float(shell_config.layout.margin))
+	var dock_box := Rect2(Vector2(margin,client.y-dock_height),Vector2(client.x-margin*2.0,dock_height))
 	shell_dock.set_anchors_preset(Control.PRESET_TOP_LEFT,true)
-	ResponsiveLayout.apply(shell_dock,ResponsiveLayout.fit_minimum(dock_minimum,dock_box,metrics,Vector2(0.5,1)))
+	ResponsiveLayout.apply(shell_dock,ResponsiveLayout.fit_minimum(dock_box.size,dock_box,metrics,Vector2(0.5,1),true))
 
 func _sync_material_backdrop() -> void:
 	if not is_instance_valid(_material_backdrop): return
@@ -1773,6 +1824,9 @@ func _sync_material_backdrop() -> void:
 			var panel: Control = record.node.get_ref()
 			if is_instance_valid(panel): panel.visible = bool(record.visible)
 		_material_hidden_panels.clear()
+		# Settings may commit a new editor mode while the scene is covered.
+		# Rebuild presentation from that saved public state after the last modal closes.
+		if is_instance_valid(screen) and screen.has_method("refresh"): screen.refresh()
 	_sync_drawer_input_order()
 
 func _bind_drawer_input_order() -> void:
@@ -1796,7 +1850,9 @@ func _sync_drawer_input_order() -> void:
 		move_child(scene_holder,_scene_holder_input_index)
 
 func notice_band_height() -> float:
-	return float(shell_config.feedback.get("reserved_height",readability_config.button_height))
+	if not is_instance_valid(notice_paper) or not notice_paper.is_visible_in_tree(): return 0.0
+	var metrics := presentation_metrics()
+	return ViewportMetrics.css_rect(notice_paper,metrics).size.y+Units.css(self,float(shell_config.layout.gap)) if ViewportMetrics.valid(metrics) else 0.0
 
 func _close_screen_drawers() -> void:
 	if not is_instance_valid(screen): return
@@ -1882,7 +1938,7 @@ func _present_revealed_ending(visit_id: String) -> void:
 	var letter := UI.rich()
 	letter.name = "RevealedEndingText"
 	letter.text = str(ending.text)
-	letter.add_theme_font_size_override("normal_font_size",int(readability_config.button_font))
+	Units.font(letter,"normal_font_size",int(readability_config.button_font))
 	column.add_child(letter)
 	var echo := GameState.case_echo_view(visit_id)
 	var active: bool = str(GameState.active_visit().get("visit_id","")) == visit_id

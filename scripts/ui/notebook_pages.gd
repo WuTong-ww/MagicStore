@@ -1,4 +1,5 @@
 extends Control
+const Units = preload("res://scripts/ui/ui_units.gd")
 ## Content viewport only: one outer notebook material is owned by the caller.
 ## Independent page scroll state survives resize; no world, action or RNG access.
 const Materials = preload("res://scripts/ui/panel_materials.gd")
@@ -24,7 +25,7 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-	custom_minimum_size = minimum_book_size()
+	Units.minimum(self,minimum_book_size())
 	left_scroll = _make_page("LeftPageRoot")
 	right_scroll = _make_page("RightPageRoot")
 	left = _make_content(left_scroll,"LeftPageContent")
@@ -47,7 +48,7 @@ func _make_content(page: ScrollContainer, content_name: String) -> VBoxContainer
 	content.name = content_name
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var style := Style.load_config()
-	if not style.is_empty(): content.add_theme_constant_override("separation",int(style.metrics.gap))
+	if not style.is_empty(): Units.constant(content,"separation",int(style.metrics.gap))
 	page.add_child(content)
 	return content
 
@@ -58,7 +59,7 @@ func _ready() -> void:
 
 func _layout_pages() -> void:
 	if not is_instance_valid(left_scroll) or not is_instance_valid(right_scroll): return
-	var guides := Materials.content_rects(size,"notebook")
+	var guides := Materials.content_rects(size,"notebook",Units.vector(self,Vector2.ONE))
 	if guides.size() != 2: return
 	left_scroll.position = guides[0].position
 	left_scroll.size = guides[0].size

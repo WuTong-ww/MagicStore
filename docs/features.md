@@ -1,8 +1,8 @@
 # 零点杂货铺当前功能与验收
 
-## 文字清晰度 R4-CRISP（实施中）
+## 文字清晰度 R4-CRISP
 
-正文霞鹜文楷与 Midnight Numeric 启用 MSDF（range 8、size 48、字体 mipmaps 关闭），源字体不变。字体配置 1 项和实际加载 11 项通过；书法字体保留原导入，后续用实际字号排版。首次主界面绘制和首屏内存成本、改前四组 CSS／DPR 的 12 张浏览器截图已记录于 `docs/codex/review/R4-CRISP.md`；统一倍率与无文字变换缩放仍在实施。按用户最新要求不跑 Standard。
+正文霞鹜文楷与 Midnight Numeric 启用 MSDF。文字和包含文字的节点按实际尺寸排版，`ui_scale = clamp(可见 CSS 高度 / 720, 1.0, 1.5)`，字号四舍五入并保留 14 CSS px 正文下限。两组全屏尺寸手账宽度均为 75%，案件主区高度分别为 66.67% 和 67.78%。七种视口的可读性检查 15,064 项零失败，改前后各 12 张真实 Chrome 截图、首屏性能与局部对照见 `docs/codex/review/R4-CRISP.md`。
 
 ## 标题制作名单
 

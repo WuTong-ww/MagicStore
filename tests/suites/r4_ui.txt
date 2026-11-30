@@ -10,3 +10,10 @@ res://tests/ui/note_read_receipts.gd
 res://tests/ui/no_clipped_text.gd
 res://tests/ui/front_guest_summary.gd
 res://tests/ui/web_performance.gd
+res://tests/ui/crisp_units_core.gd
+res://tests/ui/crisp_ui.gd
+res://tests/ui/crisp_case_lifecycle.gd
+res://tests/integration/crisp_cases.gd
+res://tests/integration/crisp_fonts.gd
+res://tests/integration/crisp_textures.gd
+res://tests/integration/crisp_title_shelf.gd

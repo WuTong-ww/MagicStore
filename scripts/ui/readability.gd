@@ -1,6 +1,7 @@
 extends Node
 ## Event-driven sizing: register new controls once, then react to their resize.
 const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
+const Units = preload("res://scripts/ui/ui_units.gd")
 const PATH := "res://data/ui/readability.json"
 var host: Control
 var config: Dictionary = {}
@@ -19,14 +20,7 @@ static func load_config() -> Dictionary:
 static func css_scale(control: Control) -> Vector2:
 	var metrics := Metrics.measure(control)
 	if not Metrics.valid(metrics): return Vector2.ONE
-	var window := control.get_window()
-	var physical: Vector2 = metrics.visible_css
-	if window != control.get_tree().root:
-		physical = Vector2(window.size)
-		if control.get_tree().root.gui_embed_subwindows and not window.force_native: physical *= metrics.css_per_local_unit
-	var logical: Vector2 = window.get_visible_rect().size
-	if logical.x <= 0 or logical.y <= 0: return Vector2.ONE
-	return (control.get_global_transform_with_canvas().get_scale()*physical/logical).abs()
+	return (control.get_global_transform_with_canvas().get_scale()*metrics.css_per_local_unit).abs()
 func _ready() -> void:
 	config = load_config()
 	set_process(false)
@@ -43,6 +37,7 @@ func _exit_tree() -> void:
 
 func register(node: Node) -> void:
 	if not node is Button or not is_instance_valid(host) or host.is_queued_for_deletion() or not host.is_ancestor_of(node): return
+	if not config.is_empty(): Units.font_floor(node,float(config.button_font))
 	var id := node.get_instance_id()
 	_buttons[id] = true
 	var changed := queue_fit.bind(id)
@@ -79,25 +74,30 @@ func _process(_delta: float) -> void:
 func fit(button: Button) -> void:
 	if config.is_empty(): return
 	if not button.is_visible_in_tree(): return
+	Units.font_floor(button,float(config.button_font))
 	button.clip_text = false
 	button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	for state: String in ["normal","hover","pressed","disabled"]:
 		var padding_style := button.get_theme_stylebox(state)
 		if padding_style != null:
-			padding_style.content_margin_left = maxf(padding_style.content_margin_left,float(config.horizontal_padding))
-			padding_style.content_margin_right = maxf(padding_style.content_margin_right,float(config.horizontal_padding))
-			padding_style.content_margin_top = maxf(padding_style.content_margin_top,float(config.vertical_padding))
-			padding_style.content_margin_bottom = maxf(padding_style.content_margin_bottom,float(config.vertical_padding))
-	if not button.has_meta("r4_requested_font"):
-		button.set_meta("r4_requested_font",button.get_theme_font_size("font_size"))
-		button.set_meta("r4_requested_minimum",button.custom_minimum_size)
+			var horizontal := Units.local(button,float(config.horizontal_padding))
+			var vertical := Units.local(button,float(config.vertical_padding))
+			if padding_style.content_margin_left < horizontal: padding_style.content_margin_left = horizontal
+			if padding_style.content_margin_right < horizontal: padding_style.content_margin_right = horizontal
+			if padding_style.content_margin_top < vertical: padding_style.content_margin_top = vertical
+			if padding_style.content_margin_bottom < vertical: padding_style.content_margin_bottom = vertical
 	var physical := css_scale(button)
 	if physical.x <= 0 or physical.y <= 0: return
-	if physical.y < float(config.layout_ready_scale):
-		return
-	var original: Vector2 = button.get_meta("r4_requested_minimum")
-	var font_size := maxi(int(button.get_meta("r4_requested_font")),ceili(float(config.button_font)/physical.y))
+	# Native checkboxes may inherit their font until the first readability pass.
+	# Keep that design source, so later window/surface changes can replay it.
+	var sources: Dictionary = button.get_meta(Units.FONT_SOURCES,{})
+	if not sources.has("font_size"): Units.font(button,"font_size",float(config.button_font))
+	# Start from the authored source on every fit. A narrow first layout must not
+	# retain the height measured for a temporary one-character-wide column.
+	var original := Units.vector(button,Vector2(button.get_meta(Units.MINIMUM_SOURCE,Vector2.ZERO)))
+	var font_size := maxi(button.get_theme_font_size("font_size"),ceili(float(config.button_font)/physical.y))
 	if not button.has_theme_font_size_override("font_size") or button.get_theme_font_size("font_size") != font_size:
+		# A CSS readability floor is temporary; it must not replace the design source.
 		button.add_theme_font_size_override("font_size",font_size)
 	if button.text.is_empty():
 		# Image buttons keep the current height supplied by their responsive layout.
@@ -112,7 +112,8 @@ func fit(button: Button) -> void:
 	var natural_width := button.get_theme_font("font").get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
 	var minimum_width: float = minf(natural_width,float(font_size)*float(config.wrap_characters))+padding.x+icon_width
 	button.custom_minimum_size.x = maxf(original.x,minimum_width)
-	var width := maxf(1,button.size.x-padding.x)
+	var width := button.size.x-padding.x
+	if width < float(font_size): return
 	if button.icon != null: width = maxf(1,width-button.icon.get_width()-float(config.horizontal_padding))
 	var text_size := button.get_theme_font("font").get_multiline_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,width,font_size)
 	button.custom_minimum_size.y = maxf(maxf(original.y,float(config.button_height)/physical.y),text_size.y+padding.y)

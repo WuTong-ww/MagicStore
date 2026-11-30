@@ -240,7 +240,10 @@ static func _texture(path: String) -> Texture2D:
 	# Raw PNG loading also supports an isolated development fixture before the
 	# editor imports it. Imported/exported production textures use ResourceLoader.
 	var image := _image(path)
-	return ImageTexture.create_from_image(image) if image != null else null
+	if image == null:
+		return null
+	image.generate_mipmaps()
+	return ImageTexture.create_from_image(image)
 
 static func texture_for(data: Dictionary, id: String, small: bool = true) -> Texture2D:
 	var row: Dictionary = data.get("items",{}).get(id,{})
@@ -272,6 +275,7 @@ static func icon_control(data: Dictionary, id: String, purposes: Array = [], sma
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	wrapper.add_child(picture)
 	picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var badges: Array[Control] = []

@@ -2,7 +2,7 @@ extends VBoxContainer
 ## Pure public-view reader. It has no GameState, save, clock or action access.
 const UI = preload("res://scripts/ui/ui_kit.gd")
 const StoryUI = preload("res://scripts/ui/story_ui_config.gd")
-const Readability = preload("res://scripts/ui/readability.gd")
+const Units = preload("res://scripts/ui/ui_units.gd")
 signal close_requested
 signal page_read_requested(id: String)
 const Tabs = preload("res://scripts/ui/note_tabs_config.gd")
@@ -31,37 +31,41 @@ func _ready() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	clip_contents = true
-	add_theme_constant_override("separation",int(config.layout.gap))
-	add_child(UI.label(config.copy.heading,int(config.layout.heading_font)))
+	Units.constant(self,"separation",float(config.layout.gap))
+	var heading := UI.label(config.copy.heading,int(config.layout.heading_font))
+	add_child(heading)
+	Units.font(heading,"font_size",float(config.layout.heading_font))
 	progress_label = UI.label("",int(config.layout.small_font),UI.MUTED)
 	add_child(progress_label)
+	Units.font(progress_label,"font_size",float(config.layout.small_font))
 	page_buttons = HFlowContainer.new()
 	page_buttons.name = "StoryNotePages"
-	page_buttons.add_theme_constant_override("separation",int(config.layout.gap))
+	Units.constant(page_buttons,"separation",float(config.layout.gap))
 	add_child(page_buttons)
 	page_title = UI.label("",int(config.layout.body_font))
 	page_title.name = "StoryNoteTitle"
 	add_child(page_title)
+	Units.font(page_title,"font_size",float(config.layout.body_font))
 	body = UI.rich()
 	body.name = "StoryNoteBody"
 	body.bbcode_enabled = false
 	body.scroll_following = false
-	body.custom_minimum_size.y = float(config.layout.body_minimum_height)
-	body.add_theme_font_size_override("normal_font_size",int(config.layout.body_font))
 	add_child(body)
+	Units.minimum(body,Vector2(0,float(config.layout.body_minimum_height)))
+	Units.font(body,"normal_font_size",float(config.layout.body_font))
 	ending_label = UI.rich()
 	ending_label.name = "StoryEndingPublicText"
 	ending_label.bbcode_enabled = false
 	ending_label.scroll_following = false
 	ending_label.fit_content = true
-	ending_label.custom_minimum_size.y = float(config.layout.ending_minimum_height)
 	ending_label.size_flags_vertical = Control.SIZE_FILL
-	ending_label.add_theme_font_size_override("normal_font_size",int(config.layout.body_font))
 	add_child(ending_label)
+	Units.minimum(ending_label,Vector2(0,float(config.layout.ending_minimum_height)))
+	Units.font(ending_label,"normal_font_size",float(config.layout.body_font))
 	close_button = UI.button(config.copy.close,func(): close_requested.emit())
 	close_button.name = "CloseStoryNotes"
-	close_button.custom_minimum_size.y = float(config.layout.button_height)
 	add_child(close_button)
+	Units.minimum(close_button,Vector2(0,float(config.layout.button_height)))
 	_refresh()
 	visibility_changed.connect(_request_read)
 	resized.connect(_fit_body_typography)
@@ -124,38 +128,38 @@ func _refresh() -> void:
 	for row: Dictionary in _rows:
 		var button := UI.button(str(config.copy.page_number).format({"number":int(row.page_number)}),select_page.bind(str(row.id)))
 		button.name = "StoryNotePage_"+str(row.page_number)
-		button.custom_minimum_size = Vector2(config.layout.page_number_minimum_width,config.layout.button_height)
+		page_buttons.add_child(button)
+		Units.minimum(button,Vector2(config.layout.page_number_minimum_width,config.layout.button_height))
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.disabled = not row.unlocked
 		button.set_meta("note_id",row.id)
 		button.toggle_mode = true
 		button.tooltip_text = "" if row.unlocked else str(tab_config.get("locked_hint",config.copy.locked)).format({"title":unlock_titles.get(row.id,tab_config.get("unknown_case",""))})
 		if not tab_config.is_empty():
-			button.custom_minimum_size.y = float(tab_config.height)
-			button.add_theme_font_size_override("font_size",int(tab_config.font_size))
+			Units.minimum(button,Vector2(config.layout.page_number_minimum_width,tab_config.height))
+			Units.font(button,"font_size",float(tab_config.font_size))
 			if not row.unlocked:
 				button.modulate = Color(tab_config.locked_color)
 				button.text = "    "+button.text
 				var lock := Control.new()
 				lock.name = "NoteLock"
 				lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				lock.position = Vector2(tab_config.gap,tab_config.gap)
-				lock.custom_minimum_size = Vector2.ONE*float(tab_config.lock_size)
 				button.add_child(lock)
+				lock.position = Units.vector(lock,Vector2.ONE*float(tab_config.gap))
+				Units.minimum(lock,Vector2.ONE*float(tab_config.lock_size))
 				lock.draw.connect(func():
-					var side: float = tab_config.lock_size
+					var side := Units.local(lock,float(tab_config.lock_size))
 					var color := Color(tab_config.lock_color)
-					lock.draw_arc(Vector2(side*0.5,side*0.45),side*0.25,PI,TAU,16,color,2,true)
-					lock.draw_rect(Rect2(side*0.15,side*0.4,side*0.7,side*0.55),color,false,2))
+					lock.draw_arc(Vector2(side*0.5,side*0.45),side*0.25,PI,TAU,16,color,Units.local(lock,2),true)
+					lock.draw_rect(Rect2(side*0.15,side*0.4,side*0.7,side*0.55),color,false,Units.local(lock,2)))
 			var dot := Control.new()
 			dot.name = "NoteUnreadDot"
 			dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			dot.visible = row.unlocked and not row.read
 			button.add_child(dot)
 			dot.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-			dot.position = Vector2(-float(tab_config.dot_inset),float(tab_config.dot_inset))
-			dot.draw.connect(func(): dot.draw_circle(Vector2.ZERO,float(tab_config.dot_radius),Color(tab_config.dot_color)))
-		page_buttons.add_child(button)
+			dot.position = Units.vector(dot,Vector2(-float(tab_config.dot_inset),float(tab_config.dot_inset)))
+			dot.draw.connect(func(): dot.draw_circle(Vector2.ZERO,Units.local(dot,float(tab_config.dot_radius)),Color(tab_config.dot_color)))
 	progress_label.text = str(config.copy.progress).format({"count":_rows.filter(func(row: Dictionary) -> bool: return row.unlocked).size(),"total":int(config.note_count)})
 	ending_label.visible = bool(_ending.get("has_ending",false)) and _ending.get("text") is String and not str(_ending.text).is_empty()
 	ending_label.text = str(_ending.get("text","")) if ending_label.visible else ""
@@ -187,13 +191,16 @@ func _render_page() -> void:
 
 func _fit_body_typography() -> void:
 	if not is_visible_in_tree() or config.is_empty(): return
-	for text: RichTextLabel in [body,ending_label]:
-		if not is_instance_valid(text): continue
-		var physical := Readability.css_scale(text)
-		if physical.y <= 0: continue
-		var needed := ceili(float(config.layout.body_font)/physical.y)
-		if text.get_theme_font_size("normal_font_size") != needed:
-			text.add_theme_font_size_override("normal_font_size",needed)
+	Units.ensure_tree(self)
+	for button: Node in page_buttons.get_children():
+		var lock := button.get_node_or_null("NoteLock") as Control
+		if lock != null:
+			lock.position = Units.vector(lock,Vector2.ONE*float(tab_config.gap))
+			lock.queue_redraw()
+		var dot := button.get_node_or_null("NoteUnreadDot") as Control
+		if dot != null:
+			dot.position = Units.vector(dot,Vector2(-float(tab_config.dot_inset),float(tab_config.dot_inset)))
+			dot.queue_redraw()
 
 func _request_read() -> void:
 	if not is_visible_in_tree(): return

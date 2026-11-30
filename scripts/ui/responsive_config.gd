@@ -21,8 +21,11 @@ static func _pair(value: Variant) -> bool:
 	return value is Array and value.size() == 2 and _integer(value[0]) and _integer(value[1])
 
 static func config_valid(value: Variant) -> bool:
-	if not _keys(value,["version","reference_size","native_minimum","short_height","dialogue_max_ratio","safe_margin","dialogue_bottom","dialogue_minimum","drawer_width","drawer_minimum","case_drawer_width","toggle_size","toggle_top","portrait_lift","overlay_z","title_z","overlay_color","copy"]): return false
+	if not _keys(value,["version","ui_scale","reference_size","native_minimum","short_height","dialogue_max_ratio","safe_margin","dialogue_bottom","dialogue_minimum","drawer_width","drawer_minimum","case_drawer_width","toggle_size","toggle_top","portrait_lift","overlay_z","title_z","overlay_color","copy"]): return false
 	if not _integer(value.version) or value.version != 1: return false
+	var ui: Variant = value.ui_scale
+	if not _keys(ui,["reference_height","minimum","maximum","minimum_text_css","scale_tolerance"]): return false
+	if not _integer(ui.reference_height) or not _positive(ui.minimum) or not _positive(ui.maximum) or ui.maximum < ui.minimum or not _integer(ui.minimum_text_css) or ui.minimum_text_css >= ui.reference_height or not _positive(ui.scale_tolerance) or ui.scale_tolerance >= 1: return false
 	for key: String in ["reference_size","native_minimum","dialogue_minimum","drawer_minimum","toggle_size"]:
 		if not _pair(value[key]): return false
 	for key: String in ["short_height","safe_margin","dialogue_bottom","drawer_width","case_drawer_width","toggle_top","portrait_lift","overlay_z","title_z"]:

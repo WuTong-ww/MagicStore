@@ -8,6 +8,7 @@ const ShelfLayout = preload("res://scripts/shop/shelf_layout.gd")
 const CONFIG_PATH := "res://data/shop/visuals.json"
 const HOTSPOT_SETTINGS_PATH := "res://data/ui/hotspots.json"
 const UI = preload("res://scripts/ui/ui_kit.gd")
+const Units = preload("res://scripts/ui/ui_units.gd")
 var config: Dictionary = {}
 var scene_id := ""
 var current_period := ""
@@ -49,10 +50,10 @@ static func _hotspot_paper(settings: Dictionary, highlighted: bool) -> StyleBoxF
 	paper.border_color = Color(settings.border_color)
 	paper.set_border_width_all(int(settings.border_width))
 	paper.set_corner_radius_all(int(settings.corner_radius))
-	paper.content_margin_left = settings.padding[0]
-	paper.content_margin_right = settings.padding[0]
-	paper.content_margin_top = settings.padding[1]
-	paper.content_margin_bottom = settings.padding[1]
+	paper.content_margin_left = float(settings.padding[0])
+	paper.content_margin_right = float(settings.padding[0])
+	paper.content_margin_top = float(settings.padding[1])
+	paper.content_margin_bottom = float(settings.padding[1])
 	return paper
 
 static func load_config() -> Dictionary:
@@ -299,7 +300,7 @@ func setup(page: String, supplied_config: Dictionary = {}) -> void:
 	z_index = int(config.scene_settings.art_root_z) if config.scene_settings.version == 3 else 0
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clip_contents = true
-	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var scene: Dictionary = config.scenes[scene_id]
 	for variant: String in ["day","night","closed"]:
 		if not scene.has(variant):
@@ -400,9 +401,12 @@ func _layout() -> void:
 	for row: Dictionary in hotspot_labels:
 		var point := projected_rect([row.position[0],row.position[1],1,1]).position
 		var label: Label = row.node
+		Units.font(label,"font_size",float(row.settings.font_size))
+		label.add_theme_stylebox_override("normal",_hotspot_paper(row.settings,row.button.is_hovered() or row.button.has_focus()))
+		Units.ensure_tree(label)
 		label.size = label.get_combined_minimum_size()
-		var margin: float = row.get("viewport_margin",0)
-		label.position = Vector2(clampf(point.x-label.size.x/2.0,margin,maxf(margin,size.x-label.size.x-margin)),clampf(point.y,margin,maxf(margin,size.y-label.size.y-margin)))
+		var margin := Units.vector(self,Vector2.ONE*float(row.get("viewport_margin",0)))
+		label.position = Vector2(clampf(point.x-label.size.x/2.0,margin.x,maxf(margin.x,size.x-label.size.x-margin.x)),clampf(point.y,margin.y,maxf(margin.y,size.y-label.size.y-margin.y)))
 		label.visible = not label_occluders.any(func(occluder: Control) -> bool: return is_instance_valid(occluder) and occluder.is_visible_in_tree() and occluder.get_global_rect().intersects(label.get_global_rect()))
 	if is_instance_valid(motion_controller):
 		motion_controller.sync_layers()
@@ -427,8 +431,8 @@ func hotspot(key: String, callback: Callable) -> Button:
 	button.z_index = mini(interaction_z_index(),4096)
 	for state: String in ["normal","hover","pressed","disabled","focus"]:
 		button.add_theme_stylebox_override(state,StyleBoxEmpty.new())
-	button.custom_minimum_size = Vector2.ZERO
-	button.add_theme_font_size_override("font_size",int(config.scene_settings.hotspot_font_size))
+	Units.minimum(button,Vector2.ZERO)
+	Units.font(button,"font_size",float(config.scene_settings.hotspot_font_size))
 	button.modulate.a = config.scene_settings.hotspot_alpha
 	add_child(button)
 	place(button,entry.rect)
@@ -443,17 +447,15 @@ func hotspot(key: String, callback: Callable) -> Button:
 		label.add_theme_color_override("font_shadow_color",Color.TRANSPARENT)
 		label.add_theme_constant_override("shadow_outline_size",0)
 		label.add_theme_constant_override("outline_size",0)
-		var paper := _hotspot_paper(settings,false)
-		var highlighted := _hotspot_paper(settings,true)
-		label.add_theme_stylebox_override("normal",paper)
 		var restyle := func():
-			label.add_theme_stylebox_override("normal",highlighted if button.is_hovered() or button.has_focus() else paper)
+			label.add_theme_stylebox_override("normal",_hotspot_paper(settings,button.is_hovered() or button.has_focus()))
+			Units.ensure_tree(label)
 		button.mouse_entered.connect(restyle)
 		button.mouse_exited.connect(restyle)
 		button.focus_entered.connect(restyle)
 		button.focus_exited.connect(restyle)
 		add_child(label)
-		hotspot_labels.append({"node":label,"position":entry.get("label_position",[entry.rect[0]+entry.rect[2]/2.0,entry.rect[1]+entry.rect[3]/2.0]),"viewport_margin":settings.viewport_margin})
+		hotspot_labels.append({"node":label,"button":button,"settings":settings,"position":entry.get("label_position",[entry.rect[0]+entry.rect[2]/2.0,entry.rect[1]+entry.rect[3]/2.0]),"viewport_margin":settings.viewport_margin})
 		_layout()
 	return button
 

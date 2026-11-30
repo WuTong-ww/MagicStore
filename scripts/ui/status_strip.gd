@@ -1,4 +1,5 @@
 extends HBoxContainer
+const Units = preload("res://scripts/ui/ui_units.gd")
 ## Passive public presentation. The caller supplies only already committed values.
 const PATH := "res://data/ui/status_strip.json"
 const UI = preload("res://scripts/ui/ui_kit.gd")
@@ -106,7 +107,7 @@ func setup(font_size: int = 0) -> bool:
 		var cell := HBoxContainer.new()
 		cell.name = "StatusCell_"+id
 		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cell.add_theme_constant_override("separation",int(config.layout.gap))
+		Units.constant(cell,"separation",int(config.layout.gap))
 		add_child(cell)
 		cells[id] = cell
 		var icon := TextureRect.new()
@@ -124,7 +125,7 @@ func setup(font_size: int = 0) -> bool:
 		labels[id] = label
 		if id == "energy":
 			energy_group = VBoxContainer.new()
-			energy_group.add_theme_constant_override("separation",int(config.layout.energy_gap))
+			Units.constant(energy_group,"separation",int(config.layout.energy_gap))
 			cell.add_child(energy_group)
 			energy_label = label
 			energy_label.name = "EnergyText"

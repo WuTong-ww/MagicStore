@@ -4,6 +4,7 @@ const PATH := "res://data/ui/panel_materials.json"
 const Surface = preload("res://scripts/ui/panel_material_style.gd")
 const Motion = preload("res://scripts/ui/panel_material_motion.gd")
 const Fonts = preload("res://scripts/ui/font_policy.gd")
+const Units = preload("res://scripts/ui/ui_units.gd")
 const IDS := ["notebook","letter","paper_cream","paper_blue","paper_lilac","tag_cream","tag_blue","tag_lilac","tag_neutral","wax_seal","paper_tag","red_stamp","vine","wood"]
 const ROLE_VARIANTS := {"notebook":["default"],"dialogue":["letter"],"paper":["cream","blue","lilac"],"smalltag":["cream","blue","lilac","neutral"],"plain":["default"],"titledivider":["default"],"wood":["default"]}
 
@@ -132,6 +133,7 @@ static func _set_meta(control: Control, semantic_role: String, resolved: Diction
 static func apply_panel(control: Control, role: String, variant: String = "") -> Dictionary:
 	var config := load_config()
 	if control == null or config.is_empty(): return {"success":false}
+	control.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var resolved := _resolve(role,variant,config)
 	if resolved.is_empty(): return {"success":false}
 	var style := style_for(role,variant,config)
@@ -152,15 +154,15 @@ static func _bind_motion(control: Control, style: StyleBox, role: String, config
 	motion.configure(control,style,role,config)
 	control.add_child(motion)
 
-static func content_rects(size: Vector2, role: String = "notebook") -> Array:
+static func content_rects(size: Vector2, role: String = "notebook", unit_scale: Vector2 = Vector2.ONE) -> Array:
 	var config := load_config()
 	if config.is_empty() or role != "notebook": return []
 	var layout: Dictionary = config.layout
 	var insets: Array = layout.book_page_insets
-	var half := maxf(0.0,(size.x-float(layout.book_spine_width))/2.0)
-	var width := maxf(0.0,half-float(layout.book_spine_gap)-float(insets[0])-float(insets[2]))
-	var height := maxf(0.0,size.y-float(insets[1])-float(insets[3]))
-	return [Rect2(Vector2(insets[0],insets[1]),Vector2(width,height)),Rect2(Vector2(half+float(layout.book_spine_width)+float(layout.book_spine_gap)+float(insets[0]),insets[1]),Vector2(width,height))]
+	var half := maxf(0.0,(size.x-float(layout.book_spine_width)*unit_scale.x)/2.0)
+	var width := maxf(0.0,half-(float(layout.book_spine_gap)+float(insets[0])+float(insets[2]))*unit_scale.x)
+	var height := maxf(0.0,size.y-(float(insets[1])+float(insets[3]))*unit_scale.y)
+	return [Rect2(Vector2(insets[0],insets[1])*unit_scale,Vector2(width,height)),Rect2(Vector2(half+(float(layout.book_spine_width)+float(layout.book_spine_gap)+float(insets[0]))*unit_scale.x,float(insets[1])*unit_scale.y),Vector2(width,height))]
 
 static func evidence_role(public_kind: String) -> String:
 	return public_kind if public_kind in ["fact","testimony","tool"] else "neutral"
@@ -170,6 +172,7 @@ static func _stable_angle(key: String, config: Dictionary, limit: float) -> floa
 	return (float(value)/float(0xfffffffffffffff)*2.0-1.0)*limit
 
 static func _apply_button_asset(button: BaseButton, id: String, role: String, config: Dictionary) -> Dictionary:
+	button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var status := asset_status(id,config)
 	if status.ready:
 		var style := Surface.new()
@@ -254,6 +257,7 @@ static func apply_candidate(button: BaseButton, key: String = "", selected: bool
 		if image != null:
 			var picture := TextureRect.new()
 			picture.texture = image
+			picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 			picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			stamp = picture
@@ -267,7 +271,7 @@ static func apply_candidate(button: BaseButton, key: String = "", selected: bool
 			stamp = placeholder
 		stamp.name = "MaterialSelectionStamp"
 		stamp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		stamp.size = Vector2(config.layout.stamp_size[0],config.layout.stamp_size[1])
+		stamp.size = Units.vector(button,Vector2(config.layout.stamp_size[0],config.layout.stamp_size[1]))
 		stamp.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 		stamp.position = Vector2(button.size.x-stamp.size.x,0)
 		button.add_child(stamp)
@@ -297,7 +301,7 @@ static func make_drag_preview(text: String, public_kind: String, key: String) ->
 	var config := load_config()
 	if config.is_empty(): return node
 	apply_panel(node,"smalltag",str(config.evidence[evidence_role(public_kind)]))
-	node.custom_minimum_size = Vector2(config.layout.drag_preview_size[0],config.layout.drag_preview_size[1])
+	Units.minimum(node,Vector2(config.layout.drag_preview_size[0],config.layout.drag_preview_size[1]))
 	node.rotation_degrees = _stable_angle(key,config,float(config.effects.drag_sway_degrees))
 	var label := Label.new()
 	label.text = text
@@ -306,6 +310,8 @@ static func make_drag_preview(text: String, public_kind: String, key: String) ->
 	label.add_theme_color_override("font_color",Color(config.colors.ink))
 	if Fonts.composite() != null: label.add_theme_font_override("font",Fonts.composite())
 	node.add_child(label)
+	Units.font(label,"font_size",float(preload("res://scripts/ui/style_config.gd").load_config().metrics.font_size))
+	node.ready.connect(func(): Units.ensure_tree(node),CONNECT_ONE_SHOT)
 	_bind_motion(node,node.get_theme_stylebox("panel"),"drag",config)
 	return node
 
@@ -353,7 +359,7 @@ static func _restore_static_angle(reference: WeakRef) -> void:
 
 static func _sync_stamp(button: Variant, stamp: Variant, size: Array) -> void:
 	if not is_instance_valid(button) or not is_instance_valid(stamp) or not button is BaseButton or not stamp is Control or stamp.get_parent() != button: return
-	stamp.size = Vector2(size[0],size[1])
+	stamp.size = Units.vector(button,Vector2(size[0],size[1]))
 	stamp.position = Vector2(button.size.x-stamp.size.x,0)
 	stamp.pivot_offset = stamp.size/2.0
 

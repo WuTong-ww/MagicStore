@@ -200,7 +200,7 @@ func check_fixture(view: Dictionary, period: String, units: int, dimensions: Vec
 		check(sprites.size() == mini(3,int(row.quantity)) and int(row.copy_count) == sprites.size(),"one/two/three copies obey the visual cap / "+str(row.item_id)+suffix)
 		for sprite: Sprite2D in sprites:
 			check(sprite.texture != null and sprite.texture.get_size() == Vector2(256,256) and not sprite.texture is AtlasTexture,"shelf copy uses its independent 256px texture / "+str(row.item_id)+suffix)
-		var tags: Array[Node] = node.find_children("QuantityTag","",true,false)
+		var tags: Array[Node] = shelf.find_children("QuantityTag_*","",true,false).filter(func(tag: Node) -> bool: return tag.get_meta("item_id","") == row.item_id)
 		check((tags.size() == 1) == (int(row.quantity) > 3),"only quantities above three receive a paper note / "+str(row.item_id)+suffix)
 		if int(row.quantity) > 3 and not tags.is_empty():
 			var expected: String = str(config.scenes.S04.shelf_layout.quantity_format)%int(row.quantity)

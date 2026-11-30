@@ -71,6 +71,7 @@ func run() -> void:
 	var directory := "res://.tools/c-ui-captures"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(directory))
 	for dimensions: Array in metrics.capture_sizes:
+		var failures_before := failures
 		root.size = Vector2i(dimensions[0],dimensions[1])
 		root.content_scale_size = root.size
 		await settle()
@@ -78,19 +79,22 @@ func run() -> void:
 		var heading: Rect2 = title.title_visual.get_global_rect()
 		var second: Rect2 = title.title_secondary.get_global_rect()
 		var subtitle: Rect2 = title.title_subtitle.get_global_rect()
-		check(viewport.encloses(second) and viewport.encloses(subtitle),"both lines and caption remain visible")
+		check(viewport.encloses(second) and viewport.encloses(subtitle),"both lines and caption remain visible / "+str(dimensions))
 		check(second.position.x > heading.position.x and second.position.y > heading.position.y and second.position.y < heading.end.y,"the second line is offset right and overlaps the first line's vertical span")
-		check(title.title_visual.size == Vector2(config.layout.title_rect[2],config.layout.title_rect[3]),"title line keeps its configured box after font layout")
+		check(is_equal_approx(heading.size.x/500.0,heading.size.y/290.0),"title line preserves its art-reference box aspect in real local geometry / "+str(dimensions))
 		check(viewport.encloses(heading),"title is inside "+str(root.size))
 		var rectangles: Array[Rect2] = []
 		for button: Button in title.buttons.values():
 			var rectangle := button.get_global_rect()
-			check(viewport.encloses(rectangle) and not heading.intersects(rectangle) and not second.intersects(rectangle) and not subtitle.intersects(rectangle),"menu and complete title have separate visible bounds / "+button.text)
+			check(viewport.encloses(rectangle) and not heading.intersects(rectangle) and not second.intersects(rectangle) and not subtitle.intersects(rectangle),"menu and complete title have separate visible bounds / "+button.text+" / "+str(dimensions))
 			var scale: Vector2 = Readability.css_scale(button)
-			check(button.get_theme_font_size("font_size")*scale.y >= float(metrics.button_font) and button.size.y*scale.y+1 >= float(metrics.button_height),"menu text and hit area are physically readable / "+button.text)
+			check(button.get_theme_font_size("font_size")*scale.y >= float(metrics.button_font) and button.size.y*scale.y+1 >= float(metrics.button_height),"menu text and hit area are physically readable / "+button.text+" / "+str(dimensions))
 			for previous: Rect2 in rectangles: check(not previous.intersects(rectangle),"menu controls have separate hit areas")
 			rectangles.append(rectangle)
 		check(game.snapshot() == before,"resizing the title preserves the game snapshot")
+		if failures != failures_before:
+			print("COVER TITLE GEOMETRY wanted=",dimensions," window=",root.size," logical=",root.get_visible_rect().size," metrics=",preload("res://scripts/ui/viewport_metrics.gd").measure(title)," heading=",heading," second=",second," caption=",subtitle)
+			for button: Button in title.buttons.values(): print("COVER TITLE BUTTON ",button.name," rect=",button.get_global_rect()," font=",button.get_theme_font_size("font_size")," css_scale=",Readability.css_scale(button)," font_css=%.9f height_css=%.9f" % [button.get_theme_font_size("font_size")*Readability.css_scale(button).y,button.size.y*Readability.css_scale(button).y]," sources=",button.get_meta("ui_units_font_sources",{}))
 		if DisplayServer.get_name() != "headless":
 			await RenderingServer.frame_post_draw
 			var image: Image = root.get_texture().get_image()

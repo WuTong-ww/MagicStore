@@ -133,7 +133,9 @@ func image_sha(image: Image) -> String:
 		return ""
 	var hashing := HashingContext.new()
 	hashing.start(HashingContext.HASH_SHA256)
-	hashing.update(image.get_data())
+	var base := image.duplicate() as Image
+	base.clear_mipmaps()
+	hashing.update(base.get_data())
 	return hashing.finish().hex_encode()
 
 func check_invalid_metadata(api: RefCounted, config: Dictionary) -> void:

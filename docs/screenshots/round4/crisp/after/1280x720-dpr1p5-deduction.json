@@ -1,0 +1,72 @@
+{
+  "file": "docs/screenshots/round4/crisp/after/1280x720-dpr1p5-deduction.png",
+  "metrics": {
+    "css_width": 1280,
+    "css_height": 720,
+    "dpr": 1.5,
+    "canvas_css": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 720
+    },
+    "backing": {
+      "width": 1920,
+      "height": 1080
+    }
+  },
+  "physical": {
+    "width": 1920,
+    "height": 1080
+  },
+  "sha256": "5d7c9473e2e8b1ba1121603f954da9da6450bf41d733c3f141d23aca518e3cbf",
+  "ui_audit": {
+    "backing": [
+      1920,
+      1080
+    ],
+    "below_14_css": [],
+    "case_content": {
+      "position": [
+        8,
+        128
+      ],
+      "size": [
+        1264,
+        480
+      ]
+    },
+    "case_content_height_ratio": 0.666666666666667,
+    "css": [
+      1280,
+      720
+    ],
+    "dpr": 1.5,
+    "handled_revision": 10,
+    "logical": [
+      1920,
+      1080
+    ],
+    "metrics_revision": 10,
+    "scaled_text_branches": [],
+    "snap_controls_to_pixels": true,
+    "steps": {
+      "position": [
+        8,
+        72
+      ],
+      "size": [
+        1264,
+        48
+      ]
+    },
+    "text_branches": 84,
+    "text_controls": 45,
+    "ui_scale": 1
+  },
+  "capture_build": {
+    "base_commit": "f22f935",
+    "runtime_text_sources_sha256": "2e015174314527f015964ab5fb36d7489ef90852763393a8438285c3c743279c",
+    "pck_sha256": "66bbd6d7b63442513adcecb77ed650e6e9c01d8dcf57ae0096300c01595de99a"
+  }
+}

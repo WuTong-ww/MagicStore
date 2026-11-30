@@ -1,4 +1,5 @@
 extends Window
+const Units = preload("res://scripts/ui/ui_units.gd")
 
 const UI = preload("res://scripts/ui/ui_kit.gd")
 const Icons = preload("res://scripts/ui/icon_policy.gd")
@@ -105,7 +106,7 @@ func _ready() -> void:
 	var layout: VBoxContainer = pages.left
 	var header := HBoxContainer.new()
 	header.name = "NotebookHeader"
-	header.add_theme_constant_override("separation",int(frame_config.layout_gap))
+	Units.constant(header,"separation",int(frame_config.layout_gap))
 	layout.add_child(header)
 	heading = UI.label("",int(frame_config.heading_font_size),UI.GOLD)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -116,13 +117,13 @@ func _ready() -> void:
 	close_button.name = "NotebookClose"
 	close_button.tooltip_text = frame_config.close_tooltip
 	close_button.custom_minimum_size = Vector2(frame_config.close_minimum_size[0],frame_config.close_minimum_size[1])
-	close_button.add_theme_font_size_override("font_size",int(frame_config.close_font_size))
+	Units.font(close_button,"font_size",int(frame_config.close_font_size))
 	close_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	header.add_child(close_button)
 	layout.add_child(UI.Materials.make_divider())
 	scroll = pages.right_scroll
 	body = pages.right
-	body.add_theme_constant_override("separation",int(frame_config.body_gap))
+	Units.constant(body,"separation",int(frame_config.body_gap))
 	notice = UI.label("",int(frame_config.notice_font_size),UI.GOLD)
 	notice.custom_minimum_size.y = frame_config.notice_minimum_height
 	layout.add_child(notice)
@@ -412,7 +413,7 @@ func _reading_details(service: Dictionary) -> void:
 
 func _fold(label: String) -> VBoxContainer:
 	var details := VBoxContainer.new()
-	details.add_theme_constant_override("separation", 8)
+	Units.constant(details,"separation", 8)
 	details.hide()
 	var toggle := UI.button("展开" + label, func(): details.visible = not details.visible)
 	details.visibility_changed.connect(func():
@@ -722,8 +723,8 @@ func _info(label: String) -> void:
 
 func _flow() -> HFlowContainer:
 	var row := HFlowContainer.new()
-	row.add_theme_constant_override("h_separation", 8)
-	row.add_theme_constant_override("v_separation", 6)
+	Units.constant(row,"h_separation", 8)
+	Units.constant(row,"v_separation", 6)
 	body.add_child(row)
 	return row
 

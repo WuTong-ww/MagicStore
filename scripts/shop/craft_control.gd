@@ -1,4 +1,5 @@
 extends Control
+const Units = preload("res://scripts/ui/ui_units.gd")
 ## An unspent local operation. The sole durable boundary is Main.run_action.
 const UI = preload("res://scripts/ui/ui_kit.gd")
 const Config = preload("res://scripts/shop/craft_config.gd")
@@ -47,7 +48,7 @@ func _build() -> void:
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation",int(config.ui.layout.gap))
+	Units.constant(box,"separation",int(config.ui.layout.gap))
 	margin.add_child(box)
 	box.add_child(UI.paper_heading(copy.title))
 	var options := HBoxContainer.new()
@@ -67,7 +68,7 @@ func _build() -> void:
 	stage_label = UI.label(copy.loading,26)
 	box.add_child(stage_label)
 	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation",int(config.ui.layout.gap))
+	Units.constant(columns,"separation",int(config.ui.layout.gap))
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(columns)
 	var scroll := ScrollContainer.new()
@@ -138,7 +139,7 @@ func _build() -> void:
 	cancel_button = UI.button(copy.cancel,close)
 	actions.add_child(cancel_button)
 	for button: Button in quantity_buttons+[action_button,cancel_button,reset_button,fire_button]:
-		button.add_theme_font_size_override("font_size",int(config.ui.layout.minimum_font))
+		Units.font(button,"font_size",int(config.ui.layout.minimum_font))
 	_refresh_shelf()
 
 func _quantity(value: int) -> void:
@@ -177,7 +178,7 @@ func _refresh_shelf() -> void:
 		button.item_id = id
 		button.name = "CraftMaterial_"+id
 		button.text = config.materials[id].name+"\n"+String(config.ui.copy.ingredient_count).format({"stock":stock,"selected":counts.get(id,0)})
-		button.add_theme_font_size_override("font_size",int(config.ui.layout.minimum_font))
+		Units.font(button,"font_size",int(config.ui.layout.minimum_font))
 		button.disabled = stage != "feeding" or (int(counts.get(id,0))+1)*int(draft.quantity) > stock
 		button.pressed.connect(func(): feed(id))
 		preload("res://scripts/ui/panel_materials.gd").apply_button(button,"paper_tag")

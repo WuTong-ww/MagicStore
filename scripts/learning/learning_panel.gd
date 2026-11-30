@@ -1,4 +1,5 @@
 extends Control
+const Units = preload("res://scripts/ui/ui_units.gd")
 const UI = preload("res://scripts/ui/ui_kit.gd")
 const Materials = preload("res://scripts/ui/panel_materials.gd")
 var host: Node
@@ -17,7 +18,7 @@ func setup(owner_host: Node) -> bool:
 	var margin := UI.margin(int(layout.padding))
 	add_child(margin); margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var box := VBoxContainer.new(); margin.add_child(box)
-	box.add_theme_constant_override("separation",int(layout.gap))
+	Units.constant(box,"separation",int(layout.gap))
 	box.add_child(UI.paper_heading(view.copy.title))
 	box.add_child(UI.label(view.copy.basic,int(layout.font)))
 	var scroll := ScrollContainer.new()
@@ -25,7 +26,7 @@ func setup(owner_host: Node) -> bool:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(scroll)
 	rows = VBoxContainer.new(); rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rows.add_theme_constant_override("separation",int(layout.gap))
+	Units.constant(rows,"separation",int(layout.gap))
 	scroll.add_child(rows)
 	notice = UI.label("",int(layout.font)); box.add_child(notice)
 	box.add_child(UI.button(view.copy.close,func(): get_parent().hide()))
@@ -42,7 +43,7 @@ func refresh() -> void:
 		var row := HBoxContainer.new()
 		row.name = "LearningCourse_"+str(item.method_id)
 		row.custom_minimum_size.y = layout.row_height
-		row.add_theme_constant_override("separation",int(layout.gap))
+		Units.constant(row,"separation",int(layout.gap))
 		rows.add_child(row)
 		var title := VBoxContainer.new(); title.custom_minimum_size.x = layout.title_width
 		row.add_child(title)
@@ -85,7 +86,7 @@ func refresh() -> void:
 func _button(text: String, callback: Callable) -> Button:
 	var button := UI.button(text,callback)
 	button.custom_minimum_size.x = view.config.layout.cell_width
-	button.add_theme_font_size_override("font_size",int(view.config.layout.font))
+	Units.font(button,"font_size",int(view.config.layout.font))
 	return button
 
 func act(kind: String, values: Dictionary) -> Dictionary:

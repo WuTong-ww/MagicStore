@@ -1,6 +1,7 @@
 extends Control
 ## Navigation is ephemeral. Only committed public projections drive progress.
 const UI = preload("res://scripts/ui/ui_kit.gd")
+const Units = preload("res://scripts/ui/ui_units.gd")
 const Materials = preload("res://scripts/ui/panel_materials.gd")
 const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 const Layout = preload("res://scripts/ui/responsive_layout.gd")
@@ -12,6 +13,7 @@ var stack: VBoxContainer
 var content: Control
 var action_bar: HBoxContainer
 var question_scroll: ScrollContainer
+var card_scroll: ScrollContainer
 var primary: Button
 var reason: Label
 var reason_paper: PanelContainer
@@ -37,7 +39,7 @@ func _ready() -> void:
 	stack = VBoxContainer.new()
 	stack.name = "CaseFlowLayout"
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stack.add_theme_constant_override("separation",int(board.config.flow.gap))
+	Units.constant(stack,"separation",board.config.flow.gap,1)
 	add_child(stack)
 	steps = HBoxContainer.new()
 	steps.name = "CaseFlowSteps"
@@ -45,9 +47,9 @@ func _ready() -> void:
 	for index: int in range(board.config.flow.steps.size()):
 		var button := UI.button(str(board.config.flow.steps[index]),func(): navigate(index))
 		button.name = "CaseFlowStep_"+str(index)
-		button.custom_minimum_size.y = board.config.flow.button_height
+		Units.minimum(button,Vector2(0,float(board.config.flow.button_height)))
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.add_theme_font_size_override("font_size",int(board.config.flow.font_size))
+		Units.font(button,"font_size",float(board.config.flow.font_size))
 		steps.add_child(button)
 	content = Control.new()
 	content.name = "CaseFlowContent"
@@ -59,7 +61,7 @@ func _ready() -> void:
 		content.resized.connect(Callable(board.get_parent(),"_queue_layout"))
 	action_bar = HBoxContainer.new()
 	action_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	action_bar.add_theme_constant_override("separation",int(board.config.flow.gap))
+	Units.constant(action_bar,"separation",board.config.flow.gap,0)
 	stack.add_child(action_bar)
 	page = UI.panel("letter")
 	page.name = "CaseFlowPage"
@@ -71,30 +73,32 @@ func _ready() -> void:
 	page_margin.add_child(scroll)
 	body = VBoxContainer.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation",int(board.config.flow.gap))
+	Units.constant(body,"separation",board.config.flow.gap,1)
 	scroll.add_child(body)
 	footer = HBoxContainer.new()
 	footer.name = "CaseFlowFooter"
-	footer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.size_flags_horizontal = Control.SIZE_SHRINK_END
 	footer.alignment = BoxContainer.ALIGNMENT_END
 	action_bar.add_child(footer)
-	footer.add_theme_constant_override("separation",int(board.config.flow.gap))
+	Units.constant(footer,"separation",board.config.flow.gap,0)
 	reason = UI.label("",int(board.config.flow.font_size))
 	reason.name = "CaseFlowMissing"
-	reason.custom_minimum_size.x = float(board.config.flow.reason_width)
+	Units.minimum(reason,Vector2(float(board.config.flow.reason_width),0))
 	reason.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	reason.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	reason_paper = UI.panel("smalltag","cream")
 	reason_paper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(reason_paper)
-	var reason_margin := UI.margin(int(board.config.flow.gap))
+	var reason_margin := UI.margin(0)
+	Units.constant(reason_margin,"margin_left",float(board.config.flow.gap),0)
+	Units.constant(reason_margin,"margin_right",float(board.config.flow.gap),0)
 	reason_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	reason_paper.add_child(reason_margin)
 	reason_margin.add_child(reason)
 	primary = UI.button("",advance,"primary")
 	primary.name = "CaseFlowPrimary"
-	primary.custom_minimum_size = Vector2(board.config.flow.primary_width,board.config.flow.primary_height)
-	primary.add_theme_font_size_override("font_size",int(board.config.flow.font_size))
+	Units.minimum(primary,Vector2(board.config.flow.primary_width,board.config.flow.primary_height))
+	Units.font(primary,"font_size",float(board.config.flow.font_size))
 	footer.add_child(primary)
 	guide = UI.panel("smalltag")
 	guide.name = "CaseFirstGuide"
@@ -121,6 +125,16 @@ func _ready() -> void:
 		if node != board.drawer_toggle: node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	board.utility_buttons.reparent(action_bar,false)
 	action_bar.move_child(board.utility_buttons,1)
+	card_scroll = ScrollContainer.new()
+	card_scroll.name = "CaseCardsScroll"
+	card_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(card_scroll)
+	# A hidden/no-visit board may never sort its VBox. Keep its scroll viewport
+	# valid until the visible middle band supplies the final CSS rectangle.
+	var card_metrics := Metrics.measure(board)
+	if Metrics.valid(card_metrics): card_scroll.size = card_metrics.logical_size
+	board.cards_row.reparent(card_scroll,false)
+	board.cards_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	question_scroll = ScrollContainer.new()
 	question_scroll.name = "CaseQuestionScroll"
 	question_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -149,7 +163,7 @@ func _progress() -> int:
 	return 1 if int(view.get("round",0)) > 0 else 0
 
 func refresh() -> void:
-	if not is_instance_valid(primary): return
+	if not is_inside_tree() or is_queued_for_deletion() or not is_instance_valid(primary): return
 	var view: Dictionary = board.public_view
 	var prelude: Dictionary = board._blocking_prelude()
 	var utility_mode := "extra" if board._extra_open else ("method" if board._method_open else "")
@@ -226,6 +240,7 @@ func refresh() -> void:
 	board.question_buttons.visible = prelude.is_empty() and utility_mode.is_empty() and current == 1 and view.get("phase") == "questions"
 	question_scroll.visible = board.question_buttons.visible
 	board.cards_row.visible = current == 2 and not board._extra_open and not board._method_open
+	card_scroll.visible = board.cards_row.visible
 	board.utility_buttons.visible = current in [2,3] and not view.get("closed",false) and utility_mode.is_empty()
 	board.advice_buttons.hide()
 	board.end_button.hide()
@@ -250,8 +265,8 @@ func refresh() -> void:
 				button.set_meta("available",bool(row.get("enabled",true)))
 				button.disabled = board._pending or not row.get("enabled",true)
 				button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-				button.custom_minimum_size.y = float(board.config.flow.button_height)
-				button.add_theme_font_size_override("font_size",int(board.config.flow.font_size))
+				Units.minimum(button,Vector2(0,float(board.config.layout.card_name_height)))
+				Units.font(button,"font_size",float(board.config.flow.font_size))
 				body.add_child(button)
 		elif current == 0:
 			body.add_child(UI.label(str(view.get("title","")),int(board.config.layout.title_font)))
@@ -265,8 +280,8 @@ func refresh() -> void:
 					button.set_meta("available",bool(row.get("enabled",true)))
 					button.disabled = board._pending or not row.get("enabled",true)
 					button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-					button.custom_minimum_size.y = float(board.config.flow.button_height)
-					button.add_theme_font_size_override("font_size",int(board.config.flow.font_size))
+					Units.minimum(button,Vector2(0,float(board.config.layout.card_name_height)))
+					Units.font(button,"font_size",float(board.config.flow.font_size))
 					body.add_child(button)
 		elif current == 1:
 			for row: Dictionary in view.get("question_history",[]):
@@ -293,8 +308,8 @@ func refresh() -> void:
 				advice_grid.name = "CaseAdviceChoices"
 				advice_grid.columns = int(board.config.flow.advice_columns)
 				advice_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				advice_grid.add_theme_constant_override("h_separation",int(board.config.flow.gap))
-				advice_grid.add_theme_constant_override("v_separation",int(board.config.flow.gap))
+				Units.constant(advice_grid,"h_separation",board.config.flow.gap,0)
+				Units.constant(advice_grid,"v_separation",board.config.flow.gap,1)
 				body.add_child(advice_grid)
 				for row: Dictionary in view.get("advice",[]):
 					var button := UI.button(str(row.text),func():
@@ -303,8 +318,8 @@ func refresh() -> void:
 					button.name = "CaseAdvicePaper_"+str(advice_grid.get_child_count())
 					button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 					button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-					button.custom_minimum_size.y = float(board.config.flow.advice_height)
-					button.add_theme_font_size_override("font_size",int(board.config.flow.font_size))
+					Units.minimum(button,Vector2(0,float(board.config.flow.advice_height)))
+					Units.font(button,"font_size",float(board.config.flow.font_size))
 					button.set_meta("advice_id",row.id)
 					button.set_meta("available",bool(row.get("enabled",false)))
 					button.disabled = not row.get("enabled",false)
@@ -356,12 +371,15 @@ func _draw_guide_arrow() -> void:
 	var offset := direction.abs().max(Vector2.ONE*0.001)
 	var start := origin.get_center()+direction*minf(origin.size.x/offset.x,origin.size.y/offset.y)*0.5
 	var finish := destination.get_center()-direction*minf(destination.size.x/offset.x,destination.size.y/offset.y)*0.5
-	var head: float = board.config.flow.gap
+	var local_start: Vector2 = guide_arrow.get_global_transform_with_canvas().affine_inverse()*(start/metrics.css_per_local_unit)
+	var local_finish: Vector2 = guide_arrow.get_global_transform_with_canvas().affine_inverse()*(finish/metrics.css_per_local_unit)
+	direction = (local_finish-local_start).normalized()
+	var head: float = Units.local(self,float(board.config.flow.gap))
 	var color := Color(board.config.colors.seal)
-	var width: float = board.config.layout.border
-	guide_arrow.draw_line(start,finish,color,width,true)
-	guide_arrow.draw_line(finish,finish-direction*head+direction.orthogonal()*head*0.5,color,width,true)
-	guide_arrow.draw_line(finish,finish-direction*head-direction.orthogonal()*head*0.5,color,width,true)
+	var width: float = Units.local(self,float(board.config.layout.border))
+	guide_arrow.draw_line(local_start,local_finish,color,width,true)
+	guide_arrow.draw_line(local_finish,local_finish-direction*head+direction.orthogonal()*head*0.5,color,width,true)
+	guide_arrow.draw_line(local_finish,local_finish-direction*head-direction.orthogonal()*head*0.5,color,width,true)
 
 func advance() -> void:
 	if primary.disabled: return
@@ -401,55 +419,79 @@ func layout() -> void:
 	if not Metrics.valid(metrics): return
 	var f: Dictionary = board.config.flow
 	var client: Vector2 = metrics.visible_css
-	var margin := float(f.gap)
-	var top := float(f.top)
+	var margin := Units.css(board,float(f.gap))
+	var top := Units.css(board,float(f.top))
 	if is_instance_valid(board.host) and board.host.shell_header != null: top = Metrics.css_rect(board.host.shell_header,metrics).end.y+board.host.notice_band_height()+margin
-	var bottom := client.y-float(f.bottom)
+	var bottom := client.y-Units.css(board,float(f.bottom))
 	if is_instance_valid(board.host) and board.host.shell_dock != null: bottom = Metrics.css_rect(board.host.shell_dock,metrics).position.y-margin
 	var bounds := Rect2(margin,top,client.x-margin*2,maxf(1,bottom-top))
 	Layout.apply(stack,Layout.fit_minimum(bounds.size,bounds,metrics))
 	# VBox owns the three bands. Every case surface uses only the middle band.
 	var area := Metrics.css_rect(content,metrics)
 	if area.size.y <= 0: return
-	var lane := float(f.portrait_width)
+	var lane := Units.css(board,float(f.portrait_width))
 	var work := Rect2(area.position+Vector2(lane+margin,0),Vector2(maxf(1,area.size.x-lane-margin),area.size.y))
-	var speech_width := minf(float(f.speech_width),work.size.x*float(f.speech_ratio))
+	var card_gap := Units.css(board,float(board.config.layout.card_gap))
+	var minimum_card_height := Units.css(board,float(board.config.card_view.minimum_height))
+	var minimum_cards_width: float = minimum_card_height*float(board.config.card_view.ratio)*float(board.config.card_view.strip_width_ratio)*board.card_nodes.size()+card_gap*(board.card_nodes.size()-1)
+	var speech_width := minf(Units.css(board,float(f.speech_width)),work.size.x*float(f.speech_ratio))
+	if current == 2: speech_width = minf(speech_width,maxf(1,work.size.x-minimum_cards_width-margin))
 	var questions := Rect2(work.position,Vector2(maxf(1,work.size.x-speech_width-margin),work.size.y))
 	var editor: Control = board.get_parent().get("dialogue_panel")
 	var reading_area := questions if is_instance_valid(editor) and editor.visible else work
 	Layout.apply(page,Layout.fit_minimum(reading_area.size,reading_area,metrics))
 	var advice_choices := body.get_node_or_null("CaseAdviceChoices") as GridContainer
 	if advice_choices != null:
-		advice_choices.columns = clampi(int(floor((reading_area.size.x-margin*4+margin)/(float(f.advice_minimum_width)+margin))),1,int(f.advice_columns))
+		advice_choices.columns = clampi(int(floor((reading_area.size.x-margin*4+margin)/(Units.css(board,float(f.advice_minimum_width))+margin))),1,int(f.advice_columns))
 	var pending_page := body.get_node_or_null("PendingCaseEcho")
-	if pending_page != null: pending_page.custom_minimum_size.y = maxf(1,page.size.y-margin*4)
+	if pending_page != null:
+		pending_page.set_meta("material_fixed_layout",true)
+		pending_page.custom_minimum_size.y = maxf(1,page.size.y-margin*4/metrics.css_per_local_unit.y)
 	Layout.apply(board.paper,Layout.fit_minimum(reading_area.size,reading_area,metrics))
 	board.paper.set_meta("material_fixed_layout",true)
 	board.drawer_backdrop.hide()
-	var toggle_size := Vector2(lane,float(f.button_height))
+	var toggle_size := Vector2(lane,Units.css(board,float(board.config.layout.card_name_height)))
 	var toggle_box := Rect2(Vector2(area.position.x,area.end.y-toggle_size.y),toggle_size)
 	Layout.apply(board.drawer_toggle,Layout.fit_minimum(toggle_size,toggle_box,metrics))
 	board.utility_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var speech := Rect2(Vector2(work.end.x-speech_width,work.position.y+margin),Vector2(speech_width,maxf(1,work.size.y-margin)))
+	var nameplate_height: float = board.speech_nameplate.size.y*float(metrics.css_per_local_unit.y)
+	if is_instance_valid(editor) and editor.visible:
+		var editor_nameplate := board.get_parent().get("_material_nameplate") as Control
+		if is_instance_valid(editor_nameplate): nameplate_height = maxf(nameplate_height,editor_nameplate.size.y*float(metrics.css_per_local_unit.y))
+	var speech_top_inset := margin+nameplate_height*0.5
+	var speech := Rect2(Vector2(work.end.x-speech_width,work.position.y+speech_top_inset),Vector2(speech_width,maxf(1,work.size.y-speech_top_inset)))
 	speech.size.y = minf(speech.size.y,client.y*float(board.responsive_config.dialogue_max_ratio))
+	var card_area := questions
+	if current == 2 and speech_width < Units.css(board,float(f.speech_width))*float(f.speech_ratio):
+		# Short/narrow windows scroll the card page, keeping the faces and public
+		# clue text at their real CSS size instead of flattening the whole row.
+		speech = Rect2(work.position+Vector2(0,speech_top_inset),Vector2(work.size.x,minf(Units.css(board,float(board.config.layout.speech_rect[3])),work.size.y*float(f.speech_ratio))))
+		if is_instance_valid(editor) and editor.visible:
+			speech.size.y = maxf(speech.size.y,editor.get_combined_minimum_size().y*float(metrics.css_per_local_unit.y))
+		card_area = Rect2(Vector2(work.position.x,speech.end.y+margin),Vector2(work.size.x,maxf(1,work.end.y-speech.end.y-margin)))
 	Layout.apply(board.speech_panel,Layout.fit_minimum(speech.size,speech,metrics))
 	Layout.apply(board.reaction_panel,Layout.fit_minimum(speech.size,speech,metrics))
-	board.speech_panel.set_meta("material_effective_css_scale",Vector2.ONE)
-	board.speech_panel.set_meta("material_effective_font_sizes",{"body":float(board.config.layout.body_font),"name":float(board.config.layout.body_font)})
+	var effective: Vector2 = board.speech_panel.get_global_transform_with_canvas().get_scale()*metrics.css_per_local_unit
+	board.speech_panel.set_meta("material_effective_css_scale",effective)
+	board.speech_panel.set_meta("material_effective_font_sizes",{"body":board.speech_label.get_theme_font_size("normal_font_size")*effective.y,"name":board.speech_name.get_theme_font_size("font_size")*effective.y})
 	Layout.apply(question_scroll,Layout.fit_minimum(questions.size,questions,metrics))
-	var card_area := questions
-	var card_height: float = minf(float(board.config.card_view.minimum_height)*maxf(1,client.y/float(board.config.layout.base_height)),maxf(1,card_area.size.y-float(board.config.layout.card_name_height)-float(board.config.card_view.strip_height)))
+	var name_height := Units.css(board,float(board.config.layout.card_name_height))
+	var strip_height := Units.css(board,float(board.config.card_view.strip_height))
+	var card_height: float = minimum_card_height
 	var strip_ratio := float(board.config.card_view.strip_width_ratio)
-	var card_width: float = minf(card_height*float(board.config.card_view.ratio),(card_area.size.x-float(board.config.layout.card_gap)*(board.card_nodes.size()-1))/(board.card_nodes.size()*strip_ratio))
+	var card_width: float = minf(card_height*float(board.config.card_view.ratio),(card_area.size.x-card_gap*(board.card_nodes.size()-1))/(board.card_nodes.size()*strip_ratio))
 	card_height = card_width/float(board.config.card_view.ratio)
-	var row_size := Vector2(card_width*strip_ratio*board.card_nodes.size()+float(board.config.layout.card_gap)*(board.card_nodes.size()-1),card_height+float(board.config.layout.card_name_height)+float(board.config.card_view.strip_height))
-	Layout.apply(board.cards_row,Layout.fit_minimum(row_size,Rect2(card_area.position,row_size),metrics))
+	var row_size := Vector2(card_width*strip_ratio*board.card_nodes.size()+card_gap*(board.card_nodes.size()-1),card_height+name_height+strip_height)
+	Layout.apply(card_scroll,Layout.fit_minimum(card_area.size,card_area,metrics,Vector2.ZERO,true))
 	board.layout_card_faces(card_width,card_height)
+	board.cards_row.custom_minimum_size = row_size/metrics.css_per_local_unit
 	board._queue_material_pages()
 	var portrait: Control = board.get_parent().get("guest_portrait")
 	if is_instance_valid(portrait):
 		var portrait_area := Rect2(area.position,Vector2(lane,maxf(1,area.size.y-(toggle_size.y+margin if board.drawer_toggle.visible else 0.0))))
 		var source: Array = board.config.layout.portrait_rect
-		Layout.apply(portrait,Layout.fit_minimum(Vector2(source[2],source[3]),portrait_area,metrics,Vector2(0.5,0)))
+		var source_size := Units.css_vector(board,Vector2(source[2],source[3]))
+		var fit := minf(portrait_area.size.x/source_size.x,portrait_area.size.y/source_size.y)
+		Layout.apply(portrait,Layout.fit_minimum(source_size*fit,portrait_area,metrics,Vector2(0.5,0)))
 	Layout.apply(guide_arrow,Layout.fit_minimum(client,Rect2(Vector2.ZERO,client),metrics))
 	guide_arrow.queue_redraw()

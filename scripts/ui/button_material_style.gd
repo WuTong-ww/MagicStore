@@ -4,6 +4,7 @@ const Style = preload("res://scripts/ui/style_config.gd")
 var role := "wax"
 var state := "normal"
 var settings: Dictionary = {}
+var unit_scale := Vector2.ONE
 
 func configure(kind: String, phase: String, config: Dictionary) -> void:
 	settings = {}
@@ -34,6 +35,18 @@ func _points(values: Array, rect: Rect2, cap_width: float) -> PackedVector2Array
 	return result
 
 func material_plan(rect: Rect2) -> Dictionary:
+	var plan := _design_plan(Rect2(rect.position/unit_scale,rect.size/unit_scale))
+	if plan.is_empty(): return plan
+	for key: String in ["outline","ridge","seal","seal_ridge","cord"]:
+		var points: PackedVector2Array = plan[key]
+		for index: int in range(points.size()): points[index] *= unit_scale
+		plan[key] = points
+	for key: String in ["outline_width","ridge_width","cord_width","hole_radius"]: plan[key] *= unit_scale.y
+	plan.hole_center *= unit_scale
+	plan.text_safe_rect = Rect2(plan.text_safe_rect.position*unit_scale,plan.text_safe_rect.size*unit_scale)
+	return plan
+
+func _design_plan(rect: Rect2) -> Dictionary:
 	if settings.is_empty() or rect.size.x <= 0 or rect.size.y <= 0:
 		return {}
 	var materials: Dictionary = settings.button_materials
@@ -43,8 +56,8 @@ func material_plan(rect: Rect2) -> Dictionary:
 	if bounds.size.x <= 0 or bounds.size.y <= 0:
 		return {}
 	var outline := _points(entry.outline,bounds,float(entry.cap_width))
-	var margin := Vector2(content_margin_left,content_margin_top)
-	var extent := Vector2(content_margin_left+content_margin_right,content_margin_top+content_margin_bottom)
+	var margin := Vector2(content_margin_left,content_margin_top)/unit_scale
+	var extent := Vector2(content_margin_left+content_margin_right,content_margin_top+content_margin_bottom)/unit_scale
 	var plan := {"role":role,"state":state,"text_free":true,"outline":outline,"fill_body":state != "focus","fill_color":Color(entry.fills.get(state,entry.fills.normal)),"outline_color":Color(entry.focus_color if state == "focus" else entry.edge_color),"outline_width":line_width,"ridge":PackedVector2Array(),"ridge_width":0.0,"ridge_color":Color.TRANSPARENT,"seal":PackedVector2Array(),"seal_ridge":PackedVector2Array(),"cord":PackedVector2Array(),"cord_width":0.0,"cord_color":Color.TRANSPARENT,"hole_center":Vector2.ZERO,"hole_radius":0.0,"hole_color":Color.TRANSPARENT,"text_safe_rect":Rect2(rect.position+margin,rect.size-extent)}
 	if state == "focus":
 		return plan

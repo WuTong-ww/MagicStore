@@ -1,4 +1,5 @@
 extends Control
+const Units = preload("res://scripts/ui/ui_units.gd")
 
 const UI = preload("res://scripts/ui/ui_kit.gd")
 const CardChoice = preload("res://scripts/ui/card_choice.gd")
@@ -65,7 +66,7 @@ func _ready() -> void:
 	side_panel = drawer.panel
 	body = drawer.content
 	_bind_drawer_hotspot()
-	body.add_theme_constant_override("separation",int(content_settings.get("layout",{}).get("gap",10)))
+	Units.constant(body,"separation",int(content_settings.get("layout",{}).get("gap",10)))
 	resized.connect(_layout_scene_controls)
 	_layout_scene_controls()
 	refresh()
@@ -345,7 +346,7 @@ func _market(view: Dictionary) -> void:
 	var quantity := SpinBox.new()
 	quantity.name = "MarketQuantity"
 	quantity.custom_minimum_size.x = float(content_settings.layout.quantity_width)
-	quantity.add_theme_font_size_override("font_size",int(content_settings.layout.body_font))
+	Units.font(quantity,"font_size",int(content_settings.layout.body_font))
 	quantity.min_value = int(content_settings.layout.quantity_min)
 	quantity.max_value = int(content_settings.layout.quantity_max)
 	quantity.step = int(content_settings.layout.quantity_step)
@@ -449,7 +450,7 @@ func _item_row(id: String, label: String) -> VBoxContainer:
 	information.add_child(line)
 	var actions := VBoxContainer.new()
 	actions.name = "ItemActions"
-	actions.add_theme_constant_override("separation",int(content_settings.get("layout",{}).get("action_gap",12)))
+	Units.constant(actions,"separation",int(content_settings.get("layout",{}).get("action_gap",12)))
 	actions.child_entered_tree.connect(func(child: Node):
 		if child is Button:
 			child.clip_text = false
@@ -502,7 +503,7 @@ func _content_action(label: String, kind: String, params: Dictionary, enabled: b
 	control.clip_text = false
 	control.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	control.custom_minimum_size = Vector2(content_settings.layout.action_width,content_settings.layout.action_height)
-	control.add_theme_font_size_override("font_size",int(content_settings.layout.body_font))
+	Units.font(control,"font_size",int(content_settings.layout.body_font))
 	control.focus_mode = Control.FOCUS_ALL
 	control.disabled = not enabled
 	control.set_meta("action_kind",kind)

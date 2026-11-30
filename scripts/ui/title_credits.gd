@@ -3,6 +3,7 @@ extends PanelContainer
 const UI = preload("res://scripts/ui/ui_kit.gd")
 const Fonts = preload("res://scripts/ui/font_policy.gd")
 const Materials = preload("res://scripts/ui/panel_materials.gd")
+const Units = preload("res://scripts/ui/ui_units.gd")
 signal close_requested
 var config: Dictionary = {}
 var scroll: ScrollContainer
@@ -25,7 +26,7 @@ func _ready() -> void:
 	var margin := UI.margin(int(config.layout.panel_margin))
 	add_child(margin)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation",int(config.layout.gap))
+	Units.constant(box,"separation",float(config.layout.gap))
 	margin.add_child(box)
 	box.add_child(_label(str(config.copy.credits_title),int(style.heading_size),true,true))
 	scroll = ScrollContainer.new()
@@ -39,7 +40,7 @@ func _ready() -> void:
 	content.name = "CreditsSections"
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	content.add_theme_constant_override("separation",int(style.section_gap))
+	Units.constant(content,"separation",float(style.section_gap))
 	scroll.add_child(content)
 	if not config.copy.has("credits_sections"):
 		content.add_child(_label(str(config.copy.credits_body),int(style.body_size),false,false))
@@ -48,7 +49,7 @@ func _ready() -> void:
 			var group := VBoxContainer.new()
 			group.name = str(section.id).validate_node_name()
 			group.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			group.add_theme_constant_override("separation",int(style.line_gap))
+			Units.constant(group,"separation",float(style.line_gap))
 			content.add_child(group)
 			group.add_child(_label(str(section.title),int(style.heading_size),true,true))
 			for line: Variant in section.lines:
@@ -58,12 +59,13 @@ func _ready() -> void:
 	# Leave real paper below the last line, including fractional CSS positions.
 	var bottom_space := Control.new()
 	bottom_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bottom_space.custom_minimum_size.y = float(style.section_gap)
+	Units.minimum(bottom_space,Vector2(0,float(style.section_gap)))
 	content.add_child(bottom_space)
 	back_button = UI.button(str(config.copy.cancel),func(): close_requested.emit())
 	back_button.name = "CreditsReturn"
-	back_button.custom_minimum_size.y = float(config.layout.button_height)
+	Units.minimum(back_button,Vector2(0,float(config.layout.button_height)))
 	box.add_child(back_button)
+	Units.ensure_tree(self)
 
 func _label(text: String, font_size: int, heading: bool, centered: bool) -> Label:
 	var label := UI.label(text,font_size)
@@ -72,6 +74,7 @@ func _label(text: String, font_size: int, heading: bool, centered: bool) -> Labe
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if centered else HORIZONTAL_ALIGNMENT_LEFT
 	label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	label.clip_text = false
+	Units.font(label,"font_size",font_size)
 	return label
 
 func open() -> void:
@@ -84,8 +87,8 @@ func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed: return
 	match event.keycode:
 		KEY_ESCAPE: close_requested.emit()
-		KEY_UP: scroll.scroll_vertical -= int(style.scroll_step)
-		KEY_DOWN: scroll.scroll_vertical += int(style.scroll_step)
+		KEY_UP: scroll.scroll_vertical -= roundi(Units.local(self,float(style.scroll_step)))
+		KEY_DOWN: scroll.scroll_vertical += roundi(Units.local(self,float(style.scroll_step)))
 		KEY_PAGEUP: scroll.scroll_vertical -= int(scroll.size.y)
 		KEY_PAGEDOWN: scroll.scroll_vertical += int(scroll.size.y)
 		KEY_HOME: scroll.scroll_vertical = 0

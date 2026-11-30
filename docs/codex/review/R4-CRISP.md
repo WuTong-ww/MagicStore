@@ -73,12 +73,32 @@ Python 导入设置 1 项通过（启用前两处子断言真实失败）；Godo
 
 用户最新指示本任务不跑 Standard；本轮使用 Quick 与字体、真实点击、可读性、布局和 GPU 专项验证，不重复旧基线测试。
 
-嵌入弹窗也需要迁移：现有 Window 的 VIEWPORT 模式先按基础尺寸栅格化再放大，节点全局 scale=1 仍无法排除这条路径；将改为 CANVAS_ITEMS，并按所属 Window 表面度量。依据 [Godot 4.6 Window 文档](https://docs.godotengine.org/en/4.6/classes/class_window.html#enum-window-contentscalemode)。
+## B／C：统一界面倍率与内容区密度
+
+`viewport_metrics.gd` 以游戏画布可见 CSS 高度计算并缓存 `ui_scale = clamp(高度 / 720, 1.0, 1.5)`。CSS 尺寸、DPR 与物理画布分别跟踪，两个物理尺寸同为 1920×1080 的全屏场景仍独立排版。`ui_units.gd` 保存原设计尺寸、字号和样式来源，按所属 Window 的 `css_per_local_unit` 换算。实际尺寸采用 `设计 CSS × ui_scale ÷ css_per_local_unit`，字号四舍五入为整数后再应用独立 CSS 下限。`responsive_layout.gd` 把实际 CSS 边界对齐到物理像素，根窗口保持 `gui_snap_controls_to_pixels`。嵌入窗用 CANVAS_ITEMS 绘制 [Godot 4.6 Window 文档](https://docs.godotengine.org/en/4.6/classes/class_window.html#enum-window-contentscalemode)。
+
+- `main.gd`、`status_strip.gd`、`paper_drawer.gd`、`notebook_pages.gd`、`shop_front.gd` 用同一倍率排顶栏、底部导航和两页手账。提示纸先按有效宽度换行，收起后归还原位空间。
+- `case_board.gd`、`case_flow.gd`、`case_card_zoom.gd`、`consultation.gd`、`commission_panel.gd` 重排案件及来客区域。步骤、内容和操作区各占一段，短窗在内部滚动。牌面翻转只变换贴图，长牌示随内容增长后随牌面区域滚动。
+- 标题沿用 1920×1080 美术参考构图，把位置、字号、描边和阴影直接投影到现有尺寸。书法章的两行文字满足 CSS 字号下限。货架商品数量和浮签使用独立文字层，图片保持投影。工坊和其他窗口沿用主题单位换算。
+- 图片 `.import` 及重建的头像、商品回退图、标题灯光、货架阴影和环境粒子生成 mipmaps，装饰用 `LINEAR_WITH_MIPMAPS`。正文两款字体仍关闭字体 atlas mipmaps。
+
+Godot 无头可读性复验覆盖七种视口和 1.5 倍文本，共 15,064 项，零失败。布局核心测试 69 项、活动纹理 28 项、案件布局 80 项、案件流程 320 项、牌面 32 项、委托 67 项及退树 4 项均通过对应专项。自检首轮发现印章和长牌示共 76 处裁切，修正后复验通过。
+
+本地 Web 导出和包冒烟均成功。无音乐测量包使用隔离的只读布局探针，正式渠道保留现有发布流程。PCK 由仅启用字体时的 92,465,496 B 增至 109,781,816 B（+17,316,320 B），含贴图 mipmaps 和本地探针。
 
 ## 验证与发布
 
-待实施后填写；当前不声明修复或验收完成。
+| Chrome 可见 CSS／DPR | 物理像素 | 倍率 | 前台手账宽度 | 案件主要区高度 |
+| --- | --- | ---: | ---: | ---: |
+| 1024×528／1.5 | 1536×792 | 1.000 | 93.75% | 54.63% |
+| 1280×720／1.5 | 1920×1080 | 1.000 | 75.00% | 66.67% |
+| 1366×768／1 | 1366×768 | 1.067 | 74.96% | 67.04% |
+| 1920×1080／1 | 1920×1080 | 1.500 | 75.00% | 67.78% |
+
+Chrome 用独立存档实际点击读晨信、接客、三问、翻三张牌，并把首条材料放进第一格。前台、提问、推理四尺寸共 12 张改后原图和尺寸、DPR、取证源码及审计 JSON 位于 `docs/screenshots/round4/crisp/after/`。12 次检查累计观测 461 个可见文字控件及 861 个文字分支节点，缩放误差、低于 14 CSS px 和步骤条遮挡均零失败，Chrome 没有 JS 异常或控制台错误。按同一批原像素放大 200% 的单张对照见 `docs/screenshots/round4/crisp/text-200percent.png`。逐视口读数及 SHA256 见 `layout-verification.json`。
+
+Quick 首轮在第 3 个目标遇到矮窗卡牌落点在滚动窗外，依 fail-fast 退出（2 个目标通过，1 个目标失败，428 项检查）。调整按真实滚动暴露目标的夹具后，两日真实点击专项 796 项断言通过。该次旧进程退树仍有一条引擎错误，修正后退树专项 4 项通过。图形标题 164 项、图形制作名单 184 项及货架 38 项通过。依用户指示使用已有验收推送，Standard 与 Full 未执行。
 
 ## 待确认与已知未完成
 
-改前 12 张截图与性能取证、A 实施完成；B／C 实施、改后截图与专项验收、推送和线上浏览器检查继续进行。
+原生 `shop_ui` 最终固定窗口复验结果及线上窗口／全屏确认在发布后补记。首屏 MSDF 的耗时和内存增量保留于上表。

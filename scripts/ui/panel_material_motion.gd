@@ -1,4 +1,5 @@
 extends Node
+const Units = preload("res://scripts/ui/ui_units.gd")
 ## Local visual time only; no save RNG, action or world mutation.
 var target: Control
 var surface: StyleBox
@@ -93,5 +94,5 @@ func _process(delta: float) -> void:
 	if not is_equal_approx(mix,next): surface.set("hover_mix",next)
 	var fixed_layout: bool = target.get_meta("material_fixed_layout",false)
 	var angle := sin(clock*float(config.effects.wood_sway_hz)*TAU+phase)*float(config.effects.wood_sway_degrees)*next if role == "wood" and enabled and not fixed_layout else 0.0
-	var shift := Vector2.ZERO if role == "wood" or fixed_layout else Vector2(0,float(config.effects.paper_hover_y)*next)
+	var shift := Vector2.ZERO if role == "wood" or fixed_layout else Vector2(0,Units.local(target,float(config.effects.paper_hover_y))*next)
 	_apply_pose(shift,deg_to_rad(angle))

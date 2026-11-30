@@ -1,0 +1,72 @@
+{
+  "file": "docs/screenshots/round4/crisp/after/1920x1080-dpr1-questions.png",
+  "metrics": {
+    "css_width": 1920,
+    "css_height": 1080,
+    "dpr": 1,
+    "canvas_css": {
+      "x": 0,
+      "y": 0,
+      "width": 1920,
+      "height": 1080
+    },
+    "backing": {
+      "width": 1920,
+      "height": 1080
+    }
+  },
+  "physical": {
+    "width": 1920,
+    "height": 1080
+  },
+  "sha256": "c623787574adef244e9430ee0e085adeb267450145a8952238bff7ad448d7f2e",
+  "ui_audit": {
+    "backing": [
+      1920,
+      1080
+    ],
+    "below_14_css": [],
+    "case_content": {
+      "position": [
+        12,
+        180
+      ],
+      "size": [
+        1896,
+        732
+      ]
+    },
+    "case_content_height_ratio": 0.677777777777778,
+    "css": [
+      1920,
+      1080
+    ],
+    "dpr": 1,
+    "handled_revision": 8,
+    "logical": [
+      1920,
+      1080
+    ],
+    "metrics_revision": 8,
+    "scaled_text_branches": [],
+    "snap_controls_to_pixels": true,
+    "steps": {
+      "position": [
+        12,
+        108
+      ],
+      "size": [
+        1896,
+        60
+      ]
+    },
+    "text_branches": 60,
+    "text_controls": 31,
+    "ui_scale": 1.5
+  },
+  "capture_build": {
+    "base_commit": "f22f935",
+    "runtime_text_sources_sha256": "2e015174314527f015964ab5fb36d7489ef90852763393a8438285c3c743279c",
+    "pck_sha256": "66bbd6d7b63442513adcecb77ed650e6e9c01d8dcf57ae0096300c01595de99a"
+  }
+}

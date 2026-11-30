@@ -1,4 +1,5 @@
 extends VBoxContainer
+const Units = preload("res://scripts/ui/ui_units.gd")
 ## A single responsive notebook page, used both at departure and beside letters.
 ## This control only renders committed public data; its caller saves the receipt.
 signal reveal_finished(visit_id: String)
@@ -46,7 +47,7 @@ func refresh(view: Dictionary, animate: bool = false) -> void:
 	_content = VBoxContainer.new()
 	_content.name = "CaseEchoContent"
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_content.add_theme_constant_override("separation",int(config.layout.gap))
+	Units.constant(_content,"separation",int(config.layout.gap))
 	scroll.add_child(_content)
 	var title := str(view.copy.title).format({"guest_name":view.get("guest_name",""),"case_title":view.get("title","")})
 	var heading := _label(title,int(config.layout.title_font),Color(config.colors.ink))
@@ -68,7 +69,7 @@ func refresh(view: Dictionary, animate: bool = false) -> void:
 	close.text = str(view.copy.close)
 	close.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	close.custom_minimum_size.y = float(config.layout.close_height)
-	close.add_theme_font_size_override("font_size",int(config.layout.body_font))
+	Units.font(close,"font_size",int(config.layout.body_font))
 	close.pressed.connect(func(): close_requested.emit())
 	add_child(close)
 	if motion:
@@ -80,7 +81,7 @@ func _label(text: String, font_size: int, color: Color) -> Label:
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.custom_minimum_size.x = 0
-	label.add_theme_font_size_override("font_size",font_size)
+	Units.font(label,"font_size",font_size)
 	label.add_theme_color_override("font_color",color)
 	return label
 
@@ -88,12 +89,12 @@ func _add_row(row: Dictionary, index: int, revealed: bool) -> void:
 	var box := VBoxContainer.new()
 	box.name = "CaseEchoRow_"+str(index)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_theme_constant_override("separation",int(config.layout.gap))
+	Units.constant(box,"separation",int(config.layout.gap))
 	_content.add_child(box)
 	box.add_child(_label(str(row.get("title","")),int(config.layout.small_font),Color(config.colors.muted)))
 	var line := HBoxContainer.new()
 	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	line.add_theme_constant_override("separation",int(config.layout.gap))
+	Units.constant(line,"separation",int(config.layout.gap))
 	box.add_child(line)
 	var selected := RichTextLabel.new()
 	selected.name = "CaseEchoChoice_"+str(index)
@@ -102,7 +103,7 @@ func _add_row(row: Dictionary, index: int, revealed: bool) -> void:
 	selected.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	selected.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	selected.custom_minimum_size.x = 0
-	selected.add_theme_font_size_override("normal_font_size",int(config.layout.body_font))
+	Units.font(selected,"normal_font_size",int(config.layout.body_font))
 	selected.add_theme_color_override("default_color",Color(config.colors.ink))
 	line.add_child(selected)
 	var stamp := _label(str(public_view.copy.pending_stamp),int(config.layout.stamp_font),Color(config.colors.pending))
@@ -152,7 +153,7 @@ func _add_stats() -> void:
 	_stats.name = "CaseEchoResultFooter"
 	_stats.alignment = BoxContainer.ALIGNMENT_END
 	_stats.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_stats.add_theme_constant_override("separation",int(config.layout.gap))
+	Units.constant(_stats,"separation",int(config.layout.gap))
 	# Keep the lamps and saved changes visible while the judgments scroll.
 	add_child(_stats)
 	var lamps := Control.new()

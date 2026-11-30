@@ -117,11 +117,11 @@ func run() -> void:
 	check(shelf.selected_item == "restorative_draught" and selected.size() == 1,"actual mouse click selects exactly once")
 	shelf.select_item("restorative_draught")
 	check(selected.size() == 1,"same-id selection cannot recursively reopen the drawer")
-	check(item.position.is_equal_approx(entry.pivot-Vector2(0,6)),"selection raises the native item by exactly six pixels")
+	check(item.position.is_equal_approx((entry.pivot-Vector2(0,6))*1.28),"selection projects the six-native-pixel lift without scaling its parent")
 	var shadow := shelf.find_child("ItemShadow_restorative_draught",true,false) as Sprite2D
-	check(shadow != null and shadow.position.is_equal_approx(entry.pivot),"contact shadow stays on the shelf while the item is raised")
+	check(shadow != null and shadow.position.is_equal_approx(entry.pivot*1.28),"contact shadow stays on the projected shelf while the item is raised")
 	if shadow != null:
-		check(is_equal_approx(shadow.texture.get_width()*shadow.scale.x,entry.bottom_width*entry.scale*1.1) and is_equal_approx(shadow.texture.get_height()*shadow.scale.y,12),"ellipse has actual bottom-width*1.1 and twelve-native-pixel height")
+		check(is_equal_approx(shadow.texture.get_width()*shadow.scale.x,entry.bottom_width*entry.scale*1.1*1.28) and is_equal_approx(shadow.texture.get_height()*shadow.scale.y,15.36),"ellipse projects bottom-width*1.1 and twelve-native-pixel height")
 	root.size = Vector2i(1920,1080)
 	root.content_scale_size = root.size
 	stage.size = root.size
@@ -137,7 +137,7 @@ func run() -> void:
 	var front := item.get_node("ItemSprite") as Sprite2D
 	var back := item.get_node("ItemSprite_1") as Sprite2D
 	check(front != null and back != null and item.get_node_or_null("ItemSprite_2") != null,"quantity three draws three real copies")
-	check((back.position-front.position).is_equal_approx(Vector2(-10,-10)),"stack offset stays native and is not multiplied by texture scale")
+	check((back.position-front.position).is_equal_approx(Vector2(-19.2,-19.2)),"native stack offset is projected once independently of texture scale")
 	check(back.modulate.r < front.modulate.r,"rear copies are darker")
 	shelf.update_inventory(inventory(3),snapshot(2),true)
 	shelf.update_inventory(inventory(1),snapshot(1),true)
@@ -156,11 +156,11 @@ func run() -> void:
 	await settle()
 	check(added.size() == 3 and removed.size() == 2,"switching saves establishes a new silent baseline")
 	item = shelf.get_item_node("restorative_draught")
-	var quantity_text := item.find_child("QuantityText",true,false) as Label
+	var quantity_text := shelf.find_child("QuantityText",true,false) as Label
 	check(quantity_text != null and quantity_text.text == "×7","more than three copies use a dynamic paper quantity note")
-	var quantity_tag := item.get_node("QuantityTag") as Control
+	var quantity_tag := shelf.get_node("ShelfTextOverlay/QuantityTag_restorative_draught") as Control
 	var paper := shelf.find_child("ShelfPaper",true,false) as TextureRect
-	check(quantity_tag.z_index+item.z_index > paper.z_index,"dynamic quantity paper remains above the multiply artwork grain")
+	check(quantity_tag.z_index+quantity_tag.get_parent().z_index > paper.z_index,"dynamic quantity paper remains above the multiply artwork grain")
 	stage.current_period = "night"
 	shelf.update_inventory(inventory(7,"c"),snapshot(1,"another-save"),true)
 	check((item.get_node("ItemSprite") as Sprite2D).modulate.is_equal_approx(Color("#CCD1C6")),"render-only night tint follows the displayed scene without faking a snapshot")
