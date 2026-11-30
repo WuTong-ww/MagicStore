@@ -183,6 +183,11 @@ func _add_stats() -> void:
 	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_stats.add_child(stats)
 	_stats.move_child(lamps,_stats.get_child_count()-1)
+	if not str(public_view.get("story_lights","")).is_empty():
+		var lights := _label(str(public_view.story_lights),int(layout.small_font),Color(config.colors.muted))
+		lights.name = "CaseEchoStoryLights"
+		_stats.add_child(lights)
+		_stats.move_child(lamps,_stats.get_child_count()-1)
 
 func _signed(value: int) -> String:
 	return ("+" if value>0 else "")+str(value)

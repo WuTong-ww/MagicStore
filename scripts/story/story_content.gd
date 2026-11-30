@@ -8,6 +8,7 @@ const NOTES_PATH := "res://data/story/notes.json"
 const CASE_IDS := ["fixed_invitation","fixed_bread","fixed_key","fixed_music_box","fixed_last_pages"]
 const THEMES := ["contact","relation","timing","place","evidence","choice","action","boundary","obstacle"]
 const COPY_KEYS := ["invalid_config","invalid_state","choice_unavailable","prelude_required","choice_saved","assembly_retry","notes_title","note_locked","ending_pending","ending_complete","story_started","rainy","rainy_arrival","ending_title","waiting_status","complete_status"]
+static var _ending_warnings: Dictionary = {}
 
 static func _read(path: String) -> Variant:
 	return JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
@@ -178,6 +179,8 @@ static func validate_rules(value: Variant) -> bool:
 	for id: Variant in ending.route_by_outcome:
 		if not _id(id) or not ending.routes.has(ending.route_by_outcome[id]):
 			return false
+	if not _ending_extensions_valid(value):
+		return false
 	for case_id: Variant in value.consequences:
 		if case_id not in CASE_IDS or not value.consequences[case_id] is Dictionary:
 			return false
@@ -192,6 +195,10 @@ static func validate_rules(value: Variant) -> bool:
 		if not row is Dictionary or not _id(row.get("id")) or seen.has(row.id) or not _id(row.get("npc_id")) or not _text(row.get("text")):
 			return false
 		seen[row.id] = true
+		if row.has("case_id") and row.case_id not in CASE_IDS:
+			return false
+		if row.has("regret_text") and not _text(row.regret_text):
+			return false
 	for key: String in COPY_KEYS:
 		if not _text(value.copy.get(key)):
 			return false
@@ -201,6 +208,38 @@ static func validate_rules(value: Variant) -> bool:
 		var pair: Variant = value.g3_copy.angles.get(theme)
 		if not pair is Array or pair.size()!=2 or not pair.all(func(text: Variant)->bool: return _text(text)):
 			return false
+	return true
+
+static func _ending_extensions_valid(value: Dictionary) -> bool:
+	var missing: Array[String] = []
+	for field: String in ["tiers","title_rules"]:
+		if not value.ending.has(field):
+			missing.append("ending."+field)
+			continue
+		var rows: Variant = value.ending[field]
+		if not rows is Array or rows.is_empty(): return false
+		var seen := {}
+		var previous := 2147483647
+		for row: Variant in rows:
+			if not row is Dictionary or not _int(row.get("min_lights")) or not _int(row.get("max_lights")) or row.max_lights<row.min_lights or row.min_lights>previous: return false
+			previous = int(row.min_lights)
+			if field=="tiers":
+				if not _id(row.get("id")) or seen.has(row.id) or not _text(row.get("text")): return false
+				seen[row.id] = true
+			else:
+				if not _text(row.get("title")) or not row.get("route_id") is String or (not row.route_id.is_empty() and not value.ending.routes.has(row.route_id)): return false
+	if value.get("epilogues") is Array:
+		for row: Variant in value.epilogues:
+			if not row is Dictionary: return false
+			# Gu Nian deliberately follows the finale and has no case association.
+			if row.get("id")=="epilogue_gu_nian": continue
+			for field: String in ["case_id","regret_text"]:
+				if not row.has(field): missing.append(str(row.get("id",""))+"."+field)
+	if not missing.is_empty():
+		var key := ", ".join(missing)
+		if not _ending_warnings.has(key):
+			_ending_warnings[key] = true
+			push_warning("Story ending extensions missing; retaining original route/epilogue prose: "+key)
 	return true
 
 static func _put(section: Dictionary, id: String, value: Dictionary) -> bool:

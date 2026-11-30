@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "max_stars": 3,
+  "epilogue_min_stars": 2,
+  "copy": {
+    "lights_total": "店里的灯：{count} 盏",
+    "lights_heading": "店里的灯",
+    "lights_score": "{count} / {maximum}",
+    "epilogues_heading": "后来，店里的人",
+    "new_game": "再开一家店",
+    "return_title": "回到标题"
+  },
+  "layout": {
+    "window_width": 1120,
+    "window_height": 900,
+    "compact_width": 1100,
+    "compact_height": 600,
+    "padding": 24,
+    "gap": 12,
+    "title_font": 32,
+    "body_font": 20,
+    "small_font": 17,
+    "button_font": 18,
+    "button_height": 44,
+    "lamp_width": 36,
+    "lamp_height": 44,
+    "epilogue_min_height": 32,
+    "compact_padding": 12,
+    "compact_gap": 6,
+    "compact_title_font": 24,
+    "compact_body_font": 17,
+    "compact_small_font": 14,
+    "compact_button_font": 16,
+    "compact_button_height": 36,
+    "compact_lamp_width": 28,
+    "compact_lamp_height": 34
+  },
+  "colors": {
+    "ink": "#453a39",
+    "muted": "#756d69",
+    "amber": "#d69430",
+    "dark": "#96918b"
+  },
+  "lamp_brightness": [0.0, 0.22, 0.5, 1.0]
+}
