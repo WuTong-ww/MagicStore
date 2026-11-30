@@ -1,4 +1,4 @@
-"""Verify that clicking a second-case card waits for its deferred oracle pack."""
+"""Verify first-case cards work without deferred packs and the second case waits for oracle."""
 import argparse
 import base64
 import hashlib
@@ -45,14 +45,7 @@ def seed_save(page, url, database, path):
     return {"fixture_case": case["case_id"], "fixture_sha256": hashlib.sha256(raw).hexdigest()}
 
 
-def check_card(page, held, result, report):
-    click(page, "TitleMenu_continue")
-    click(page, "LoadSelectedSave")
-    wait_until(page, "q.screen === 'consultation' && q.oracle === 'loading'", timeout=30_000)
-    deadline = time.monotonic() + 15
-    while not held and time.monotonic() < deadline:
-        page.wait_for_timeout(50)
-    assert len(held) == 1, f"Expected one held oracle request, got {len(held)}"
+def reach_cards(page):
     if snapshot(page, "DismissCaseGuide")["x"] >= 0:
         click(page, "DismissCaseGuide")
     click(page, "CaseFlowPrimary")
@@ -61,6 +54,51 @@ def check_card(page, held, result, report):
         wait_until(page, f"q.question_round >= {number}")
     click(page, "CaseFlowPrimary")
     wait_until(page, "q.case_phase === 'cards' && q.revealed_count === 0")
+
+
+def check_first_card(browser, url, report):
+    # Holding world also keeps the serial oracle request queued.
+    context = browser.new_context(viewport={"width": 1920, "height": 1080})
+    page = context.new_page()
+    held = []
+    page.route(re.compile(r"/world-[0-9a-f]+\.pck$"), lambda route: held.append(route))
+    errors = errors_for(page)
+    try:
+        open_door(page, url)
+        click(page, "TitleMenu_new")
+        click(page, "TitleCreate")
+        click(page, "CloseStoryNotes")
+        click(page, "ReadMorningLetters")
+        if snapshot(page, "FrontPrimaryPaper")["x"] < 0:
+            click(page, "DrawerBookmark")
+        click(page, "FrontPrimaryPaper")
+        wait_until(page, "q.screen === 'consultation' && q.world === 'loading' && q.oracle === 'queued'")
+        reach_cards(page)
+        click(page, "CaseCard_2", y_offset=-70)
+        wait_until(page, "q.revealed_count === 1 && !q.pending_pack && q.oracle === 'queued'")
+        assert len(held) == 1 and not errors, (len(held), dict(errors))
+        page.screenshot(path=report / "core-card.png")
+        return snapshot(page)
+    except (AssertionError, PlaywrightError, RuntimeError):
+        with suppress(PlaywrightError):
+            page.screenshot(path=report / "core-failure.png", timeout=5000)
+        raise
+    finally:
+        for route in held:
+            with suppress(PlaywrightError):
+                route.abort()
+        context.close()
+
+
+def check_card(page, held, result, report):
+    click(page, "TitleMenu_continue")
+    click(page, "LoadSelectedSave")
+    wait_until(page, "q.screen === 'consultation' && q.oracle === 'loading'", timeout=30_000)
+    deadline = time.monotonic() + 15
+    while not held and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    assert len(held) == 1, f"Expected one held oracle request, got {len(held)}"
+    reach_cards(page)
     click(page, "CaseCard_0", y_offset=-70)
     wait_until(page, "q.pending_pack === 'oracle' && q.oracle === 'loading' && q.revealed_count === 0")
     result["waiting"] = snapshot(page)
@@ -95,6 +133,7 @@ def main():
             page.route(re.compile(r"/oracle-[0-9a-f]+\.pck$"), lambda route: held.append(route))
             errors = errors_for(page)
             try:
+                result["first_case_without_deferred_packs"] = check_first_card(browser, url, args.report)
                 result.update(seed_save(page, url, database, args.save))
                 open_door(page, url)
                 check_card(page, held, result, args.report)
@@ -108,6 +147,9 @@ def main():
                 raise
             finally:
                 result["errors"] = dict(errors)
+                for route in held:
+                    with suppress(PlaywrightError):
+                        route.abort()
                 browser.close()
     finally:
         server.shutdown()
