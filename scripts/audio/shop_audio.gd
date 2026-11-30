@@ -171,6 +171,8 @@ func transition(page: String, clock_minutes: int, public_context: Dictionary = {
 	var track := MusicCatalog.track_for_slot(key,music_config)
 	var allowed := _runtime_music_allowed()
 	var path: String = str(track.get("runtime_path","")) if allowed else ""
+	if OS.has_feature("web") and not path.is_empty() and not ResourceLoader.exists(path,"AudioStream"):
+		path = ""
 	if key == current_music and path == _requested_path and allowed == _requested_allowed:
 		return
 	current_music = key

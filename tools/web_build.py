@@ -6,6 +6,8 @@ from fontTools.ttLib import TTFont
 from pck_audit import audit_public
 import web_audio
 import web_cover
+import web_pack_music
+from web_pack_split import split_public_pack
 
 ROOT=Path(__file__).resolve().parents[1]
 RUNTIME=('assets','data','scenes','scripts','themes','shaders','web')
@@ -118,8 +120,12 @@ def run_engine(engine,stage,env,label,args,area):
     print(json.dumps(result),flush=True)
     if code or errors: raise RuntimeError('Godot stage failed: '+label)
     return result
-def build(variant='preview',baseline=False,music=False,attempt=''):
-    label=variant+('-baseline' if baseline else '-optimized')+('-music' if music else '')
+def build(variant='preview',baseline=False,music=False,attempt='',fixture_music=False):
+    if fixture_music and (music or variant != 'preview' or baseline):
+        raise ValueError("Fixture music is allowed only in a local optimized preview")
+    with_music = music or fixture_music
+    mode = '-fixture-music' if fixture_music else '-music' if music else ''
+    label=variant+('-baseline' if baseline else '-optimized')+mode
     if attempt:
         assert re.fullmatch('[a-z0-9-]+',attempt)
         label+='-'+attempt
@@ -127,19 +133,23 @@ def build(variant='preview',baseline=False,music=False,attempt=''):
     safe_reset(area)
     stage=area/'project'; output=area/'output'; stage.mkdir(); output.mkdir()
     refs=references(ROOT)
-    music_paths=web_audio.selected_paths() if music else set()
+    music_paths=web_pack_music.music_sources(music,fixture_music)
     skipped=[]; copied=0
     for dirname in RUNTIME:
         for path in (ROOT/dirname).rglob('*'):
             if not path.is_file(): continue
             rel=path.relative_to(ROOT)
-            if excluded(rel,not baseline,refs,music_paths if music else False):
+            if excluded(rel,not baseline,refs,music_paths):
                 if path.suffix!='.import': skipped.append({'path':rel.as_posix(),'bytes':path.stat().st_size})
                 continue
             # Never copy an import sidecar for an omitted original.
-            if path.suffix=='.import' and excluded(Path(str(rel)[:-7]),not baseline,refs,music_paths if music else False): continue
+            if path.suffix=='.import' and excluded(Path(str(rel)[:-7]),not baseline,refs,music_paths): continue
             dest=stage/rel; dest.parent.mkdir(parents=True,exist_ok=True); shutil.copy2(str(path),str(dest)); copied+=1
+    if with_music and not baseline:
+        web_pack_music.prepare_music(stage,area,music_paths,fixture_music)
     project=(ROOT/'project.godot').read_text(encoding='utf8')
+    if not baseline:
+        project=project.replace('[autoload]\n','[autoload]\n\nWebResourcePacks="*res://scripts/ui/web_resource_packs.gd"\n',1)
     user_dir='MagicStorePreviewR3' if variant=='preview' else 'ZeroHourStore'
     project=re.sub(r'config/custom_user_dir_name="[^"]*"','config/custom_user_dir_name="'+user_dir+'"',project)
     (stage/'project.godot').write_text(project,encoding='utf8')
@@ -191,7 +201,7 @@ html/canvas_resize_policy=2
 html/focus_canvas_on_start=true
 progressive_web_app/enabled=false
 progressive_web_app/ensure_cross_origin_isolation_headers=false
-''' % ('public_web,withmusic' if music else 'public_web',template.as_posix())
+''' % ('public_web,withmusic' if with_music else 'public_web',template.as_posix())
     (stage/'export_presets.cfg').write_text(preset,encoding='utf8')
     env=os.environ.copy(); env.pop('SSLKEYLOGFILE',None)
     for name in ('APPDATA','LOCALAPPDATA','TEMP','TMP'):
@@ -200,18 +210,30 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
     expected=json.loads((ROOT/'scripts/dev/toolchain.json').read_text())['version_output']
     assert subprocess.check_output([str(engine),'--version'],env=env).decode().strip()==expected
     stages=[run_engine(engine,stage,env,'import',['--import'],area),run_engine(engine,stage,env,'export',['--export-release','Web Public',str(output/'index.html')],area)]
-    audit=audit_public(output/'index.pck',allow_music=music,music_sources=music_paths if music else None)
+    monolith=output/'index.pck'
+    audit=audit_public(monolith,allow_music=with_music,music_sources=music_paths if with_music else None)
     (area/'package-audit.json').write_text(json.dumps(audit,indent=2)+'\n',encoding='utf8')
     if not baseline:
         pack_root=area/'pack-root'; pack_root.mkdir()
         pack_args=['--main-pack',str(output/'index.pck'),'--script',str(ROOT/'tests/export/r3_web_pack.gd')]
-        if music: pack_args+=['--','--expect-music']
+        if with_music: pack_args+=['--','--expect-music']
         stages.append(run_engine(engine,pack_root,env,'pack-smoke',pack_args,area))
         runtime_inventory=area/'runtime-inventory.json'
         write_runtime_check(runtime_inventory,stage,refs)
         resource_args=['--main-pack',str(output/'index.pck'),'--script',
                        str(ROOT/'tests/web/runtime_resources.gd'),'--',str(runtime_inventory)]
         stages.append(run_engine(engine,pack_root,env,'runtime-resources',resource_args,area))
+    packs = {} if baseline else split_public_pack(monolith, output, ROOT)
+    shell_output = output/'index.html'
+    html_text = shell_output.read_text(encoding='utf8').replace('$WEB_PACKS', json.dumps(packs))
+    shell_output.write_text(html_text, encoding='utf8')
+    if packs:
+        manifest = area/'deferred-packs.json'
+        manifest.write_text(json.dumps(packs, indent=2), encoding='utf8')
+        unpack_args = ['--main-pack', str(output/packs['core']['file']), '--script',
+                       str(ROOT/'tests/web/deferred_packs.gd'), '--', str(output), str(manifest)]
+        stages.append(run_engine(engine,pack_root,env,'deferred-packs',unpack_args,area))
+        monolith.replace(area/'single-pack.pck')
     shutil.copy2(str(ROOT/'web/wheel-focus.js'),str(output/'wheel-focus.js'))
     export_loading_font(copy,output/'loading.woff2')
     web_cover.copy_public_files(output)
@@ -222,13 +244,14 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
     commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=str(ROOT)).decode().strip()
     files=[{'path':p.relative_to(output).as_posix(),'bytes':p.stat().st_size,'sha256':sha(p)} for p in sorted(output.rglob('*')) if p.is_file()]
     dirty=bool(subprocess.check_output(['git','status','--porcelain'],cwd=str(ROOT)).strip())
-    info={'version':1,'commit':commit,'source_dirty':dirty,'engine':expected,'threads':False,'variant':variant,'music_included':music,'user_dir':user_dir,'persistent_paths':mounts,'files':files}
+    info={'version':1,'commit':commit,'source_dirty':dirty,'engine':expected,'threads':False,'variant':variant,'music_included':with_music,'music_fixture':fixture_music,'packs':packs,'user_dir':user_dir,'persistent_paths':mounts,'files':files}
     if music: info['music_provenance']=web_audio.proof()
     (output/'build-info.json').write_text(json.dumps(info,ensure_ascii=True,indent=2)+'\n',encoding='utf8')
-    report={'variant':label,'source_commit':commit,'copied_files':copied,'excluded':skipped,'lossy_imports':compressed,'stages':stages,'site_bytes':sum(p.stat().st_size for p in output.rglob('*') if p.is_file()),'files':files,'output':str(output),'music_included':music,'font_source_sha256':sha(ROOT/'assets/fonts/LXGWWenKai-Regular.ttf')}
+    report={'variant':label,'source_commit':commit,'copied_files':copied,'excluded':skipped,'lossy_imports':compressed,'stages':stages,'site_bytes':sum(p.stat().st_size for p in output.rglob('*') if p.is_file()),'files':files,'output':str(output),'music_included':with_music,'packs':packs,'font_source_sha256':sha(ROOT/'assets/fonts/LXGWWenKai-Regular.ttf')}
     (area/'receipt.json').write_text(json.dumps(report,ensure_ascii=True,indent=2)+'\n',encoding='utf8')
-    print(json.dumps({'output':str(output),'site_bytes':report['site_bytes'],'pck_bytes':(output/'index.pck').stat().st_size,'lossy_imports':len(compressed),'excluded_files':len(skipped)}),flush=True)
+    print(json.dumps({'output':str(output),'site_bytes':report['site_bytes'],'pck_bytes':audit['file_bytes'],'core_bytes':packs.get('core',{}).get('bytes',audit['file_bytes']),'lossy_imports':len(compressed),'excluded_files':len(skipped)}),flush=True)
     return report
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__); parser.add_argument('--variant',choices=['preview','main'],default='preview'); parser.add_argument('--baseline',action='store_true'); parser.add_argument('--with-music',action='store_true'); parser.add_argument('--attempt',default='')
-    args=parser.parse_args(); build(args.variant,args.baseline,args.with_music,args.attempt)
+    parser.add_argument('--fixture-music',action='store_true')
+    args=parser.parse_args(); build(args.variant,args.baseline,args.with_music,args.attempt,args.fixture_music)

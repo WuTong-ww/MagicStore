@@ -46,6 +46,12 @@
   <script>
     const configuration = $GODOT_CONFIG;
     configuration.persistentPaths = $R3_PERSISTENT_PATHS;
+    window.magicStorePackManifest = $WEB_PACKS;
+    if (window.magicStorePackManifest.core) {
+      const pack = window.magicStorePackManifest.core;
+      configuration.mainPack = pack.file;
+      configuration.fileSizes[pack.file] = pack.bytes;
+    }
     const engine = new Engine(configuration);
     // Keep the declared cover icons when Godot applies its desktop window icon.
     const coverIcons = new MutationObserver(() => {

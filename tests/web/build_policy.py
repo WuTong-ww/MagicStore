@@ -28,6 +28,25 @@ class PagesPreservation(unittest.TestCase):
         for name,data in self.live.items():
             if not name.startswith('preview/'): self.assertEqual((self.base/'site'/name).read_bytes(),data)
         self.assertEqual((self.base/'site/preview/index.pck').read_bytes(),b'new pck')
+    def test_preview_accepts_only_the_declared_hashed_packs(self):
+        (self.build/'index.pck').unlink()
+        packs = {}
+        for group in ('core', 'world', 'oracle'):
+            data = group.encode()
+            digest = pages.digest(data)
+            name = f'{group}-{digest[:20]}.pck'
+            packs[group] = {'file': name, 'sha256': digest, 'bytes': len(data)}
+            (self.build/name).write_bytes(data)
+        (self.build/'build-info.json').write_text(json.dumps({
+            'commit':'c'*40, 'variant':'preview', 'music_included':False, 'source_dirty':False, 'packs':packs}))
+        result = pages.merge(self.build, self.base/'site', 'preview', fetch=self.fetch)
+        self.assertEqual(result['root_commit'], 'a'*40)
+        self.assertEqual((self.base/'site/index.pck').read_bytes(), b'current pack')
+        self.assertFalse((self.base/'site/preview/index.pck').exists())
+        for group, pack in packs.items():
+            self.assertEqual((self.base/'site/preview'/pack['file']).read_bytes(), group.encode())
+
+
     def test_main_preserves_preview(self):
         self.run_merge('main')
         self.assertEqual((self.base/'site/preview/index.pck').read_bytes(),b'old preview pack')

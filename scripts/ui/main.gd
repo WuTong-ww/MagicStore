@@ -30,6 +30,7 @@ var cancel_button: Button
 var _closing := false
 const TitleControl = preload("res://scripts/ui/title_control.gd")
 const TitleConfig = preload("res://scripts/ui/title_config.gd")
+var _web_packs: Node
 var title_control: Control
 var title_config_path := TitleConfig.PATH
 var title_error_panel: PanelContainer
@@ -143,7 +144,11 @@ func _ready() -> void:
 	add_child(readable)
 	motion_settings = MotionConfig.load_settings()
 	_performance_ui = PerformanceConfig.load_config().get("ui",{})
-	preload("res://scripts/shop/scene_visual.gd").warm_textures()
+	_web_packs = get_node_or_null("/root/WebResourcePacks")
+	if _web_packs == null:
+		preload("res://scripts/shop/scene_visual.gd").warm_textures()
+	else:
+		_web_packs.pack_changed.connect(_on_web_pack_changed)
 	var responsive: Dictionary = ResponsiveConfig.load_config()
 	var native_minimum: Array = responsive.get("native_minimum",shell_config.screen_minimum)
 	DisplayServer.window_set_min_size(Vector2i(native_minimum[0],native_minimum[1]))
@@ -166,7 +171,7 @@ func _ready() -> void:
 	_build_people_window()
 	_build_title()
 	_warm_web_pages()
-	show_screen("exterior")
+	show_screen("exterior" if _web_packs == null or _web_packs.is_ready("world") else "front")
 	set_title_blocking(true)
 	call_deferred("_open_title_if_unresolved")
 	_web_wheel_pointer.attach()
@@ -341,7 +346,23 @@ func _build_shell() -> void:
 func _web_ui(flag: String) -> bool:
 	return web_ui_enabled and bool(_performance_ui.get(flag,false))
 
+func _after_world(action: Callable) -> void:
+	if await _web_packs.wait_for("world") and is_inside_tree() and not _closing:
+		action.call()
+
+func _on_web_pack_changed(id: String) -> void:
+	if _web_packs.is_ready(id):
+		if id == "music":
+			_refresh_music.call_deferred()
+		elif id in ["world", "oracle"]:
+			_refresh.call_deferred()
+
 func show_screen(which: String, silent_motion: bool = false) -> void:
+	if _web_packs != null and not _web_packs.is_ready("world"):
+		var guest_id := str(GameState.active_visit().get("npc_id","")) if which == "consultation" else ""
+		if which not in ["front","consultation"] or not guest_id in ["","npc_lin"]:
+			_after_world(show_screen.bind(which,silent_motion))
+			return
 	var perf_started := Perf.begin()
 	var perf_input := Perf.input_begin()
 	var previous := current_screen if is_instance_valid(screen) else ""
@@ -381,6 +402,8 @@ func _warm_web_pages() -> void:
 	if not _web_ui("cache_pages"): return
 	_page_cache_empty_origin = GameState.player_snapshot().is_empty()
 	for page: String in PerformanceConfig.load_config().get("pages",[]):
+		if _page_cache.has(page) or (_web_packs != null and not _web_packs.is_ready("world") and not page in ["front","consultation"]):
+			continue
 		var control: Control = (CONSULTATION if page == "consultation" else FRONT).instantiate() if page in ["front","consultation"] else load("res://scenes/shop/%s.tscn" % page).instantiate()
 		control.set("host",self)
 		control.hide()
@@ -800,6 +823,9 @@ func _confirm_booking(arrival_id: String, minutes: int) -> void:
 	dialog.popup_centered()
 
 func open_people() -> void:
+	if _web_packs != null and not _web_packs.is_ready("world"):
+		_after_world(open_people)
+		return
 	if GameState.player_snapshot().is_empty():
 		show_notice("请先打开存档。")
 		return
@@ -1065,6 +1091,7 @@ func _open_public_settings() -> void:
 	box.add_child(UI.paper_heading(config.copy.title))
 	box.add_child(UI.label(config.copy.offline))
 	if is_instance_valid(presentation_audio): presentation_audio.add_settings_controls(box)
+	if _web_packs != null: _web_packs.add_music_status(box)
 	_add_motion_settings(box)
 	_add_free_question_setting(box)
 	box.add_child(UI.button(config.copy.close,dialog.queue_free))
@@ -1152,6 +1179,9 @@ func _clear_busy_feedback() -> void:
 	_busy_feedback_buttons.clear()
 
 func open_craft(target_id: String = "") -> bool:
+	if _web_packs != null and not _web_packs.is_ready("world"):
+		_after_world(open_craft.bind(target_id))
+		return false
 	if is_instance_valid(craft_window) and craft_window.visible: return false
 	var config := preload("res://scripts/shop/craft_config.gd").load_config(GameState.shop_view().get("catalog",{}))
 	if config.is_empty() or not GameState.active_visit().is_empty(): return false
@@ -1186,6 +1216,9 @@ func _divination_debug_learning() -> bool:
 	return GameState.learning_debug_enabled()
 
 func open_learning() -> bool:
+	if _web_packs != null and not _web_packs.is_ready("world"):
+		_after_world(open_learning)
+		return false
 	var view: Dictionary = GameState.learning_view()
 	if busy or view.is_empty(): return false
 	if not is_instance_valid(learning_window):
@@ -1221,6 +1254,9 @@ func run_learning_action(kind: String, values: Dictionary) -> Dictionary:
 	return reply
 
 func open_practice() -> bool:
+	if _web_packs != null and not _web_packs.is_ready("world"):
+		_after_world(open_practice)
+		return false
 	if not GameState.learning_view().get("practice",{}).get("enabled",false): return false
 	if is_instance_valid(learning_window): learning_window.hide()
 	if not is_instance_valid(practice_room):

@@ -2,7 +2,7 @@ name: Round4 Pages preview
 on:
   push:
     branches: [codex/round4]
-    paths: ['scripts/**', 'scenes/**', 'themes/**', 'shaders/**', 'data/**', 'assets/**', 'web/**', 'build-sources/**', 'tools/web_build.py', 'tools/web_audio.py', 'tools/web_cover.py', 'tools/art/cover_provenance.py', 'tools/merge_pages.py', '.github/workflows/round4-pages.yml', 'project.godot', 'docs/third-party.md']
+    paths: ['scripts/**', 'scenes/**', 'themes/**', 'shaders/**', 'data/**', 'assets/**', 'web/**', 'build-sources/**', 'tools/web_*.py', 'scripts/dev/export-web.ps1', 'tools/art/cover_provenance.py', 'tools/merge_pages.py', '.github/workflows/round4-pages.yml', 'project.godot', 'docs/third-party.md']
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,6 +27,15 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install fonttools==4.60.2 brotli==1.1.0 cryptography==46.0.3
+      - name: Set up Vorbis encoder
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'FFmpeg installation failed.' }
+          }
+          if (-not (ffmpeg -hide_banner -encoders | Select-String libvorbis)) {
+            throw 'Required Vorbis encoder is unavailable.'
+          }
       - name: Decrypt and verify selected music for this build
         env:
           WEB_AUDIO_KEY: ${{ secrets.WEB_AUDIO_KEY }}
