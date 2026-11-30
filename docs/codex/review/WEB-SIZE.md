@@ -223,6 +223,8 @@ Quick（-Jobs 1）25 个目标通过、0 失败，Godot/Node 共 1,796 项检查
 
 第二案使用 hotfix2_clicks.gd 生成且校验通过的存档，从标题界面正常载入。扣住真实塔罗包请求时点击牌面，纸条显示等待且翻牌数为零。放行后无需再点击，宝剑七牌图出现，翻牌数变为一。同一测试另开一个新游戏并扣住世界包，在世界包仍下载、塔罗包尚未请求时，首案仍能直接翻开一张牌。Chromium 和本机 Windows WebKit 均通过这两项，WebKit 回执的音频状态仍为 unavailable。回执和截图在 .tools/websize/core-oracle-chrome-stable/ 与 .tools/websize/core-oracle-webkit-stable/。可用 tests/web/web_oracle_acceptance.py 传入本地导出、输出目录及该存档，并用 --browser webkit 复跑 WebKit。
 
+最终导出的 Chromium 画面另做逐景核对。世界包挂载后依次进入店外、柜子、工坊、商店、采集和前台，再从前台请第一位顾客进入咨询室。七张 1280×720 实际画面均有对应背景与可见中文，咨询室显示林照晚肖像与案情。逐图检查未发现缺图或缺字，浏览器记录为零条控制台错误、失败请求或 HTTP 错误。截图和状态回执在 .tools/websize/seven-scene-visual/。
+
 
 
 ## 第 5 步 · Godot 精简 Web 模板
@@ -231,7 +233,7 @@ Quick（-Jobs 1）25 个目标通过、0 失败，Godot/Node 共 1,796 项检查
 
 在运行脚本、场景、项目设置及着色器扫描后禁用 3D、XR、OpenXR、WebXR、导航、CSG、GridMap、RD 光照烘焙、WebRTC 与多人模块。保留 HTTP、WebP、Vorbis、JavaScriptBridge 和高级文本服务。参数采用单线程 release、size_extra、full LTO。Windows 自定义 Emscripten cache 首轮导入两套头文件，cstddef 最小探针复现失败。统一使用 SDK 内置 cache 后完成编译，耗时 22 分 14 秒。
 
-编辑器的「从项目中检测」停在 scripts/core/daily_loop.gd，取消请求也超时。关闭隔离编辑器后保留已验证的模块裁剪模板。类级扫描没有生成可用配置。Chrome 中精简模板的中文标题、中文新店命名对话框和所有七个场景均可显示。实际项目导出通过 24 项实包检查、482 项资源检查和 16 项分包挂载检查。
+首次使用编辑器的「从项目中检测」时在 scripts/core/daily_loop.gd 等候，取消请求超时后关闭隔离编辑器。重试确认 33% 是文件扫描阶段的显示，文件名已由每日流程推进到人物脚本。类级配置尚未生成，当前交付使用已验证的模块裁剪模板。Chrome 中精简模板的中文标题、中文新店命名对话框和所有七个场景均可显示。实际项目导出通过 24 项实包检查、482 项资源检查和 16 项分包挂载检查。
 
 | WASM | 原始字节 | gzip 6 | Brotli 5 |
 | --- | ---: | ---: | ---: |
