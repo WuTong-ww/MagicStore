@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "smoke": [
+    "tests/smoke.gd",
+    "tests/ui/short_case_clicks.gd",
+    "tests/integration/daily_loop_ui.gd",
+    "tests/integration/cover_title.gd"
+  ],
+  "rules": [
+    {"paths": ["scripts/ui/**", "scenes/**", "themes/**", "shaders/**"], "suites": ["r4_ui.txt"], "targets": []},
+    {"paths": ["scripts/ui/title*", "data/ui/title.json", "data/ui/cover_typography.json"], "suites": ["r4_cover.txt"], "targets": ["tests/integration/title*.gd"]},
+    {"paths": ["data/ui/**"], "suites": ["r4_ui.txt"], "targets": ["tests/integration/polish*.gd"]},
+    {"paths": ["data/cases/**", "data/story/**", "scripts/story/**"], "suites": ["r4_story.txt"], "targets": ["tests/story/**", "tests/integration/story*.gd", "tests/integration/case*.gd"]},
+    {"paths": ["tests/integration/emergent*.gd", "tests/providers/emergent*.gd"], "suites": [], "targets": ["tests/integration/emergent_case_transactions.gd", "tests/integration/emergent_model_admission.gd"]},
+    {"paths": ["tests/integration/story_board_ui.gd", "tests/integration/story_playthrough.gd"], "suites": [], "targets": ["tests/integration/story_playthrough.gd"]},
+    {"paths": ["scripts/people/**", "data/people/**"], "suites": [], "targets": ["tests/people/**", "tests/art", "tests/integration/*people*.gd", "tests/integration/appearance*.gd", "tests/integration/family*.gd", "tests/integration/names*.gd", "tests/integration/lin*.gd"]},
+    {"paths": ["scripts/save/**", "scripts/core/**"], "suites": [], "targets": ["tests/**", "tools/check_*.py"]},
+    {"paths": ["scripts/divination/**", "data/divination/**"], "suites": ["r4_ui.txt", "r4_story.txt"], "targets": ["tests/divination/**", "tests/integration/case*.gd", "tests/integration/emergent*.gd", "tests/providers/**"]},
+    {"paths": ["scripts/shop/**", "data/shop/**"], "suites": [], "targets": ["tests/shop/**", "tests/integration/shop*.gd", "tests/integration/daily_loop*.gd", "tests/integration/craft*.gd", "tests/integration/traffic_activation.gd"]},
+    {"paths": ["scripts/learning/**", "data/learning/**"], "suites": [], "targets": ["tests/learning/**", "tests/integration/daily_loop*.gd"]},
+    {"paths": ["scripts/past_lives/**", "data/past_lives/**"], "suites": [], "targets": ["tests/past_lives/**", "tests/integration/past_lives*.gd"]},
+    {"paths": ["scripts/dialogue/**", "scripts/providers/**", "server/**", "data/dialogue/**"], "suites": [], "targets": ["tests/dialogue/**", "tests/providers/**", "tests/people", "scripts/dev/test-http.ps1", "scripts/dev/test-person-http.ps1"]},
+    {"paths": ["web/**", "tools/web_*", "tests/web/**", "scripts/dev/export-web.ps1", "export_presets.cfg", "project.godot"], "suites": [], "targets": ["tests/web/**", "tests/ui/web_performance.gd", "tests/integration/title*.gd"]},
+    {"paths": ["assets/**", "data/art/**", "tools/art/**", "tools/cover/**"], "suites": ["r4_art.txt", "r4_cover.txt", "r4_ui.txt"], "targets": ["tests/art", "tools/check_*.py", "tools/art/validate_formal_manifest.py"]},
+    {"paths": ["scripts/audio/**", "data/audio/**"], "suites": [], "targets": ["tests/audio/**", "tests/integration/*audio*.gd", "tests/integration/music*.gd"]},
+    {"paths": ["tools/suite_*", "scripts/dev/run.ps1", "tests/runner/**", "tests/suites/**", ".github/workflows/tests.yml", "scripts/dev/test-http.ps1", "scripts/dev/test-person-http.ps1"], "suites": [], "targets": ["tests/runner"]},
+    {"paths": ["docs/**", "AGENTS.md", "README.md"], "suites": [], "targets": []}
+  ]
+}

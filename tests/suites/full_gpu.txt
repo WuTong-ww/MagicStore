@@ -1,0 +1,5 @@
+# Full-only real Compatibility rendering; all matching headless targets remain in Standard.
+gpu|tests/integration/shop_ui.gd
+gpu|tests/integration/cover_title.gd
+gpu|tests/ui/no_clipped_text.gd
+gpu|tests/ui/short_case_clicks.gd

@@ -1,0 +1,24 @@
+"""Full-tier real Web export using the existing builder and public-package checks."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import uuid
+
+ROOT = Path(__file__).resolve().parents[2]
+attempt = 'test-full-'+uuid.uuid4().hex
+result = subprocess.run([sys.executable, '-B', str(ROOT/'tools/web_build.py'), '--variant', 'preview',
+                         '--attempt', attempt], cwd=ROOT)
+if result.returncode:
+    raise SystemExit(result.returncode)
+receipt = ROOT/'.tools/r3-web/builds'/('preview-optimized-'+attempt)/'receipt.json'
+report = json.loads(receipt.read_text(encoding='utf-8'))
+assert all(stage['exit_code'] == 0 for stage in report['stages'])
+assert len(report['stages']) == 3, 'Import, export and real PCK smoke must all run'
+output = Path(report['output'])
+public_files = ['index.html', 'index.pck', 'index.wasm', 'loading.woff2', 'loading_1920x1080.webp',
+                'capsule_1200x630.png', 'favicon-32.png', 'favicon-180.png', 'favicon-512.png']
+for name in public_files:
+    assert (output/name).is_file() and (output/name).stat().st_size > 0, name
+print(f'FULL WEB EXPORT: {2+len(public_files)} checks, 0 failures')

@@ -2,6 +2,15 @@
 # Extended form: group|relative path|argument|... (one argument per column).
 # title: names a native log; {run} and {saves} share the isolated title fixture.
 # local: uses the existing optional local art descriptor. unittest discovers test_*.py.
+# serial: title:*
+# serial: tests/restart.gd
+# serial: tests/integration/people_restart.gd
+# serial: tests/people/restart.gd
+# serial: scripts/dev/test-*.ps1
+# serial: unittest:tests/people
+# serial: tests/integration/emergent_case_transactions.gd
+# serial: tests/integration/emergent_model_admission.gd
+# serial: tests/integration/story_playthrough.gd
 tests/web/build_policy.py
 tests/web/audio_bundle.py
 tests/web/wheel_focus.cjs

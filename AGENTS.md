@@ -16,7 +16,17 @@
    10. 不确定的设计问题，写进回报的「待确认」而不是自行决定。
 
    ## 每次任务完成前必做
-   - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/run.ps1 -Test 全绿。
+   ### 测试规则
+   - 修改过程中只跑 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/run.ps1 -Quick`。
+   - 一个任务完成、提交前：跑一次 `run.ps1 -Standard`，全部无头测试通过后提交。默认 `-Jobs 4`，自动限制为 CPU 核数减 1（单核至少 1）。
+   - 推送预览前：本任务改了存档、网页外壳、导出设置或美术资源时跑一次 `run.ps1 -Full`；其他情况 `-Standard` 全绿即可推送。
+   - 每晚或一批任务全部完成后：跑一次 `run.ps1 -Full`。
+   - 任务书若写「run.ps1 -Test 必须全绿」，解释为：提交前 `-Standard`，推送预览前视改动决定是否 `-Full`。`-Test` 仍为 `-Full` 别名，保留全部原测试覆盖。
+   - Quick 按 `origin/codex/round4...HEAD` 及全部未提交改动选测，并固定加入加载、存档读写、真实首案点击和页面切换冒烟；未知文件退回 Standard，Quick 首个失败立即停止。
+   - `-BenchmarkUi` 仅供显式模拟单个 UI 文件的耗时对照，其回执标记 simulated，不可代替任务完成验收。
+   - 每次日志、逐目标耗时 CSV、覆盖集合及 JSON 回执在 `.tools/test-runs/test_<唯一编号>/`；`latest-quick.json`、`latest-standard.json`、`latest-full.json` 指向最近结果。
+
+   ### 其他完成要求
    - 若动到画面：运行 --script res://tests/integration/shop_ui.gd，把 .tools/c-ui-captures 下 1280×720 与 1920×1080 截图列在回报中。
    - 更新 docs/features.md 对应段落。
 

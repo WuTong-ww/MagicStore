@@ -1,0 +1,3 @@
+# Full-only fresh public Web export, PCK smoke/audit and loading-font checks.
+export|tests/web/export_check.py
+export|tests/web/font_artifact.py

@@ -1,8 +1,25 @@
-param([switch]$Editor, [switch]$Test, [switch]$Export, [switch]$WithMusic, [string[]]$GameArgs = @())
+param([switch]$Editor, [switch]$Test, [switch]$Quick, [switch]$Standard, [switch]$Full,
+      [ValidateRange(1,2147483647)][int]$Jobs = 4,
+      [string]$BenchmarkUi = '',
+      [switch]$Export, [switch]$WithMusic, [string[]]$GameArgs = @())
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$exportStageBase = [IO.Path]::GetTempPath()
 if ($WithMusic -and !$Export) { throw '-WithMusic requires -Export.' }
+if ($BenchmarkUi -and !$Quick) { throw '-BenchmarkUi is only for an explicitly simulated -Quick benchmark.' }
+# -Test remains the Full alias. Non-test entry points keep their existing behavior.
+if ($Test -or $Quick -or $Standard -or $Full) {
+    $levels = @(@($Quick, $Standard, ($Full -or $Test)) | Where-Object { $_ })
+    if ($levels.Count -ne 1) { throw 'Choose only one test level: -Quick, -Standard or -Full (-Test).' }
+    $level = if ($Quick) { 'quick' } elseif ($Standard) { 'standard' } else { 'full' }
+    $testPython = 'python'
+    $localPython = Join-Path $repo '.tools/r4-b/venv/Scripts/python.exe'
+    if (Test-Path -LiteralPath $localPython) { $testPython = $localPython }
+    $testOptions = @('-B', (Join-Path $repo 'tools/suite_runner.py'), '--level', $level, '--jobs', $Jobs)
+    if ($BenchmarkUi) { $testOptions += @('--benchmark-ui', $BenchmarkUi) }
+    & $testPython @testOptions
+    exit $LASTEXITCODE
+}
+$exportStageBase = [IO.Path]::GetTempPath()
 $lock = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'toolchain.json') -Raw | ConvertFrom-Json
 $engine = Join-Path $repo ".tools/godot/Godot_v$($lock.version)-stable_win64_console.exe"
 if (!(Test-Path -LiteralPath $engine)) { throw 'Run scripts/dev/bootstrap.ps1 first.' }
@@ -37,21 +54,10 @@ $runtimePaths = @{
     TEMP = Join-Path $repo '.runtime/temp'
     TMP = Join-Path $repo '.runtime/temp'
 }
-if ($Test) {
-    $runtimePaths.APPDATA = Join-Path $repo '.tools/test-appdata'
-    $runtimePaths.LOCALAPPDATA = Join-Path $repo '.tools/test-localappdata'
-    $runtimePaths.TEMP = Join-Path $repo '.tools/test-temp'
-    $runtimePaths.TMP = $runtimePaths.TEMP
-}
 foreach ($name in $runtimePaths.Keys) {
     $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 }
 try {
-    if ($Test) {
-        # Conda Python on Windows needs its bundled OpenSSL DLL search enabled.
-        # This affects this test process and its children only.
-        [Environment]::SetEnvironmentVariable('CONDA_DLL_SEARCH_MODIFICATION_ENABLE', '1', 'Process')
-    }
     foreach ($name in $runtimePaths.Keys) {
         New-Item -ItemType Directory -Force -Path $runtimePaths[$name] | Out-Null
         [Environment]::SetEnvironmentVariable($name, $runtimePaths[$name], 'Process')
@@ -67,89 +73,7 @@ try {
     if (!$fontImportExists -and !$Test) {
         Invoke-Godot @('--headless', '--path', $repo, '--import')
     }
-    if ($Test) {
-        Invoke-Godot @('--headless', '--path', $repo, '--import')
-        $titleRunId = 'title_full_' + [Guid]::NewGuid().ToString('N')
-        $titleLogDir = Join-Path $repo (".tools/r3-title/full-runs/" + $titleRunId)
-        $titleSaveRoot = "res://.tools/r3-title/full-saves/" + $titleRunId
-        New-Item -ItemType Directory -Path $titleLogDir | Out-Null
-        $seen = @{}
-        $targetCount = 0
-        $failedTargets = [Collections.Generic.List[string]]::new()
-        $suites = @(Get-ChildItem -LiteralPath (Join-Path $repo 'tests/suites') -Filter '*.txt' -File | Sort-Object Name)
-        if (!$suites.Count) { throw 'No test suite manifests found.' }
-        Write-Host "TITLE_FULL_RUN_ID $titleRunId"
-        $previousPythonPath = $env:PYTHONPATH
-        $previousPath = $env:Path
-        Push-Location -LiteralPath $repo
-        try {
-            $testVenv = Join-Path $repo '.tools/r4-b/venv/Scripts'
-            if (Test-Path -LiteralPath (Join-Path $testVenv 'python.exe')) { $env:Path = "$testVenv;$previousPath" }
-            $pythonRoots = @($repo)
-            $artPython = Join-Path $repo '.tools/r4-b/python'
-            if (Test-Path -LiteralPath $artPython) { $pythonRoots += $artPython }
-            if ($env:PYTHONPATH) { $pythonRoots += $env:PYTHONPATH }
-            $env:PYTHONPATH = $pythonRoots -join [IO.Path]::PathSeparator
-            foreach ($suite in $suites) {
-                foreach ($entry in (Get-Content -Encoding UTF8 -LiteralPath $suite.FullName)) {
-                    $line = $entry.Trim()
-                    if (!$line -or $line.StartsWith('#')) { continue }
-                    $fields = @($line.Split('|') | ForEach-Object { $_.Trim() })
-                    $group = ''
-                    $relative = $fields[0]
-                    if ($fields.Count -gt 1) { $group = $fields[0]; $relative = $fields[1] }
-                    $relative = $relative -creplace '^res://',''
-                    if ($relative -notmatch '^(tests|scripts/dev|tools)/' -or $relative -match '\.\.|[:\\]' -or !(Test-Path -LiteralPath $relative)) {
-                        throw "Invalid test target in $($suite.Name): $line"
-                    }
-                    $arguments = @($fields | Select-Object -Skip 2 | ForEach-Object {
-                        $_.Replace('{run}', $titleRunId).Replace('{saves}', $titleSaveRoot)
-                    })
-                    $key = (@($relative) + $arguments) -join '|'
-                    if ($seen.ContainsKey($key)) { continue }
-                    if ($group.StartsWith('local:') -and !(Test-OptionalLocalArt $group.Substring(6))) { continue }
-                    $targetCount++
-                    Write-Host "TEST $key"
-                    try {
-                        if ($group -eq 'unittest') {
-                            & python -B -m unittest discover -s $relative -p 'test_*.py' -v
-                            if ($LASTEXITCODE -ne 0) { throw "Python discovery failed: $relative" }
-                            foreach ($file in (Get-ChildItem -File -LiteralPath $relative -Filter 'test_*.py')) {
-                                $seen["$relative/$($file.Name)"] = $true
-                            }
-                        } else {
-                            switch ([IO.Path]::GetExtension($relative)) {
-                                '.gd' {
-                                    $options = @('--headless', '--path', $repo)
-                                    if ($group.StartsWith('title:')) {
-                                        $options += @('--log-file', (Join-Path $titleLogDir ($group.Substring(6) + '.native.log')))
-                                    }
-                                    $options += @('--script', "res://$relative")
-                                    if ($arguments.Count) { $options += @('--') + $arguments }
-                                    Invoke-Godot $options
-                                }
-                                '.py'  { & python -B $relative @arguments }
-                                '.cjs' { & node $relative @arguments }
-                                '.ps1' { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $relative @arguments }
-                                default { throw "Unsupported test target: $relative" }
-                            }
-                            if ($LASTEXITCODE -ne 0) { throw "Test failed: $key (exit $LASTEXITCODE)" }
-                        }
-                    } catch {
-                        $failedTargets.Add($key)
-                        Write-Host "FAIL $key / $_"
-                    }
-                    $seen[$key] = $true
-                }
-            }
-            Write-Host "Suite targets: $targetCount executed, $($failedTargets.Count) failed."
-            if ($failedTargets.Count) { throw ("Failed test targets: " + ($failedTargets -join ', ')) }
-        } finally {
-            [Environment]::SetEnvironmentVariable('PYTHONPATH', $previousPythonPath, 'Process')
-            $env:Path = $previousPath
-            Pop-Location
-        }
-    } elseif ($Export) {
+    if ($Export) {
         # Build from a fresh input tree. Default packages never contain local music.
         $stageDir = Join-Path $exportStageBase ('MagicStore-export-' + [Guid]::NewGuid().ToString('N'))
         $stageArgs = @('-B', (Join-Path $repo 'tools/music_build.py'), '--stage-from', $repo, '--stage-to', $stageDir)
