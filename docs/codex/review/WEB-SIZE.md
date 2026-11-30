@@ -215,11 +215,13 @@ Quick（-Jobs 1）25 个目标通过、0 失败，Godot/Node 共 1,796 项检查
 
 首屏使用现有封面的 960×540 WebP 派生图（106,516 字节）。读到前任店主的笔记后仍可查看下载进度。浏览器提前并行请求 WASM 与 core，二者就绪时启用「开门」。点击把游戏推进到标题，直接利用用户手势解锁 AudioContext。首轮官方模板验收的封面为 0.688 秒，改后的精简模板数据见后文。
 
-预览专用 JavaScriptBridge 采样读取 AudioContext、Music 和现有 UI 音效总线、当前曲目、闸门状态和可见控件位置。Chromium 158 和 Firefox 159 均用本地测试音通过七场景导航和鼠标首案。两者 AudioContext 均进入 running，下载结束后 1 秒内音乐达到 −60 dB。按钮、翻牌、盖章峰值都高于 −60 dB。前台、手账和案件间连续测得原曲进行中的音量和播放位置。三次模拟失败后，在设置内手动重试，第 4 次请求成功。调整音乐和音效到 0.29 与 0.63 后即时生效，重新加载存档仍保持。Windows Playwright WebKit 27.2 的独立最小页面没有 AudioContext 或 webkitAudioContext，WebKit 音频需在有该 API 的环境重验。iPhone 静音键和蓝牙耳机留待实机。最后一次导出实测音乐阈值时间为 Chromium 940 ms、Firefox 949 ms，两者均用鼠标完成首案，并切换七个场景。音频回执在 .tools/websize/review-audio-retry/audio.json。 统一 JSON 重试配置后重新导出，Chromium 再次通过启动和第 4 次手动重试，回执在 .tools/websize/final-retry-config/audio.json。
+预览专用 JavaScriptBridge 采样读取 AudioContext、Music 和现有 UI 音效总线、当前曲目、闸门状态和可见控件位置。Chromium 158 和 Firefox 159 均用本地测试音通过七场景导航和鼠标首案。两者 AudioContext 均进入 running，下载结束后 1 秒内音乐达到 −60 dB。按钮、翻牌、盖章峰值都高于 −60 dB。前台、手账和案件间连续测得原曲进行中的音量和播放位置。三次模拟失败后，在设置内手动重试，第 4 次请求成功。调整音乐和音效到 0.29 与 0.63 后即时生效，重新加载存档仍保持。Windows Playwright WebKit 27.2 的有头和无头最小页面均无 AudioContext、webkitAudioContext 或 OfflineAudioContext。本机 WSL 不可用。需要在有 Web Audio 的 Linux 或 macOS Playwright WebKit 环境完整复验音频。iPhone 静音键和蓝牙耳机留待实机。最后一次导出实测音乐阈值时间为 Chromium 940 ms、Firefox 949 ms，两者均用鼠标完成首案，并切换七个场景。音频回执在 .tools/websize/review-audio-retry/audio.json。 统一 JSON 重试配置后重新导出，Chromium 再次通过启动和第 4 次手动重试，回执在 .tools/websize/final-retry-config/audio.json。 [WebKit Windows 构建选项](https://github.com/WebKit/WebKit/blob/main/Source/cmake/OptionsWin.cmake#L77-L80)
 
 5 Mbps 下从前台点击工坊，等待时仍在前台，世界包挂载后自动进入工坊。单独的故障注入测试注册旧 Service Worker、放入历史 index.pck 和 index.wasm，再重载。已验证旧 Worker 注销、两个历史缓存文件移除、同源无关缓存条目及已创立存档均可访问。Chrome 证据存于 .tools/websize/slow-and-cache/。
 
-按线上相同 Content-Encoding 复测。关闭 HTTPRequest 的二次解压后，gzip 世界包在 5 Mbps 下显示 2.8 / 8.3 MB，并自动进入工坊，页面无错误。随后以最终精简模板重新导出，验证等候中点击前台会取消上一次工坊请求，再次点击工坊后只恢复新请求。清缓存和存档回归再次通过，证据在 .tools/websize/gzip-slow-and-cache/ 与 .tools/websize/review-slow/。
+按线上相同 Content-Encoding 复测。关闭 HTTPRequest 的二次解压后，gzip 世界包在 5 Mbps 下显示 2.8 / 8.3 MB，并自动进入工坊，页面无错误。随后以最终精简模板重新导出，验证等候中点击前台会取消上一次工坊请求，再次点击工坊后只恢复新请求。清缓存和存档回归再次通过，证据在 .tools/websize/gzip-slow-and-cache/ 与 .tools/websize/review-slow/。 使用最终导出另外模拟世界包连续三次 HTTP 503。实际点击纸条上的「重新下载」后第 4 次请求成功，自动进入工坊，浏览器无错误。截图与状态回执在 .tools/websize/failed-world-retry/。
+
+第二案使用 hotfix2_clicks.gd 生成且校验通过的存档，从标题界面正常载入。扣住真实塔罗包请求时点击牌面，纸条显示等待且翻牌数为零。放行后无需再点击，宝剑七牌图出现，翻牌数变为一。回执和截图在 .tools/websize/final-oracle-acceptance/。可用 tests/web/web_oracle_acceptance.py 传入本地导出、输出目录及该存档复跑。
 
 
 
@@ -255,7 +257,7 @@ Quick（-Jobs 1）25 个目标通过、0 失败，Godot/Node 共 1,796 项检查
 | IDBFS 文件记录 | 0 | 0 |
 | 已注册 Service Worker | 0 | 0 |
 
-封面低于 1 秒。标题距离 5 秒目标仍差约 10.15 秒，首屏传输距离 15 MB 仍差约 23.56 MB。核心包 gzip 约 31.11 MB，四套字体导入载荷约 22.93 MB，精简 WASM gzip 约 6.81 MB。合并清晰度改动后优先验证字体子集覆盖和中文排版，再重测首包与标题。改前采样时线上对应基线提交。本并行分支把改后线上复测留给合并发布。
+封面低于 1 秒。标题距离 5 秒目标仍差约 10.15 秒，首屏传输距离 15 MB 仍差约 23.56 MB。核心包 gzip 约 31.11 MB，四套字体导入载荷约 22.93 MB，精简 WASM gzip 约 6.81 MB。合并清晰度改动后优先验证字体子集覆盖和中文排版，再重测首包与标题。改前采样时线上对应基线提交。并行分支推送后只读核查，线上构建仍为清晰度提交 3108b4c，公开元数据未列出哈希分包。改后线上复测留给合并发布。
 
 ### 改后站点文件
 
@@ -379,7 +381,7 @@ Quick（-Jobs 1）25 个目标通过、0 失败，Godot/Node 共 1,796 项检查
 
 ## 并行分支说明
 
-本分支从 c5dadf3 开始，以最新拉取的 origin/codex/round4（3108b4c）比较。下面是分支改动的清单，共 165 个文件。清晰度工作保留给第一台电脑统一合并。
+本分支从 c5dadf3 开始，以最新拉取的 origin/codex/round4（70b7eb9）比较。下面是分支改动的清单，共 166 个文件。清晰度工作保留给第一台电脑统一合并。
 
 - 清晰度同时改到 125 个贴图 .import。以本分支的压缩模式和质量配合清晰度分支的 mipmaps，保留其 MSDF 与字体导入设置。scripts/ui/main.gd 与 scripts/ui/case_board.gd 同时包含两边改动，合并时保留清晰度的布局、字号和倍率，以及本分支的分包等候、失效请求和塔罗按需加载。docs/features.md 与 tests/suites/map.json 合并两边新增内容。
 - 结局分支若改动 main.gd 或新增结局入口，合并时一并核对存档切换、场景恢复及结局资源归包。Web 分支没有直接改动 data/story 或结局页。新增图像如采用运行时动态路径，需在最终包中逐项检查。
@@ -538,6 +540,7 @@ tests/web/deferred_packs.gd
 tests/web/export_check.py
 tests/web/runtime_resources.gd
 tests/web/web_audio_acceptance.py
+tests/web/web_oracle_acceptance.py
 tests/web/web_startup_acceptance.py
 tools/merge_pages.py
 tools/web_build.py
