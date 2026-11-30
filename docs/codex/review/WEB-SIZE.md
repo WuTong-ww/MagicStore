@@ -176,3 +176,11 @@ Playwright 1.65.2，Chrome 158.0.8127.37，无头模式，1280×720，SwiftShade
 - assets/generated_scenes/v2/slices/S05_mortar.png
 - assets/generated_scenes/v3_final/S02/day/v3r3/C.png
 - assets/generated_scenes/v3_final/style_reference.png
+
+## 第 1 步 · 运行时资源排除
+
+导出分析 project.godot、场景、脚本、主题、着色器以及运行时 JSON 路径。库存第 3 版渲染读取物品的 path 和 icon_path，原始图与 reference 字段只用于美术核验。工坊制作配置仍使用 v2 的 S05_mortar.png。公开封面与分享图由 Web 外壳单独交付。原图均留在仓库。
+
+无音乐预览的 PCK 从 62,687,528 字节降到 59,912,252 字节，减少 2,775,276 字节（4.43%）。实包没有 assets/_legacy、封面评审目录、塔罗来源清单或库存风格参考图。场景、JSON 和动态贴图的清单从进入导出的源文件生成，逐项加载实际 PCK。9 个场景、111 个 JSON、360 张贴图，加清单本身，共 481／0。公开实包冒烟 16／0。导出回执位于 .tools/r3-web/builds/preview-optimized-websize-pruned/。
+
+Quick（-Jobs 1）25 个目标通过、0 失败，Godot/Node 共 1,796 项检查、Python 26 项。Standard 与 Full 留给合并任务。

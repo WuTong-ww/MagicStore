@@ -27,35 +27,82 @@ def export_loading_font(copy,output):
         if record.nameID in names: record.string=names[record.nameID].encode(record.getEncoding(),errors='replace')
     font.flavor='woff2'; font.save(str(output)); font.close()
 def references(root):
-    found=set()
+    found = set()
+
     def visit(value):
-        if isinstance(value,str) and value.startswith('res://'): found.add(value[6:])
-        elif isinstance(value,dict):
-            for child in value.values(): visit(child)
-        elif isinstance(value,list):
-            for child in value: visit(child)
-    for path in (root/'data').rglob('*.json'):
-        if 'art' not in path.relative_to(root/'data').parts: visit(json.loads(path.read_text(encoding='utf8')))
-    for dirname in ('scripts','scenes','themes','shaders'):
-        for path in (root/dirname).rglob('*'):
-            if path.suffix in ('.gd','.tres','.tscn','.gdshader') and 'dev' not in path.parts:
-                found.update(re.findall(r'res://([^"\s\'\)]+)',path.read_text(encoding='utf8')))
+        if isinstance(value, str) and value.startswith('res://'):
+            found.add(value[6:])
+        elif isinstance(value, dict):
+            for child in value.values():
+                visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+
+    for path in (root / 'data').rglob('*.json'):
+        relative = path.relative_to(root).as_posix()
+        if relative.startswith(('data/art/', 'data/build/')) or relative == 'data/web_audio_build.json':
+            continue
+        value = json.loads(path.read_text(encoding='utf8'))
+        if relative == 'data/shop/visuals.json':
+            # The item renderer reads the selected atlas or individual sprites.
+            # The references and original sources are used by offline art QA.
+            value.pop('original_sources', None)
+            for item in value['items'].values():
+                item.pop('reference', None)
+        elif relative == 'data/ui/item_visuals.json':
+            # These are lookup candidates for the editor-only comparison gallery.
+            value.pop('legacy_atlas_paths', None)
+            value.pop('legacy_reference_paths', None)
+        visit(value)
+
+    text_paths = [root / 'project.godot']
+    for dirname in ('scripts', 'scenes', 'themes', 'shaders'):
+        text_paths.extend(path for path in (root / dirname).rglob('*')
+                          if path.suffix in ('.gd', '.tres', '.tscn', '.gdshader')
+                          and 'dev' not in path.relative_to(root).parts)
+    for path in text_paths:
+        found.update(re.findall(r'res://([^"\s\'\)]+)', path.read_text(encoding='utf8')))
     return found
-def excluded(path,optimized,refs,music):
-    name=path.as_posix()
-    if any(p.startswith('.') for p in path.parts) or path.suffix in ('.key','.pem','.env','.cfg'): return True
-    if name.startswith(('assets/_incoming/','assets/cover/','data/art/','scripts/dev/','scenes/dev/','web/icons/')) or name=='assets/ART_ASSET_MANIFEST.json': return True
-    if name.startswith('data/build/') or name=='data/web_audio_build.json': return True
-    if name.startswith('assets/audio/music/') and not music: return True
-    if name.startswith('assets/audio/music/') and isinstance(music,set):
-        original=name[:-7] if name.endswith('.import') else name
-        if original not in music: return True
-    if optimized and name=='assets/fonts/NotoSansSC.ttf': return True
-    if optimized and path.suffix=='.png':
-        candidate=(name.startswith(('assets/generated_scenes/','assets/_legacy/'))
-                   or 'reference' in path.stem or 'concept' in path.stem)
-        if candidate and name not in refs: return True
+
+
+TEXTURE_SUFFIXES = {'.png', '.webp', '.svg', '.jpg', '.jpeg'}
+DEVELOPMENT_DATA = {'assets/ART_ASSET_MANIFEST.json', 'assets/oracle/rws/provenance.json',
+                    'data/web_audio_build.json', 'data/shop/economic_validation.json'}
+
+
+def excluded(path, optimized, refs, music):
+    name = path.as_posix()
+    if any(p.startswith('.') for p in path.parts) or path.suffix in ('.key','.pem','.env','.cfg'):
+        return True
+    if (name.startswith(('assets/_incoming/', 'assets/cover/', 'data/art/', 'data/build/',
+                         'scripts/dev/', 'scenes/dev/', 'web/icons/'))
+            or name in DEVELOPMENT_DATA):
+        return True
+    if name.startswith('assets/audio/music/'):
+        original = name.removesuffix('.import')
+        return not music or isinstance(music, set) and original not in music
+    if optimized and name.startswith('assets/'):
+        if name == 'assets/fonts/NotoSansSC.ttf':
+            return True
+        if name.startswith('assets/_legacy/') or path.suffix.lower() in TEXTURE_SUFFIXES:
+            return name not in refs
     return False
+
+
+def write_runtime_check(path, stage, refs):
+    # Pass a source inventory to the test instead of discovering it in the pack,
+    # so an export filter that silently drops a whole directory still fails.
+    scene_paths = {file.relative_to(stage).as_posix() for file in (stage / 'scenes').rglob('*.tscn')}
+    data_paths = {file.relative_to(stage).as_posix() for file in (stage / 'data').rglob('*.json')}
+    optional = {'assets/ui/title_calligraphy.png', 'assets/fonts/NotoSansSC.ttf'}
+    texture_paths = {name for name in refs if name.startswith('assets/') and
+                     Path(name).suffix.lower() in TEXTURE_SUFFIXES and name not in optional}
+    path.write_text(json.dumps({'version': 1, 'scenes': sorted(scene_paths),
+                                'data': sorted(data_paths), 'textures': sorted(texture_paths)}),
+                    encoding='utf8')
+
+
 def safe_reset(path):
     target=path.resolve(); expected=(ROOT/'.tools/r3-web/builds').resolve()
     assert target != expected and expected in target.parents, 'Build target must remain inside this task workspace'
@@ -159,6 +206,11 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
         pack_args=['--main-pack',str(output/'index.pck'),'--script',str(ROOT/'tests/export/r3_web_pack.gd')]
         if music: pack_args+=['--','--expect-music']
         stages.append(run_engine(engine,pack_root,env,'pack-smoke',pack_args,area))
+        runtime_inventory=area/'runtime-inventory.json'
+        write_runtime_check(runtime_inventory,stage,refs)
+        resource_args=['--main-pack',str(output/'index.pck'),'--script',
+                       str(ROOT/'tests/web/runtime_resources.gd'),'--',str(runtime_inventory)]
+        stages.append(run_engine(engine,pack_root,env,'runtime-resources',resource_args,area))
     shutil.copy2(str(ROOT/'web/wheel-focus.js'),str(output/'wheel-focus.js'))
     export_loading_font(copy,output/'loading.woff2')
     web_cover.copy_public_files(output)
