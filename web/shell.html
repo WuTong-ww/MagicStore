@@ -47,6 +47,11 @@
     const configuration = $GODOT_CONFIG;
     configuration.persistentPaths = $R3_PERSISTENT_PATHS;
     const engine = new Engine(configuration);
+    // Keep the declared cover icons when Godot applies its desktop window icon.
+    const coverIcons = new MutationObserver(() => {
+      for (const icon of document.head.querySelectorAll('link[rel="icon"][href^="blob:"]')) icon.remove();
+    });
+    coverIcons.observe(document.head,{childList:true,subtree:true,attributes:true,attributeFilter:['href']});
     const canvas = document.getElementById('canvas');
     MagicStoreWheel.install(canvas);
     const loading = document.getElementById('loading');
