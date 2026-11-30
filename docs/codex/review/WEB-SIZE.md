@@ -1,0 +1,178 @@
+# 网页瘦身与启动验收
+
+## 第 0 步 · 改前基线
+
+2026-12-01，工作树 D:/MagicStore-websize，分支 codex/r4-websize。git fetch 后与 origin/codex/round4 的差为 0／0，源码在 c5dadf3c140add462f250ded68b35c6a2fb89370，导出回执确认工作树干净。执行：
+
+~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/export-web.ps1 -Variant preview -Attempt websize-before-retry
+~~~
+
+这里使用当前默认导出作为基线。它已经应用第三轮的排除及 76 项较大的 PNG 有损导入。-Baseline 开关会撤销这些既有优化，因此选择线上工作流使用的默认模式。该电脑未配置 WEB_AUDIO_KEY，四首授权曲目也未在工作树解出，本地基线无 BGM，音效照常打包。线上同提交带 BGM，单独测量响应头。
+
+首次隔离导入在字体导入时以 0xC0000005 退出。新目录重试后导入、导出、实包冒烟全部通过，实包 16／0，无 Godot 错误。构建及日志在 .tools/r3-web/builds/preview-optimized-websize-before-retry/，首次失败日志在 .tools/r3-web/builds/preview-optimized-websize-before/import.log。
+
+### 本地导出文件
+
+原始大小及离线生成的 gzip 6／Brotli 5 大小均以字节计。完整站点原始 104,490,769 字节，其中分享图和许可证随站点交付。传输量使用下方 Chrome 实测。
+
+| 文件 | 原始 | gzip | Brotli |
+| --- | ---: | ---: | ---: |
+| .nojekyll | 0 | 20 | 1 |
+| build-info.json | 4,180 | 1,655 | 1,505 |
+| capsule_1200x630.png | 1,388,799 | 1,388,909 | 1,388,807 |
+| favicon-180.png | 13,627 | 13,559 | 13,591 |
+| favicon-32.png | 1,780 | 1,803 | 1,784 |
+| favicon-512.png | 40,398 | 39,543 | 39,928 |
+| index.audio.position.worklet.js | 2,973 | 1,167 | 1,102 |
+| index.audio.worklet.js | 7,298 | 2,204 | 2,104 |
+| index.html | 4,491 | 2,191 | 1,930 |
+| index.js | 315,759 | 78,637 | 74,708 |
+| index.pck | 62,687,528 | 60,984,598 | 60,743,679 |
+| index.png | 21,443 | 19,338 | 19,636 |
+| index.wasm | 37,700,666 | 9,436,629 | 7,747,498 |
+| licenses/GODOT-COPYRIGHT.txt | 102,157 | 29,821 | 27,970 |
+| licenses/GODOT-LICENSE.txt | 1,169 | 710 | 666 |
+| licenses/KENNEY-LICENSE.txt | 574 | 336 | 296 |
+| licenses/LongCang-OFL.md | 4,389 | 1,961 | 1,790 |
+| licenses/LXGWWenKai-OFL.txt | 5,265 | 2,338 | 2,161 |
+| licenses/MidnightNumeric-OFL.txt | 5,171 | 2,292 | 2,117 |
+| licenses/third-party.md | 22,249 | 10,260 | 9,283 |
+| licenses/ZhiMangXing-OFL.md | 4,396 | 1,971 | 1,799 |
+| loading.woff2 | 19,272 | 19,300 | 19,272 |
+| loading_1920x1080.webp | 376,764 | 376,897 | 376,769 |
+| square_1024.png | 1,759,445 | 1,758,814 | 1,759,453 |
+| wheel-focus.js | 976 | 456 | 408 |
+
+### 公开预览响应
+
+对 [同提交的 GitHub Pages 预览](https://wutong-ww.github.io/MagicStore/preview/) 请求 HEAD，发送 Accept-Encoding: gzip, br。下列为源站响应头，四项均返回 200 和 Vary: Accept-Encoding。build-info.json 确认提交 c5dadf3、music_included=true。
+
+| 文件 | Content-Encoding | Content-Length（字节） |
+| --- | --- | ---: |
+| index.wasm | gzip | 9,575,393 |
+| index.pck | gzip | 71,751,059 |
+| index.js | gzip | 79,384 |
+
+### Playwright + Chrome 冷启动
+
+测量工具是 tools/web_size_measure.py，依赖 brotli、Pillow、Playwright 和本机 Chrome。导出成功后运行：
+
+~~~powershell
+python -B tools/web_size_measure.py .tools/r3-web/builds/preview-optimized-websize-before-retry/output .tools/websize/repeat
+~~~
+
+Playwright 1.65.2，Chrome 158.0.8127.37，无头模式，1280×720，SwiftShader WebGL。每轮创建独立浏览器上下文，CDP 禁用 HTTP 缓存，配置 50 Mbps 双向吞吐、0 ms 附加延迟。环回服务提供预压缩 gzip 6 文件和 Cache-Control: no-store。时钟以导航开始为零。封面取 Chromium Element Timing。标题取外壳撤下后的双帧绘制标记，并逐轮核对标题截图。点击取实际在「新的一天」发出鼠标点击的时间，有命名弹窗响应，受截图和自动化开销影响，是可点击时间的上界。传输量为 CDP 已完成网络请求的 encodedDataLength 总和。
+
+| 冷启动 | 封面（秒） | Godot 标题（秒） | 点击生效的点击时刻（秒） | 传输（字节） |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 0.744 | 32.100 | 32.873 | 70,943,826 |
+| 2 | 0.236 | 25.479 | 26.302 | 70,943,826 |
+| 3 | 0.196 | 28.499 | 29.046 | 70,943,826 |
+| 中位数 | 0.236 | 28.499 | 29.046 | 70,943,826 |
+
+浏览器三轮均没有 JavaScript 页面异常。Cache Storage 没有缓存名或条目，占用 0 字节。IndexedDB 浏览器估算 73,728 字节，IDBFS 数据库 /userfs/MagicStorePreviewR3 的 FILE_DATA 有 0 条记录。点击只打开命名对话框。外壳禁用 PWA，导出无 Service Worker 脚本或 Web App Manifest，浏览器注册和 controller 都为空。已保留每轮封面、标题、点击结果截图与 timings.json，位于 .tools/websize/before-chrome/chrome-{1,2,3}/。尺寸及全量 PCK 目录表见同级 sizes.json。
+
+首次下载目标差距为 55.94 MB（按 15 MB 计算），标题目标差距为 23.50 秒（按中位数与 5 秒计算）。核心包、字体与 WASM 是接下来的主要体积项。并行分支依任务约定跳过游戏字体子集化。
+
+### PCK 可见资源
+
+从实际导出的 PCK 目录读取，并由 .import remap 归回源路径。目录大小合计的是导入载荷、remap 和原始文件字节，包头、目录和对齐不计入目录小计。字体为 LXGWWenKai-Regular、LongCang-Regular、ZhiMangXing-Regular、MidnightNumeric-Regular。NotoSansSC 已由旧构建排除。黑盒包内无 BGM，标题入店风铃和 UI 音效在 assets/audio/ui。活动场景主要来自 runtime/v3_final，另有 runtime/v2 回退、runtime/title 图层、v2 工坊切片以及历史美术出处。78 张牌面在 assets/oracle/rws。
+
+| 源目录（前 30） | 载荷（字节） |
+| --- | ---: |
+| assets/fonts | 22,930,780 |
+| assets/oracle | 17,614,186 |
+| assets/portraits | 5,815,408 |
+| assets/ui | 5,474,507 |
+| assets/generated_scenes/runtime | 3,168,872 |
+| assets/past_lives | 1,745,628 |
+| assets/items | 1,400,545 |
+| data/cases | 682,617 |
+| scripts/divination | 374,252 |
+| assets/generated_scenes/v2 | 373,439 |
+| assets/generated_scenes/v3_final | 370,764 |
+| assets/_legacy | 367,823 |
+| scripts/ui | 366,108 |
+| assets/audio | 271,081 |
+| scripts/people | 264,610 |
+| scripts/shop | 211,746 |
+| assets | 150,558 |
+| data/people | 144,427 |
+| data/ui | 108,915 |
+| data/shop | 105,937 |
+| scripts/providers | 84,785 |
+| scripts/core | 82,800 |
+| data/oracle | 74,993 |
+| scripts/learning | 53,305 |
+| data/learning | 46,701 |
+| data | 46,313 |
+| scripts/story | 40,103 |
+| .godot | 35,564 |
+| scripts/presentation | 30,236 |
+| scripts/save | 27,723 |
+
+| 源资源（前 30） | 导入载荷（字节） | 实包导入格式 |
+| --- | ---: | --- |
+| assets/fonts/LXGWWenKai-Regular.ttf | 16,374,420 | .fontdata |
+| assets/fonts/LongCang-Regular.ttf | 3,651,258 | .fontdata |
+| assets/fonts/ZhiMangXing-Regular.ttf | 2,886,549 | .fontdata |
+| assets/ui/cover.webp | 1,433,072 | .ctex，WebP 无损 |
+| assets/generated_scenes/v2/slices/S05_mortar.png | 373,240 | .ctex，WebP 有损 |
+| assets/past_lives/v3/era2.png | 338,272 | .ctex，WebP 有损 |
+| assets/_legacy/a2/inventory-atlas-v2.png | 329,284 | .ctex，WebP 有损 |
+| assets/past_lives/v3/era3.png | 314,518 | .ctex，WebP 有损 |
+| assets/oracle/rws/pentacles_13.webp | 311,952 | .ctex，WebP 无损 |
+| assets/portraits/past_life_scene.png | 304,632 | .ctex，WebP 无损 |
+| assets/past_lives/v3/era2_native.png | 294,006 | .ctex，WebP 有损 |
+| assets/oracle/rws/lovers.webp | 293,684 | .ctex，WebP 无损 |
+| assets/oracle/rws/pentacles_10.webp | 292,812 | .ctex，WebP 无损 |
+| assets/oracle/rws/empress.webp | 291,476 | .ctex，WebP 无损 |
+| assets/oracle/rws/sun.webp | 291,248 | .ctex，WebP 无损 |
+| assets/oracle/rws/emperor.webp | 285,572 | .ctex，WebP 无损 |
+| assets/past_lives/v3/era1.png | 282,114 | .ctex，WebP 有损 |
+| assets/oracle/rws/hierophant.webp | 275,832 | .ctex，WebP 无损 |
+| assets/oracle/rws/justice.webp | 274,626 | .ctex，WebP 无损 |
+| assets/ui/material_v3/paper_tag.png | 273,082 | .ctex，WebP 有损 |
+| assets/oracle/rws/temperance.webp | 272,216 | .ctex，WebP 无损 |
+| assets/oracle/rws/pentacles_9.webp | 270,860 | .ctex，WebP 无损 |
+| assets/past_lives/v3/era3_native.png | 270,352 | .ctex，WebP 有损 |
+| assets/oracle/rws/wheel.webp | 268,532 | .ctex，WebP 无损 |
+| assets/generated_scenes/runtime/v3_final/S01/day/v3r3/C.png | 268,428 | .ctex，WebP 有损 |
+| assets/oracle/rws/judgement.webp | 267,860 | .ctex，WebP 无损 |
+| assets/oracle/rws/world.webp | 265,322 | .ctex，WebP 无损 |
+| assets/oracle/rws/wands_13.webp | 263,898 | .ctex，WebP 无损 |
+| assets/generated_scenes/runtime/v3_final/S07/day/v3r3_selected/B_all.png | 262,898 | .ctex，WebP 有损 |
+| assets/oracle/rws/cups_6.webp | 261,304 | .ctex，WebP 无损 |
+
+导出中的场景源图清单
+
+- assets/generated_scenes/runtime/title/S01_hanging_sign.png
+- assets/generated_scenes/runtime/title/S01_tree_canopy.png
+- assets/generated_scenes/runtime/title/S01_window_glow.png
+- assets/generated_scenes/runtime/v3_final/S01/closed/v3r3/C.png
+- assets/generated_scenes/runtime/v3_final/S01/day/v3r3/C.png
+- assets/generated_scenes/runtime/v3_final/S01/night/v3r3/C.png
+- assets/generated_scenes/runtime/v3_final/S02/day/v3r3/C.png
+- assets/generated_scenes/runtime/v3_final/S02/night/v3r3/C.png
+- assets/generated_scenes/runtime/v3_final/S03/day/v3r3_subset/B_all.png
+- assets/generated_scenes/runtime/v3_final/S03/day/v3r3_subset/layers/sofa_mask.png
+- assets/generated_scenes/runtime/v3_final/S03/night/v3r3_subset/B_all.png
+- assets/generated_scenes/runtime/v3_final/S03/night/v3r3_subset/layers/sofa_mask.png
+- assets/generated_scenes/runtime/v3_final/S04/day_closed/v3r3_subset/B_all.png
+- assets/generated_scenes/runtime/v3_final/S04/day_closed/v3r3_subset/layers/door_closed.png
+- assets/generated_scenes/runtime/v3_final/S04/day_open/v3r2/C.png
+- assets/generated_scenes/runtime/v3_final/S04/night_closed/v3r3_subset/B_all.png
+- assets/generated_scenes/runtime/v3_final/S04/night_closed/v3r3_subset/layers/door_closed.png
+- assets/generated_scenes/runtime/v3_final/S04/night_open/v3r2/C.png
+- assets/generated_scenes/runtime/v3_final/S05/day/v3r2/C.png
+- assets/generated_scenes/runtime/v3_final/S05/night/v3r2/C.png
+- assets/generated_scenes/runtime/v3_final/S06/day/v3r3/C.png
+- assets/generated_scenes/runtime/v3_final/S06/night/v3r3/C.png
+- assets/generated_scenes/runtime/v3_final/S07/day/v3r3_selected/B_all.png
+- assets/generated_scenes/runtime/v3_final/S07/day/v3r3_selected/layers/water_mask.png
+- assets/generated_scenes/runtime/v3_final/S07/night/v3r3_selected/B_all.png
+- assets/generated_scenes/runtime/v3_final/S07/night/v3r3_selected/layers/water_mask.png
+- assets/generated_scenes/v2/slices/S05_mortar.png
+- assets/generated_scenes/v3_final/S02/day/v3r3/C.png
+- assets/generated_scenes/v3_final/style_reference.png
