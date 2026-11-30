@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "generation": {
     "a": {
       "tool": "image_gen.imagegen",
@@ -18,17 +18,61 @@
   },
   "composition": {
     "script": "tools/cover/make_title.py",
-    "script_sha256": "c9d85436983e0e6185a9dd51ff8fc3f4c31be9219465425190b2dca713515bdb",
+    "script_sha256": "2bc6c3eb758c37b5415f0fd39198711141854d89ae45bf131ee02d9cb81c74a3",
     "layout": "tools/cover/title_layout.json",
     "layout_sha256": "a93aa72a6489d8863903107136437dc831ddadcc6eabf33e5812d8d202ce0ab2",
-    "favicon_source": "assets/cover/square_1024.png",
-    "favicon_source_sha256": "e78edd05cc6a467e7f2047b17f5edb7b3d63501c17d75a0527a19155ecd115b1",
+    "favicon_source": "assets/cover/favicon_master.png",
+    "favicon_source_sha256": "e51a538958c61b122bf5ddfb3c5c9b15ae5185a2a11460834fa811ca2d6221f6",
     "favicon_filter": "Lanczos",
-    "favicon_processor": "Pillow 11.3.0"
+    "favicon_processor": "Pillow 11.3.0",
+    "typography": "data/ui/cover_typography.json",
+    "typography_sha256": "bdd5feb5f12485c5413213bf6a77de7a51a89480a6c0cf78d5bf654bb36d7e3f",
+    "processor": "tools/cover/staggered_title.py",
+    "processor_sha256": "f746fd0b3bc41dffb44fafcb0a5eae579e17a3cc9e0d89473e43486196984c94"
   },
   "assets": [
     {
       "path": "assets/cover/capsule_1200x630.png",
+      "sha256": "a02d86abbdf2a98ce7b97f7d4addf9264fd6d6dc5b921eeb4a4974baa9e4b16b",
+      "dim": [
+        1200,
+        630
+      ],
+      "version": 2,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/capsule_1200x630.webp",
+      "sha256": "ac5e184645ec46b5a3a6041852db5607143936765e8bb55bad4c26cf839269b8",
+      "dim": [
+        1200,
+        630
+      ],
+      "version": 2,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/capsule_630x500.png",
+      "sha256": "d29decb5a76cf43cc6fddc365cf1f4c3664670b2a1ff1faf677c95c323118c39",
+      "dim": [
+        630,
+        500
+      ],
+      "version": 2,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/capsule_630x500.webp",
+      "sha256": "d05adda4794fbd5d5560a5be4c70c1ed1f53b9645aacca803511531a33e654f4",
+      "dim": [
+        630,
+        500
+      ],
+      "version": 2,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/compare/legacy/capsule_1200x630.png",
       "sha256": "a8849f6a6cf1a91ef98d359045830aa24d24b1ebc09bb4a723c0ad189e165f6f",
       "dim": [
         1200,
@@ -38,7 +82,7 @@
       "recipe": "layout"
     },
     {
-      "path": "assets/cover/capsule_1200x630.webp",
+      "path": "assets/cover/compare/legacy/capsule_1200x630.webp",
       "sha256": "e95062184c1b4ad2aba02a28fe36f89a1dc6d3df1fd521c6d5c703b8abf2494c",
       "dim": [
         1200,
@@ -48,7 +92,7 @@
       "recipe": "layout"
     },
     {
-      "path": "assets/cover/capsule_630x500.png",
+      "path": "assets/cover/compare/legacy/capsule_630x500.png",
       "sha256": "62058eeb564a48fd86cad01c716a0822c7f0b8e0b8fb7f4135fea88271ee83e5",
       "dim": [
         630,
@@ -58,11 +102,71 @@
       "recipe": "layout"
     },
     {
-      "path": "assets/cover/capsule_630x500.webp",
+      "path": "assets/cover/compare/legacy/capsule_630x500.webp",
       "sha256": "cd81e3f721b3a96d250d6a1d2c004917cfc01c736beb6cdbc7adefb3dad29efc",
       "dim": [
         630,
         500
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/compare/legacy/loading_1920x1080.png",
+      "sha256": "6759fdd63a3eb2e0cd3cde0719463fd1fc32d054efa22d6031fb66ef24155b35",
+      "dim": [
+        1920,
+        1080
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/compare/legacy/loading_1920x1080.webp",
+      "sha256": "fd6204303af6787b95a8c17a3f89752c5705bfe53a2271dc8d8c3b3a300e6291",
+      "dim": [
+        1920,
+        1080
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/compare/legacy/square_1024.png",
+      "sha256": "e78edd05cc6a467e7f2047b17f5edb7b3d63501c17d75a0527a19155ecd115b1",
+      "dim": [
+        1024,
+        1024
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/compare/legacy/square_1024.webp",
+      "sha256": "51aea744f0b189a511249a06b8cff3316b292c0190216767b6d55c492732bb4b",
+      "dim": [
+        1024,
+        1024
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/compare/legacy/title_zhimangxing.png",
+      "sha256": "7af01ab88eea4cb415a60610bf06d222a945342dce5acb971fc31ced9175d5b6",
+      "dim": [
+        1600,
+        359
+      ],
+      "version": 1,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/compare/legacy/title_zhimangxing.webp",
+      "sha256": "92b749d8e03bf0b05d7c388745860a6fcdb5219ff2915a0a3d801f3e9b9d1981",
+      "dim": [
+        1600,
+        359
       ],
       "version": 1,
       "recipe": "layout"
@@ -128,6 +232,26 @@
       "recipe": "layout"
     },
     {
+      "path": "assets/cover/favicon_master.png",
+      "sha256": "e51a538958c61b122bf5ddfb3c5c9b15ae5185a2a11460834fa811ca2d6221f6",
+      "dim": [
+        1024,
+        1024
+      ],
+      "version": 2,
+      "recipe": "layout"
+    },
+    {
+      "path": "assets/cover/favicon_master.webp",
+      "sha256": "e819f5d7bac90d04b2ff06486b3118a381d63dfebfc2e5b947273f95aa0cdd96",
+      "dim": [
+        1024,
+        1024
+      ],
+      "version": 2,
+      "recipe": "layout"
+    },
+    {
       "path": "assets/cover/key_art_a_2560x1440.png",
       "sha256": "4e0db36b92ad453da2e8c9d85f99619d64ec9941a1bc3a3ae3172fb1c0f8bc1b",
       "dim": [
@@ -169,22 +293,22 @@
     },
     {
       "path": "assets/cover/loading_1920x1080.png",
-      "sha256": "6759fdd63a3eb2e0cd3cde0719463fd1fc32d054efa22d6031fb66ef24155b35",
+      "sha256": "978548c9ae48c020ad40f9c56a5c400f244f594f195bd41e8bdddfa63519ec65",
       "dim": [
         1920,
         1080
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "layout"
     },
     {
       "path": "assets/cover/loading_1920x1080.webp",
-      "sha256": "fd6204303af6787b95a8c17a3f89752c5705bfe53a2271dc8d8c3b3a300e6291",
+      "sha256": "9653cfe5231aadffc83fd15093bcbbe7ec244c21962e0c1de0be50889fa66b58",
       "dim": [
         1920,
         1080
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "layout"
     },
     {
@@ -209,42 +333,42 @@
     },
     {
       "path": "assets/cover/review/capsule_1200x630_300w.png",
-      "sha256": "95b55d2b3193ba97629244ab61adbd2ec21c86b323c0b1b35fcbd122386b7363",
+      "sha256": "bf0d38f700c9c03249c49896bc86a7af2c3d39133570991067d67a7334eab933",
       "dim": [
         300,
         158
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "layout"
     },
     {
       "path": "assets/cover/review/capsule_1200x630_300w.webp",
-      "sha256": "c73bd5112f9fb6fd33d7b37320f2915cb18e42ee303eafe02660d0beb1f0195e",
+      "sha256": "2f6175c17157b13838b7ca192c957b9d20018af0de1e09e6ac07a6b152408839",
       "dim": [
         300,
         158
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "layout"
     },
     {
       "path": "assets/cover/review/capsule_630x500_300w.png",
-      "sha256": "7416afc377a7252aeafac0364b3ae4e499d4e2ccef7dfc9234f9d114f1228a17",
+      "sha256": "d9719281b92733b1bc487620a0b1484add4a714d0e6a0967c475b5e800491e0a",
       "dim": [
         300,
         238
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "layout"
     },
     {
       "path": "assets/cover/review/capsule_630x500_300w.webp",
-      "sha256": "879a41e3eda66f54be7d31f2f529b0c1aa3fd42bfb9ee085accb3661b5fe2478",
+      "sha256": "e5f84ca33d317daadca1c1f406b97cea67bf13eac55765a6d6471706fefa4268",
       "dim": [
         300,
         238
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "layout"
     },
     {
@@ -269,22 +393,22 @@
     },
     {
       "path": "assets/cover/review/loading_1920x1080_300w.png",
-      "sha256": "1be27a9131f57fb0ad68b876e084b70e56d72c944b45d444da6ffbaf53c6c2ca",
+      "sha256": "fecb42fdfb54c5fe0bab61e0cced91e52ccbe865c9426931ac471e3b51ab124e",
       "dim": [
         300,
         169
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "layout"
     },
     {
       "path": "assets/cover/review/loading_1920x1080_300w.webp",
-      "sha256": "350694e56da66bebb33db94086fb9e3d10392d1a9cdaf7f849d63fe2f527c37f",
+      "sha256": "b5b6c9a0bf6862b102a3e353d8d20e0529424443fc478550fb4b22497e638e00",
       "dim": [
         300,
         169
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "layout"
     },
     {
@@ -369,22 +493,22 @@
     },
     {
       "path": "assets/cover/review/square_1024_300w.png",
-      "sha256": "f2e1e308258a700989c68b063f4408a55c1a4f421fc40e15ba4040e11cef5431",
+      "sha256": "63f26d6e27c6aa0c14f2ae672e66c60b6dd2498875ef73e72557c4b7fc9d9017",
       "dim": [
         300,
         300
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "layout"
     },
     {
       "path": "assets/cover/review/square_1024_300w.webp",
-      "sha256": "d7b5e3e6b67cef0c48027c72cdf057f5e1a3ff15a5f1e3399cabc234b6cfd811",
+      "sha256": "374642d24d208e61ad49d553c63cedb348f59ac3ec3d23ea9ac0fb03af3fc73f",
       "dim": [
         300,
         300
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "layout"
     },
     {
@@ -429,42 +553,42 @@
     },
     {
       "path": "assets/cover/review/thumbnails_300w.png",
-      "sha256": "97bd23b69f486f6269fdd55df3842287cba170bfa80498dc04ecba0c1c34d74b",
+      "sha256": "6c1bb4131d878e93345c61a338b2c4822f920399ae5111346950bc1ec785649a",
       "dim": [
         1320,
         660
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "layout"
     },
     {
       "path": "assets/cover/review/thumbnails_300w.webp",
-      "sha256": "291f6dbc8ff4fb4d5762653ee0a32c5252ca183b444a18951a1a2bc2f4a48720",
+      "sha256": "a78ae5613de7bbb25dd781e0bce546c8e1c4313f7a9dd6122ba1f1bad7c2f814",
       "dim": [
         1320,
         660
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "layout"
     },
     {
       "path": "assets/cover/square_1024.png",
-      "sha256": "e78edd05cc6a467e7f2047b17f5edb7b3d63501c17d75a0527a19155ecd115b1",
+      "sha256": "ace019715e818fd657c7ae548f80c75e77abb6f78a9438265a0d6e1f1320a0bb",
       "dim": [
         1024,
         1024
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "layout"
     },
     {
       "path": "assets/cover/square_1024.webp",
-      "sha256": "51aea744f0b189a511249a06b8cff3316b292c0190216767b6d55c492732bb4b",
+      "sha256": "7d07453a7e516c42fa5722eeb7d3c5d99dbb697bbdb5e33ad92c4bd3d700526b",
       "dim": [
         1024,
         1024
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "layout"
     },
     {
@@ -509,22 +633,22 @@
     },
     {
       "path": "assets/cover/title_zhimangxing.png",
-      "sha256": "7af01ab88eea4cb415a60610bf06d222a945342dce5acb971fc31ced9175d5b6",
+      "sha256": "c330ccdf65a2f585df134c8ec0897a979192b9502e078d35fedaabb63f0e54f5",
       "dim": [
         1600,
-        359
+        988
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "layout"
     },
     {
       "path": "assets/cover/title_zhimangxing.webp",
-      "sha256": "92b749d8e03bf0b05d7c388745860a6fcdb5219ff2915a0a3d801f3e9b9d1981",
+      "sha256": "e387e5b3b53872b1e71d4b1b0b16a642ca73490634d5567b9dd4645b5063c83b",
       "dim": [
         1600,
-        359
+        988
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "layout"
     },
     {
@@ -548,33 +672,33 @@
       "recipe": "layout"
     },
     {
-      "path": "web/icons/favicon-180.png",
-      "sha256": "3a6ab4f9646b289ced40826ce0ad277bfbe259a4880561a931ec2182129d174f",
-      "dim": [
-        180,
-        180
-      ],
-      "version": 1,
-      "recipe": "favicon"
-    },
-    {
       "path": "web/icons/favicon-32.png",
-      "sha256": "5b7b95c8fa5e4211800c9da0b4c6dda183e84974978b66bdcd99a0c78ec66e91",
+      "sha256": "c9363e3fa02ebf9c3958310e864943b06eaabcfb9ce980820f508d71c64237b0",
       "dim": [
         32,
         32
       ],
-      "version": 1,
+      "version": 2,
+      "recipe": "favicon"
+    },
+    {
+      "path": "web/icons/favicon-180.png",
+      "sha256": "441a1a617a82f920fa604b40e28f4e608f3c6f0ef202b3dce06afb02a7722d8a",
+      "dim": [
+        180,
+        180
+      ],
+      "version": 2,
       "recipe": "favicon"
     },
     {
       "path": "web/icons/favicon-512.png",
-      "sha256": "b6691db4a8077075eb9935b306c0b75097f08a4e5f43891e2b9f1625d164768a",
+      "sha256": "2660f7a831c87580766d03a72a76ef887943604e0bd53036e4797b2b5d009a5b",
       "dim": [
         512,
         512
       ],
-      "version": 1,
+      "version": 2,
       "recipe": "favicon"
     },
     {

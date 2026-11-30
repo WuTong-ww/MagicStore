@@ -19,7 +19,7 @@
   },
   "copy": {
     "title": "零点杂货铺",
-    "subtitle": "灯还没亮，故事正要开始。",
+    "subtitle": "客人带来的，是一段还没说完的故事",
     "missing_assets": "开场素材尚未准备完成，当前画面不作正式美术验收。",
     "no_saves": "还没有可继续的存档，先开启一家新店吧。",
     "name_prompt": "给这家小店起个名字",
@@ -42,9 +42,9 @@
       "tooltip": "选择存档继续原来的故事",
       "rect": [
         430,
-        330,
+        565,
         440,
-        124
+        110
       ]
     },
     {
@@ -53,9 +53,9 @@
       "tooltip": "新建独立存档，已有进度仍保留",
       "rect": [
         930,
-        330,
+        565,
         440,
-        124
+        110
       ]
     },
     {
@@ -64,9 +64,9 @@
       "tooltip": "调整接口、声音与动态偏好",
       "rect": [
         430,
-        478,
+        710,
         440,
-        124
+        110
       ]
     },
     {
@@ -75,24 +75,24 @@
       "tooltip": "查看制作与资源信息",
       "rect": [
         930,
-        478,
+        710,
         440,
-        124
+        110
       ]
     }
   ],
   "layout": {
     "title_rect": [
-      430,
-      60,
-      960,
-      210
+      470,
+      20,
+      500,
+      290
     ],
     "subtitle_rect": [
-      1505,
-      188,
-      385,
-      62
+      664,
+      440,
+      900,
+      70
     ],
     "notice_rect": [
       230,
@@ -118,8 +118,8 @@
       1200,
       800
     ],
-    "title_font": 128,
-    "subtitle_font": 25,
+    "title_font": 230,
+    "subtitle_font": 44,
     "menu_font": 34,
     "body_font": 24,
     "notice_font": 21,
@@ -127,15 +127,15 @@
     "gap": 16,
     "button_height": 64,
     "name_length": 32,
-    "title_color": "#f7eedb",
-    "ink_grain_strength": 0.13,
+    "title_color": "#F6EAD0",
+    "ink_grain_strength": 0,
     "text_color": "#f1dfbf",
     "disabled_text_color": "#c7b497",
     "fallback_color": "#302d32",
-    "title_shadow_color": "#253029",
+    "title_shadow_color": "#140C06",
     "title_shadow_offset": [
-      2,
-      3
+      6,
+      10
     ]
   },
   "motion": {

@@ -27,6 +27,16 @@ func run() -> void:
 	var before: Dictionary = game.snapshot()
 	var config: Dictionary = Config.load_config()
 	check(not config.is_empty(),"new cover configuration passes its strict validator")
+	var typography := preload("res://scripts/ui/cover_typography.gd")
+	var style: Dictionary = typography.load_config()
+	check(not style.is_empty(),"shared typography JSON is validated")
+	for mutation: String in ["palette","font","angle","bounds"]:
+		var malformed := style.duplicate(true)
+		if mutation == "palette": malformed.palette = "missing"
+		elif mutation == "font": malformed.runtime_subtitle_font = "assets/../private.ttf"
+		elif mutation == "angle": malformed.seal.angle = INF
+		else: malformed.game.rects[1][0] = 1920
+		check(not typography.valid(malformed),"typography rejects malformed "+mutation)
 	if config.is_empty():
 		quit(1)
 		return
@@ -51,7 +61,8 @@ func run() -> void:
 	await settle()
 	var title: Control = main.title_control
 	check(title.config.version == 2 and title.visible,"normal startup uses the cover presentation")
-	check(title.title_visual is Label and title.title_visual.text == title.config.copy.title,"five Chinese title characters are dynamic text")
+	check(title.title_visual is Label and title.title_secondary is Label and title.title_visual.text+title.title_secondary.text == title.config.copy.title,"five Chinese title characters are two live text lines")
+	check(title.title_subtitle.get_theme_font("font").resource_path == "res://assets/fonts/LongCang-Regular.ttf","subtitle uses the supplied Long Cang face")
 	check(title.title_visual.get_theme_font("font").resource_path == title.config.assets.font,"the title uses the registered Zhi Mang Xing font")
 	var background: TextureRect = title.native_art_root.get_child(0)
 	check(background.texture != null and background.texture.resource_path == title.config.assets.background,"the actual title texture is the supplied B artwork")
@@ -65,12 +76,16 @@ func run() -> void:
 		await settle()
 		var viewport := Rect2(Vector2.ZERO,Vector2(root.size))
 		var heading: Rect2 = title.title_visual.get_global_rect()
+		var second: Rect2 = title.title_secondary.get_global_rect()
+		var subtitle: Rect2 = title.title_subtitle.get_global_rect()
+		check(viewport.encloses(second) and viewport.encloses(subtitle),"both lines and caption remain visible")
+		check(second.position.x > heading.position.x and second.position.y > heading.position.y and second.position.y < heading.end.y,"the second line is offset right and overlaps the first line's vertical span")
 		check(title.title_visual.size == Vector2(config.layout.title_rect[2],config.layout.title_rect[3]),"title line keeps its configured box after font layout")
 		check(viewport.encloses(heading),"title is inside "+str(root.size))
 		var rectangles: Array[Rect2] = []
 		for button: Button in title.buttons.values():
 			var rectangle := button.get_global_rect()
-			check(viewport.encloses(rectangle) and not heading.intersects(rectangle),"menu and title have separate visible bounds / "+button.text)
+			check(viewport.encloses(rectangle) and not heading.intersects(rectangle) and not second.intersects(rectangle) and not subtitle.intersects(rectangle),"menu and complete title have separate visible bounds / "+button.text)
 			var scale: Vector2 = Readability.css_scale(button)
 			check(button.get_theme_font_size("font_size")*scale.y >= float(metrics.button_font) and button.size.y*scale.y+1 >= float(metrics.button_height),"menu text and hit area are physically readable / "+button.text)
 			for previous: Rect2 in rectangles: check(not previous.intersects(rectangle),"menu controls have separate hit areas")

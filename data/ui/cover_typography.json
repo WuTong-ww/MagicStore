@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "font": "assets/cover/fonts/ZhiMangXing-Regular.ttf",
+  "runtime_font": "assets/fonts/ZhiMangXing-Regular.ttf",
+  "subtitle_font": "assets/cover/fonts/LongCang-Regular.ttf",
+  "runtime_subtitle_font": "assets/fonts/LongCang-Regular.ttf",
+  "subtitle": "客人带来的，是一段还没说完的故事",
+  "lines": ["零点", "杂货铺"],
+  "palette": "C",
+  "palettes": {
+    "A": ["#F6EAD0", "#F6EAD0"],
+    "B": ["#F0B860", "#F0B860"],
+    "C": ["#F6EAD0", "#F0B860"]
+  },
+  "outline_color": "#3A2416",
+  "outline_px": 7,
+  "shadow_color": "#140C06",
+  "shadow_opacity": 0.65,
+  "shadow_blur": 14,
+  "shadow_offset": [6, 10],
+  "shadow_layers": [[14, 0.06], [8, 0.11], [3, 0.18], [0, 0.50]],
+  "reference": {
+    "font_sizes": [300, 230],
+    "second_xy": [230, 255],
+    "subtitle_xy": [230, 520],
+    "subtitle_size": 44,
+    "subtitle_outline": 3,
+    "padding": 60
+  },
+  "seal": {
+    "text": "零点",
+    "color": "#B02E22",
+    "paper": "#F6EAD0",
+    "font": "assets/fonts/LXGWWenKai-Regular.ttf",
+    "size": 75,
+    "overlap": 0.5,
+    "angle": -3
+  },
+  "outputs": {
+    "loading_1920x1080": {"size": [1920, 1080], "crop": [0, 0, 1, 1], "safe_rect": [70, 40, 690, 510]},
+    "capsule_1200x630": {"size": [1200, 630], "crop": [0.025, 0.02, 1, 0.96], "safe_rect": [35, 24, 445, 340]},
+    "capsule_630x500": {"size": [630, 500], "crop": [0.08, 0, 0.79, 1], "safe_rect": [24, 20, 255, 270]},
+    "square_1024": {"size": [1024, 1024], "crop": [0, 0, 0.9, 1], "safe_rect": [30, 30, 405, 440], "tight": true}
+  },
+  "favicon": {"size": 1024, "font_size": 820, "character": "零", "padding": 100},
+  "game": {
+    "font_sizes": [230, 184],
+    "rects": [[470, 20, 500, 290], [640, 210, 600, 250]],
+    "subtitle_rect": [664, 440, 900, 70],
+    "subtitle_size": 44,
+    "seal_rect": [1080, 335, 65, 70],
+    "seal_font": 24,
+    "seal_border": 2,
+    "seal_line_spacing": -7
+  }
+}

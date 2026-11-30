@@ -277,6 +277,13 @@ def process_scan(c: dict) -> bool:
 
 
 def build(c: dict) -> None:
+    from staggered_title import build_staggered
+    build_staggered(c, save_pair, make_seal, crop_background)
+    write_inventory(c)
+    print("Built staggered COVER typography and registered derived assets")
+
+
+def build_legacy(c: dict) -> None:
     for letter in ("a", "b"):
         # Preserve original PNG bytes and native pixel dimensions.
         p = OUT / f"key_art_{letter}_2560x1440.png"
@@ -321,7 +328,7 @@ def write_inventory(c: dict) -> None:
             with Image.open(path) as im:
                 dimensions = f"{im.width}×{im.height}"
         lines.append(f"| `{path.relative_to(ROOT).as_posix()}` | {dimensions} | {path.stat().st_size} | `{hashlib.sha256(path.read_bytes()).hexdigest()}` |")
-    Path(__file__).with_name("file_inventory.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    Path(__file__).with_name("file_inventory.md").write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
 
 
 def audit(c: dict) -> None:
@@ -373,7 +380,7 @@ def audit(c: dict) -> None:
         with Image.open(OUT / f"key_art_{letter}_2560x1440.png") as im:
             check(im.size == (1672, 941), f"native art dimensions changed: {letter}")
     result = f"COVER ASSET RESULT: {checks} checks, {len(failures)} failures\n" + "\n".join(failures)
-    (OUT / "review/asset_check.txt").write_text(result + "\n", encoding="utf-8")
+    (OUT / "review/asset_check.txt").write_bytes((result.rstrip() + "\n").encode("utf-8"))
     print(result)
     if failures:
         raise SystemExit(1)
@@ -385,6 +392,8 @@ def main() -> None:
     args = parser.parse_args()
     c = json.loads(CONFIG.read_text(encoding="utf-8"))
     validate_layout(c)
+    from staggered_title import STYLE, validate_typography
+    validate_typography(json.loads(STYLE.read_text(encoding="utf-8")))
     if args.check:
         audit(c)
     else:

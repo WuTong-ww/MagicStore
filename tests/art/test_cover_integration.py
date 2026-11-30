@@ -22,10 +22,11 @@ class CoverIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.manifest = json.loads((ROOT / "assets/ART_ASSET_MANIFEST.json").read_text("utf-8"))
         self.catalog = json.loads((ROOT / cover.CATALOG).read_text("utf-8"))
+        self.typography = json.loads((ROOT / "data/ui/cover_typography.json").read_text("utf-8"))
 
     def test_complete_source_catalog_and_runtime_copy(self):
         rows = cover.validate(ROOT, self.manifest)
-        self.assertEqual(len(rows), 56)
+        self.assertEqual(len(rows), 68)
         self.assertEqual(len({row["path"] for row in rows}), len(rows))
         source = ROOT / "assets/cover/key_art_b_2560x1440.webp"
         self.assertEqual((ROOT / cover.RUNTIME).read_bytes(), source.read_bytes())
@@ -52,7 +53,7 @@ class CoverIntegrationTests(unittest.TestCase):
                 value["assets"][0]["recipe"] = "unregistered"
             else:
                 value["generation"]["b"]["prompt"] += " changed"
-            with self.subTest(mutation=mutation), patch.object(cover.json, "loads", return_value=value), self.assertRaises(ValueError):
+            with self.subTest(mutation=mutation), patch.object(cover.json, "loads", side_effect=[value,self.typography]), self.assertRaises(ValueError):
                 cover.validate(ROOT, self.manifest)
 
     def test_font_is_the_supplied_face_and_covers_the_dynamic_title(self):
@@ -64,13 +65,22 @@ class CoverIntegrationTests(unittest.TestCase):
         with TTFont(runtime) as font:
             self.assertTrue(all(ord(char) in font.getBestCmap() for char in title))
 
-    def test_favicons_are_exact_resizes_of_the_supplied_square(self):
-        with Image.open(ROOT / "assets/cover/square_1024.png") as source:
+    def test_composition_checksums_survive_git_lf_normalization(self):
+        for field in ("script", "layout", "typography", "processor"):
+            composition = self.catalog["composition"]
+            canonical = (ROOT / composition[field]).read_bytes().replace(b"\r\n", b"\n")
+            self.assertEqual(hashlib.sha256(canonical).hexdigest(), composition[field+"_sha256"])
+        canonical = (ROOT / cover.CATALOG).read_bytes().replace(b"\r\n", b"\n")
+        self.assertEqual(hashlib.sha256(canonical).hexdigest(), self.manifest["cover_catalog"]["sha256"], "catalog checksum must survive Git LF normalization")
+
+    def test_favicons_are_exact_resizes_of_the_single_character_master(self):
+        with Image.open(ROOT / self.catalog["composition"]["favicon_source"]) as source:
             for name, dimensions in cover.ICONS.items():
                 with Image.open(ROOT / name) as image:
                     self.assertEqual(list(image.size), dimensions)
                     expected = source.resize(tuple(dimensions), Image.Resampling.LANCZOS)
                     self.assertIsNone(ImageChops.difference(image, expected).getbbox())
+        self.assertEqual((ROOT / "assets/fonts/LongCang-Regular.ttf").read_bytes(), (ROOT / "assets/cover/fonts/LongCang-Regular.ttf").read_bytes())
 
     def test_loading_config_rejects_unknown_or_unsafe_values(self):
         config = web_cover.load_config()
@@ -102,6 +112,8 @@ class CoverIntegrationTests(unittest.TestCase):
             self.assertIn("https://wutong-ww.github.io/MagicStore/" + suffix + "capsule_1200x630.png", shell)
             self.assertIn("object-fit:cover", shell)
             self.assertIn("bottom:20vh", shell)
+            self.assertIn("object-position:left top", shell)
+            self.assertIn("@media (max-height:625px)", shell)
             for name in cover.ICONS:
                 self.assertIn(Path(name).name, shell)
 

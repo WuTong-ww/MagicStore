@@ -163,7 +163,7 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
     export_loading_font(copy,output/'loading.woff2')
     web_cover.copy_public_files(output)
     licenses=output/'licenses'; licenses.mkdir()
-    for name in ('docs/GODOT-LICENSE.txt','docs/GODOT-COPYRIGHT.txt','docs/third-party.md','assets/fonts/LXGWWenKai-OFL.txt','assets/fonts/MidnightNumeric-OFL.txt','assets/fonts/ZhiMangXing-OFL.md','assets/audio/KENNEY-LICENSE.txt'):
+    for name in ('docs/GODOT-LICENSE.txt','docs/GODOT-COPYRIGHT.txt','docs/third-party.md','assets/fonts/LXGWWenKai-OFL.txt','assets/fonts/MidnightNumeric-OFL.txt','assets/fonts/ZhiMangXing-OFL.md','assets/fonts/LongCang-OFL.md','assets/audio/KENNEY-LICENSE.txt'):
         shutil.copy2(str(ROOT/name),str(licenses/Path(name).name))
     (output/'.nojekyll').write_text('',encoding='utf8')
     commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=str(ROOT)).decode().strip()

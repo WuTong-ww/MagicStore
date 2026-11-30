@@ -156,3 +156,5 @@ Fabric Of Life.ogg｜`8622ec2d6391153a52fe53cfc278a53fa62bf03a46ca6215df98a57f63
 | LongCang | 2018 The Long Cang Project Authors | [Google Fonts 源文件](https://raw.githubusercontent.com/google/fonts/main/ofl/longcang/LongCang-Regular.ttf) | SIL OFL 1.1 | e5bf2c3f24ef2327c6f136d8f73e2f9dfdf44896fdbeb35a9515f44777bb91bc |
 
 三份原始许可证保存在 `assets/cover/fonts/`。运行时采用志莽行书，完整字体复制到 `assets/fonts/ZhiMangXing-Regular.ttf`，对应许可证为 `assets/fonts/ZhiMangXing-OFL.md`。网页与原生导出随包提供该许可证。封面原画、字体排版与三种 favicon 的来源、提示词和版本通过中央清单绑定到 `data/art/cover.json`。
+
+两行封面的副标题采用龙藏体；运行时完整复制到 `assets/fonts/LongCang-Regular.ttf`，SHA256 同上表 `e5bf2c3f24ef2327c6f136d8f73e2f9dfdf44896fdbeb35a9515f44777bb91bc`，作者、来源 URL 与 SIL OFL 1.1 授权沿用 LongCang 行。原始许可复制为 `assets/fonts/LongCang-OFL.md`，网页与原生导出同时附带该文件。

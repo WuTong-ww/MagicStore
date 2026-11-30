@@ -13,6 +13,7 @@ const GlassShader = preload("res://shaders/title_glass.gdshader")
 const ResponsiveConfig = preload("res://scripts/ui/responsive_config.gd")
 const ViewportMetrics = preload("res://scripts/ui/viewport_metrics.gd")
 const ResponsiveLayout = preload("res://scripts/ui/responsive_layout.gd")
+const CoverTypography = preload("res://scripts/ui/cover_typography.gd")
 signal new_requested(name: String)
 signal continue_requested
 signal settings_requested
@@ -44,6 +45,9 @@ var credits_panel: PanelContainer
 var notes_panel: PanelContainer
 var opening_notes: Control
 var title_visual: Control
+var title_secondary: Label
+var title_subtitle: Label
+var title_seal: Panel
 var transition: Tween
 var light_tween: Tween
 var request_pending := false
@@ -173,20 +177,14 @@ func _build() -> void:
 			parameters.merge(motion_config.layer_defaults.pendulum,true)
 			spring.configure(parameters)
 			_springs[row.id] = spring
-	if config.version == 1 and ResourceLoader.exists(str(config.assets.calligraphy)):
+	if config.version == 2:
+		_build_cover_heading()
+	elif ResourceLoader.exists(str(config.assets.calligraphy)):
 		title_visual = _image(str(config.assets.calligraphy),safe_ui_root)
 	else:
 		var heading := UI.label(str(config.copy.title),int(config.layout.title_font),Color(config.layout.title_color))
 		var heading_font: Font = Fonts.composite()
-		if config.version == 2 and ResourceLoader.exists(str(config.assets.font)): heading_font = load(config.assets.font) as Font
 		if heading_font != null: heading.add_theme_font_override("font",heading_font)
-		if config.version == 2:
-			heading.autowrap_mode = TextServer.AUTOWRAP_OFF
-			heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			heading.add_theme_color_override("font_shadow_color",Color(config.layout.title_shadow_color))
-			heading.add_theme_constant_override("shadow_offset_x",int(config.layout.title_shadow_offset[0]))
-			heading.add_theme_constant_override("shadow_offset_y",int(config.layout.title_shadow_offset[1]))
 		var ink := ShaderMaterial.new()
 		ink.shader = preload("res://shaders/title_ink.gdshader")
 		ink.set_shader_parameter("grain_strength",float(config.layout.ink_grain_strength))
@@ -248,6 +246,41 @@ func _build() -> void:
 	opening_notes.close_requested.connect(_close_opening)
 	notes_panel.hide()
 	if config.version == 1: _build_leaves()
+
+func _build_cover_heading() -> void:
+	var c := CoverTypography.load_config()
+	if c.is_empty():
+		push_error("Invalid cover typography")
+		return
+	var font := load("res://"+str(c.runtime_font)) as Font
+	var subtitle_font := load("res://"+str(c.runtime_subtitle_font)) as Font
+	var colors: Array = c.palettes[c.palette]
+	title_visual = CoverTypography.line(safe_ui_root,c.lines[0],c.game.rects[0],int(c.game.font_sizes[0]),Color(colors[0]),font,c,int(c.outline_px))
+	title_visual.name = "CoverTitleFirst"
+	title_secondary = CoverTypography.line(safe_ui_root,c.lines[1],c.game.rects[1],int(c.game.font_sizes[1]),Color(colors[1]),font,c,int(c.outline_px))
+	title_secondary.name = "CoverTitleSecond"
+	title_subtitle = CoverTypography.line(safe_ui_root,c.subtitle,c.game.subtitle_rect,int(c.game.subtitle_size),Color(c.palettes.A[0]),subtitle_font,c,int(c.reference.subtitle_outline))
+	title_subtitle.name = "CoverSubtitle"
+	title_seal = Panel.new()
+	title_seal.name = "CoverSeal"
+	title_seal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(c.seal.color)
+	style.border_color = Color(c.seal.paper)
+	style.set_border_width_all(int(c.game.seal_border))
+	title_seal.add_theme_stylebox_override("panel",style)
+	safe_ui_root.add_child(title_seal)
+	_place(title_seal,c.game.seal_rect)
+	title_seal.pivot_offset = title_seal.size*0.5
+	title_seal.rotation_degrees = float(c.seal.angle)
+	var seal_text := UI.label(str(c.seal.text).substr(0,1)+"\n"+str(c.seal.text).substr(1),int(c.game.seal_font),Color(c.seal.paper))
+	seal_text.add_theme_font_override("font",load("res://"+str(c.seal.font)) as Font)
+	seal_text.add_theme_constant_override("line_spacing",int(c.game.seal_line_spacing))
+	seal_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	seal_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	seal_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_seal.add_child(seal_text)
+	seal_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 func _panel(rect: Array) -> PanelContainer:
 	var panel := UI.panel()

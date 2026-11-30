@@ -39,7 +39,7 @@ def validate(root, manifest):
     need(digest(catalog_path) == ref["sha256"], "cover catalog checksum mismatch")
     value = json.loads(catalog_path.read_text(encoding="utf-8"))
     need(isinstance(value, dict) and set(value) == {"version", "generation", "composition", "assets"} and
-         type(value["version"]) is int and value["version"] == 1, "invalid cover catalog")
+         type(value["version"]) is int and value["version"] in (1,2), "invalid cover catalog")
     generation = value["generation"]
     need(isinstance(generation, dict) and set(generation) == {"a", "b"}, "missing cover generation records")
     for key, row in generation.items():
@@ -50,13 +50,21 @@ def validate(root, manifest):
         need(digest(source) == row["prompt_sha256"] and source.read_text(encoding="utf-8") == row["prompt"],
              "cover prompt differs from supplied generation record")
     composition = value["composition"]
-    need(isinstance(composition, dict) and set(composition) == {"script", "script_sha256", "layout", "layout_sha256", "favicon_source", "favicon_source_sha256", "favicon_filter", "favicon_processor"} and
+    composition_keys = {"script", "script_sha256", "layout", "layout_sha256", "favicon_source", "favicon_source_sha256", "favicon_filter", "favicon_processor"}
+    if value["version"] == 2: composition_keys.update(("typography", "typography_sha256", "processor", "processor_sha256"))
+    need(isinstance(composition, dict) and set(composition) == composition_keys and
          composition["script"] == "tools/cover/make_title.py" and
          composition["layout"] == "tools/cover/title_layout.json", "invalid cover composition recipe")
-    for field in ("script", "layout"):
+    for field in (("script", "layout", "typography", "processor") if value["version"] == 2 else ("script", "layout")):
         need(digest(checked_file(root, composition[field])) == composition[field + "_sha256"],
              "cover composition source changed")
-    need(composition["favicon_source"] == "assets/cover/square_1024.png" and
+    if value["version"] == 2:
+        need(composition["typography"] == "data/ui/cover_typography.json" and composition["processor"] == "tools/cover/staggered_title.py", "unexpected typography source")
+        typography = json.loads(checked_file(root, composition["typography"]).read_text(encoding="utf-8"))
+        need(isinstance(typography,dict) and all(key in typography for key in ("font","runtime_font","subtitle_font","runtime_subtitle_font")), "invalid typography font mapping")
+        for source, runtime in (("font","runtime_font"),("subtitle_font","runtime_subtitle_font")):
+            need(digest(checked_file(root, typography[source])) == digest(checked_file(root, typography[runtime])), "runtime cover font differs from supplied face")
+    need(composition["favicon_source"] == ("assets/cover/favicon_master.png" if value["version"] == 2 else "assets/cover/square_1024.png") and
          digest(checked_file(root, composition["favicon_source"])) == composition["favicon_source_sha256"] and
          composition["favicon_filter"] == "Lanczos" and composition["favicon_processor"] == "Pillow 11.3.0",
          "invalid favicon derivation")
@@ -74,8 +82,9 @@ def validate(root, manifest):
         need(isinstance(name, str) and name in expected and name not in seen, "unknown or duplicate cover asset")
         seen.add(name)
         checked_file(root, name)
+        need(digest(checked_file(root,name)) == row.get("sha256"), "cover asset checksum mismatch: "+name)
         need(isinstance(row["sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", row["sha256"]) and
-             type(row["version"]) is int and row["version"] == 1 and
+             type(row["version"]) is int and row["version"] in (1,2) and
              isinstance(row["dim"], list) and len(row["dim"]) == 2 and
              all(type(n) is int and n > 0 for n in row["dim"]) and
              row["recipe"] in ("a", "b", "layout", "favicon", "runtime"), "invalid cover asset provenance")

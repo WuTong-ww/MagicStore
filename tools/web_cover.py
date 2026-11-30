@@ -28,13 +28,13 @@ def valid(value):
         return False
     layout = value["layout"]
     numeric = {"font_px": (16, 32), "progress_height_px": (3, 12), "panel_width_px": (240, 720),
-               "edge_px": (12, 48), "bottom_vh": (15, 25), "paper_opacity_percent": (50, 95)}
+               "edge_px": (12, 48), "bottom_vh": (15, 25), "short_height_px": (480, 720), "paper_opacity_percent": (50, 95)}
     colors = {"text_color", "track_color", "fill_color", "background_color"}
     if type(layout) is not dict or set(layout) != set(numeric) | colors | {"object_position"}:
         return False
     if any(type(layout[key]) is not int or not low <= layout[key] <= high for key, (low, high) in numeric.items()):
         return False
-    return (layout["object_position"] == "left center" and
+    return (layout["object_position"] in ("left center", "left top") and
             all(type(layout[key]) is str and re.fullmatch(r"#[a-fA-F0-9]{6}", layout[key]) for key in colors))
 
 

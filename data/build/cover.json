@@ -17,11 +17,12 @@
     "panel_width_px": 540,
     "edge_px": 24,
     "bottom_vh": 20,
+    "short_height_px": 625,
     "text_color": "#f7eedb",
     "track_color": "#eadbc0",
     "fill_color": "#a47851",
     "background_color": "#364943",
-    "object_position": "left center",
+    "object_position": "left top",
     "paper_opacity_percent": 78
   }
 }

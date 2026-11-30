@@ -2,6 +2,7 @@ extends RefCounted
 ## Draft only. Structural validity and external resource readiness are separate.
 const PATH := "res://data/ui/title.json"
 const Geometry = preload("res://scripts/ui/title_geometry.gd")
+const CoverTypography = preload("res://scripts/ui/cover_typography.gd")
 
 static func _keys(value: Variant, keys: Array) -> bool:
 	return value is Dictionary and value.size() == keys.size() and keys.all(func(key: String) -> bool: return value.has(key))
@@ -112,6 +113,13 @@ static func missing_resources(data: Dictionary) -> Array[String]:
 		var composed := Geometry.build_light(source,data.geometry)
 		if composed.is_empty() or not glow_image_valid(composed.light,data): missing.append("window_glow.mask")
 	if data.assets.status != "ready": missing.append("assets.status")
+	if data.version == 2:
+		var typography := CoverTypography.load_config()
+		if typography.is_empty(): missing.append(CoverTypography.PATH)
+		else:
+			for key: String in ["runtime_font","runtime_subtitle_font"]:
+				var path := "res://"+str(typography[key])
+				if not ResourceLoader.exists(path) or not load(path) is Font: missing.append(key)
 	# Optional calligraphy may be absent. Its text fallback is the embedded font.
 	return missing
 

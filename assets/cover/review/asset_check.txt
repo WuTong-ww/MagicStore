@@ -1,2 +1,1 @@
-COVER ASSET RESULT: 124 checks, 1 failures
-thumbnail width: thumbnails_300w.png
+COVER ASSET RESULT: 147 checks, 0 failures
