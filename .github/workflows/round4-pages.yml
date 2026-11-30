@@ -2,7 +2,7 @@ name: Round4 Pages preview
 on:
   push:
     branches: [codex/round4]
-    paths: ['scripts/**', 'scenes/**', 'themes/**', 'shaders/**', 'data/**', 'assets/**', 'web/**', 'build-sources/**', 'tools/web_*.py', 'scripts/dev/export-web.ps1', 'tools/art/cover_provenance.py', 'tools/merge_pages.py', '.github/workflows/round4-pages.yml', 'project.godot', 'docs/third-party.md']
+    paths: ['scripts/**', 'scenes/**', 'themes/**', 'shaders/**', 'data/**', 'assets/**', 'web/**', 'build-sources/**', 'tools/web_*.py', 'scripts/dev/export-web.ps1', 'scripts/dev/toolchain.json', 'tools/art/cover_provenance.py', 'tools/merge_pages.py', '.github/workflows/round4-pages.yml', 'project.godot', 'docs/third-party.md']
   workflow_dispatch:
 permissions:
   contents: read
@@ -51,6 +51,11 @@ jobs:
       - uses: actions/configure-pages@v6
       - name: Install pinned standard Godot and single-thread template
         run: ./scripts/dev/bootstrap.ps1 -WithWebExportTemplates
+      - name: Restore verified slim Web template when cached
+        uses: actions/cache/restore@v4
+        with:
+          path: .tools/templates/web_size_release.zip
+          key: magicstore-web-size-${{ hashFiles('scripts/dev/toolchain.json') }}
       - name: Build only the selected public channel
         id: channel
         run: |

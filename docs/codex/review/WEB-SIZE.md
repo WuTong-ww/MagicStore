@@ -220,3 +220,20 @@ Quick（-Jobs 1）25 个目标通过、0 失败，Godot/Node 共 1,796 项检查
 5 Mbps 下从前台点击工坊，等待时仍在前台，世界包挂载后自动进入工坊。单独的故障注入测试注册旧 Service Worker、放入历史 index.pck 和 index.wasm，再重载。已验证旧 Worker 注销、两个历史缓存文件移除、同源无关缓存条目及已创立存档均可访问。Chrome 证据存于 .tools/websize/slow-and-cache/。
 
 按线上相同 Content-Encoding 复测。关闭 HTTPRequest 的二次解压后，gzip 世界包在 5 Mbps 下显示 2.8 / 8.3 MB，并自动进入工坊，页面无错误。清缓存和存档回归再次通过，证据在 .tools/websize/gzip-slow-and-cache/。
+
+
+
+## 第 5 步 · Godot 精简 Web 模板
+
+使用 Godot 4.6.3-stable 官方标签，源码提交 35e80b3a8822a9df9be390814b62f44c0a9c69e8。Godot 4.6 Web 编译最低要求 Emscripten 4.0.0，官方同标签 CI 固定 4.0.11。本次沿用 4.0.11，emsdk 提交 d49219d03a41cd12f95a33ba84273c20d41fd350，SCons 4.9.1。[Godot Web 编译文档](https://docs.godotengine.org/en/4.6/engine_details/development/compiling/compiling_for_web.html) · [官方标签 CI](https://raw.githubusercontent.com/godotengine/godot/4.6.3-stable/.github/workflows/web_builds.yml)
+
+在运行脚本、场景、项目设置及着色器扫描后禁用 3D、XR、OpenXR、WebXR、导航、CSG、GridMap、RD 光照烘焙、WebRTC 与多人模块。保留 HTTP、WebP、Vorbis、JavaScriptBridge 和高级文本服务。参数采用单线程 release、size_extra、full LTO。Windows 自定义 Emscripten cache 首轮导入两套头文件，cstddef 最小探针复现失败。统一使用 SDK 内置 cache 后完成编译，耗时 22 分 14 秒。
+
+编辑器的「从项目中检测」停在 scripts/core/daily_loop.gd，取消请求也超时。关闭隔离编辑器后保留已验证的模块裁剪模板。类级扫描没有生成可用配置。Chrome 中精简模板的中文标题、中文新店命名对话框和所有七个场景均可显示。实际项目导出通过 24 项实包检查、482 项资源检查和 16 项分包挂载检查。
+
+| WASM | 原始字节 | gzip 6 | Brotli 5 |
+| --- | ---: | ---: | ---: |
+| 官方 | 37,700,666 | 9,436,629 | 7,747,498 |
+| 模块裁剪 | 22,690,575 | 6,813,615 | 5,768,275 |
+
+模板 ZIP SHA256 为 d2796cab365fe94b5387829c7369d1d41beaaf3b30d943077fc50e4d0ee1ecaf，WASM SHA256 为 8c9aa358c7c7a9eb464034b02ec37918ea894c10ae49d0854d0b459f355cdf76。更新时从已校验的标签构建，将 scripts/dev/toolchain.json 中的 arguments 传给 SCons，生成 bin/godot.web.template_release.wasm32.nothreads.zip。核对 ZIP 和 WASM，再复制 ZIP 到 .tools/templates/web_size_release.zip 并更新锁。Preview CI 按 toolchain.json 的文件哈希恢复该缓存，缺失或模板校验失败时使用官方模板。合并方可以在获准的构建任务中缓存相同路径和键。源码、编译环境及二进制均在 .tools 下。

@@ -22,7 +22,7 @@
     {"paths": ["scripts/learning/**", "data/learning/**"], "suites": [], "targets": ["tests/learning/**", "tests/integration/daily_loop*.gd"]},
     {"paths": ["scripts/past_lives/**", "data/past_lives/**"], "suites": [], "targets": ["tests/past_lives/**", "tests/integration/past_lives*.gd"]},
     {"paths": ["scripts/dialogue/**", "scripts/providers/**", "server/**", "data/dialogue/**"], "suites": [], "targets": ["tests/dialogue/**", "tests/providers/**", "tests/people", "scripts/dev/test-http.ps1", "scripts/dev/test-person-http.ps1"]},
-    {"paths": ["web/**", "tools/web_*", "tests/web/**", "scripts/dev/export-web.ps1", "export_presets.cfg", "project.godot"], "suites": [], "targets": ["tests/web/**", "tests/ui/web_performance.gd", "tests/integration/title*.gd"]},
+    {"paths": ["web/**", "tools/web_*", "tests/web/**", "scripts/dev/export-web.ps1", "scripts/dev/toolchain.json", "tools/merge_pages.py", ".github/workflows/round4-pages.yml", "export_presets.cfg", "project.godot"], "suites": [], "targets": ["tests/web/**", "tests/ui/web_performance.gd", "tests/integration/title*.gd"]},
     {"paths": ["assets/**", "data/art/**", "tools/art/**", "tools/cover/**"], "suites": ["r4_art.txt", "r4_cover.txt", "r4_ui.txt"], "targets": ["tests/art", "tools/check_*.py", "tools/art/validate_formal_manifest.py"]},
     {"paths": ["scripts/audio/**", "data/audio/**"], "suites": [], "targets": ["tests/audio/**", "tests/integration/*audio*.gd", "tests/integration/music*.gd"]},
     {"paths": ["tools/suite_*", "scripts/dev/run.ps1", "tests/runner/**", "tests/suites/**", ".github/workflows/tests.yml", "scripts/dev/test-http.ps1", "scripts/dev/test-person-http.ps1"], "suites": [], "targets": ["tests/runner"]},

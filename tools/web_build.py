@@ -8,6 +8,7 @@ import web_audio
 import web_cover
 import web_pack_music
 from web_pack_split import split_public_pack
+from web_engine_template import select_template
 
 ROOT=Path(__file__).resolve().parents[1]
 RUNTIME=('assets','data','scenes','scripts','themes','shaders','web')
@@ -176,8 +177,7 @@ def build(variant='preview',baseline=False,music=False,attempt='',fixture_music=
     mounts=['/userfs/'+user_dir] if variant=='preview' else ['/userfs']
     shell=shell.replace('$R3_PERSISTENT_PATHS',json.dumps(mounts))
     (stage/'web/shell.html').write_text(shell,encoding='utf8')
-    template=(ROOT/'.tools/templates/web_nothreads_release.zip').resolve()
-    assert template.is_file(), 'Run bootstrap.ps1 -WithWebExportTemplates'
+    template, template_info = select_template(ROOT, variant == 'preview' and not baseline)
     preset='''[preset.0]
 name="Web Public"
 platform="Web"
@@ -249,10 +249,10 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
     commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=str(ROOT)).decode().strip()
     files=[{'path':p.relative_to(output).as_posix(),'bytes':p.stat().st_size,'sha256':sha(p)} for p in sorted(output.rglob('*')) if p.is_file()]
     dirty=bool(subprocess.check_output(['git','status','--porcelain'],cwd=str(ROOT)).strip())
-    info={'version':1,'commit':commit,'source_dirty':dirty,'engine':expected,'threads':False,'variant':variant,'music_included':with_music,'music_fixture':fixture_music,'packs':packs,'user_dir':user_dir,'persistent_paths':mounts,'files':files}
+    info={'version':1,'commit':commit,'source_dirty':dirty,'engine':expected,'web_template':template_info,'threads':False,'variant':variant,'music_included':with_music,'music_fixture':fixture_music,'packs':packs,'user_dir':user_dir,'persistent_paths':mounts,'files':files}
     if music: info['music_provenance']=web_audio.proof()
     (output/'build-info.json').write_text(json.dumps(info,ensure_ascii=True,indent=2)+'\n',encoding='utf8')
-    report={'variant':label,'source_commit':commit,'copied_files':copied,'excluded':skipped,'lossy_imports':compressed,'stages':stages,'site_bytes':sum(p.stat().st_size for p in output.rglob('*') if p.is_file()),'files':files,'output':str(output),'music_included':with_music,'packs':packs,'font_source_sha256':sha(ROOT/'assets/fonts/LXGWWenKai-Regular.ttf')}
+    report={'variant':label,'source_commit':commit,'copied_files':copied,'excluded':skipped,'lossy_imports':compressed,'stages':stages,'web_template':template_info,'site_bytes':sum(p.stat().st_size for p in output.rglob('*') if p.is_file()),'files':files,'output':str(output),'music_included':with_music,'packs':packs,'font_source_sha256':sha(ROOT/'assets/fonts/LXGWWenKai-Regular.ttf')}
     (area/'receipt.json').write_text(json.dumps(report,ensure_ascii=True,indent=2)+'\n',encoding='utf8')
     print(json.dumps({'output':str(output),'site_bytes':report['site_bytes'],'pck_bytes':audit['file_bytes'],'core_bytes':packs.get('core',{}).get('bytes',audit['file_bytes']),'lossy_imports':len(compressed),'excluded_files':len(skipped)}),flush=True)
     return report
