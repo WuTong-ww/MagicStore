@@ -13,7 +13,28 @@ from threading import Thread
 
 from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
-from web_audio_acceptance import QuietHandler, click, errors_for, open_door, snapshot, wait_until
+from web_audio_acceptance import QuietHandler, errors_for, open_door, snapshot, wait_until
+
+
+def click(page, name, *, x_offset=0, y_offset=0):
+    # Embedded-window positions can move during their opening animation.
+    page.evaluate("() => {window.lastQaClickPoint = null}")
+    page.wait_for_function("""name => {
+      const q = window.magicStoreWebQA;
+      if (!q) return false;
+      q.sample(name);
+      if (q.x < 0 || q.y < 0) {
+        window.lastQaClickPoint = null;
+        return false;
+      }
+      const key = Math.round(q.x) + ':' + Math.round(q.y);
+      const last = window.lastQaClickPoint;
+      const current = last && last.key === key ? {key,repeats:last.repeats+1} : {key,repeats:1};
+      window.lastQaClickPoint = current;
+      return current.repeats >= 4;
+    }""", arg=name, polling=100, timeout=45_000)
+    target = snapshot(page, name)
+    page.mouse.click(target["x"] + x_offset, target["y"] + y_offset)
 
 
 def seed_save(page, url, database, path):
@@ -115,6 +136,7 @@ def main():
     parser.add_argument("site", type=Path)
     parser.add_argument("report", type=Path)
     parser.add_argument("save", type=Path, help="A hotfix2_clicks.gd save with fixed_bread active")
+    parser.add_argument("--browser", choices=("chromium", "webkit"), default="chromium")
     args = parser.parse_args()
     args.report.mkdir(parents=True, exist_ok=False)
     site = args.site.resolve()
@@ -127,7 +149,9 @@ def main():
     result = {}
     try:
         with sync_playwright() as browsers:
-            browser = browsers.chromium.launch(channel="chrome", args=["--enable-unsafe-swiftshader"])
+            options = {"channel": "chrome", "args": ["--enable-unsafe-swiftshader"]} if args.browser == "chromium" else {}
+            browser = getattr(browsers, args.browser).launch(**options)
+            result.update(browser=args.browser, browser_version=browser.version)
             page = browser.new_page(viewport={"width": 1920, "height": 1080})
             held = []
             page.route(re.compile(r"/oracle-[0-9a-f]+\.pck$"), lambda route: held.append(route))

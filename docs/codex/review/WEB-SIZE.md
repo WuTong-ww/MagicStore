@@ -221,7 +221,7 @@ Quick（-Jobs 1）25 个目标通过、0 失败，Godot/Node 共 1,796 项检查
 
 按线上相同 Content-Encoding 复测。关闭 HTTPRequest 的二次解压后，gzip 世界包在 5 Mbps 下显示 2.8 / 8.3 MB，并自动进入工坊，页面无错误。随后以最终精简模板重新导出，验证等候中点击前台会取消上一次工坊请求，再次点击工坊后只恢复新请求。清缓存和存档回归再次通过，证据在 .tools/websize/gzip-slow-and-cache/ 与 .tools/websize/review-slow/。 使用最终导出另外模拟世界包连续三次 HTTP 503。实际点击纸条上的「重新下载」后第 4 次请求成功，自动进入工坊，浏览器无错误。截图与状态回执在 .tools/websize/failed-world-retry/。
 
-第二案使用 hotfix2_clicks.gd 生成且校验通过的存档，从标题界面正常载入。扣住真实塔罗包请求时点击牌面，纸条显示等待且翻牌数为零。放行后无需再点击，宝剑七牌图出现，翻牌数变为一。同一测试另开一个新游戏并扣住世界包，在世界包仍下载、塔罗包尚未请求时，首案仍能直接翻开一张牌。这两项的回执和截图在 .tools/websize/core-and-oracle-final/。可用 tests/web/web_oracle_acceptance.py 传入本地导出、输出目录及该存档复跑。
+第二案使用 hotfix2_clicks.gd 生成且校验通过的存档，从标题界面正常载入。扣住真实塔罗包请求时点击牌面，纸条显示等待且翻牌数为零。放行后无需再点击，宝剑七牌图出现，翻牌数变为一。同一测试另开一个新游戏并扣住世界包，在世界包仍下载、塔罗包尚未请求时，首案仍能直接翻开一张牌。Chromium 和本机 Windows WebKit 均通过这两项，WebKit 回执的音频状态仍为 unavailable。回执和截图在 .tools/websize/core-oracle-chrome-stable/ 与 .tools/websize/core-oracle-webkit-stable/。可用 tests/web/web_oracle_acceptance.py 传入本地导出、输出目录及该存档，并用 --browser webkit 复跑 WebKit。
 
 
 
