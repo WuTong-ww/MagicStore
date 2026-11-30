@@ -1,5 +1,5 @@
 """Isolated public Web build. Never edits source imports or copies local secrets."""
-import argparse,hashlib,html,json,os,re,shutil,struct,subprocess,time
+import argparse,hashlib,html,json,os,re,shutil,subprocess,time
 from pathlib import Path
 from fontTools import subset
 from fontTools.ttLib import TTFont
@@ -145,17 +145,18 @@ def build(variant='preview',baseline=False,music=False,attempt=''):
     (stage/'project.godot').write_text(project,encoding='utf8')
     compressed=[]
     if not baseline:
-        for path in (stage/'assets').rglob('*.png.import'):
-            original=Path(str(path)[:-7])
-            with original.open('rb') as stream: header=stream.read(24)
-            if len(header)<24 or header[:8]!=b'\x89PNG\r\n\x1a\n': continue
-            width,height=struct.unpack('>II',header[16:24])
-            # Tiny silhouettes/iris masks retain exact grayscale and alpha pixels.
-            if max(width,height)<512 or '/parts/' in original.as_posix(): continue
-            content=path.read_text(encoding='utf8')
-            content=re.sub(r'compress/mode=\d+','compress/mode=1',content)
-            content=re.sub(r'compress/lossy_quality=[0-9.]+','compress/lossy_quality=0.78',content)
-            path.write_text(content,encoding='utf8'); compressed.append(original.relative_to(stage).as_posix())
+        for path in (stage/'assets').rglob('*.import'):
+            if not path.name.endswith(('.png.import','.webp.import')):
+                continue
+            original = Path(str(path)[:-7]).relative_to(stage).as_posix()
+            content = path.read_text(encoding='utf8')
+            # Retain the existing Web treatment of past-life illustrations.
+            if original.startswith('assets/past_lives/'):
+                content = re.sub(r'compress/mode=\d+','compress/mode=1',content)
+                content = re.sub(r'compress/lossy_quality=[0-9.]+','compress/lossy_quality=0.78',content)
+                path.write_text(content,encoding='utf8')
+            if re.search(r'(?m)^compress/mode=1$',content):
+                compressed.append(original)
     copy=json.loads((ROOT/'web/copy.json').read_text(encoding='utf8')); assert copy_valid(copy)
     shell=web_cover.shell_values((ROOT/'web/shell.html').read_text(encoding='utf8'),variant)
     shell=shell.replace('$R3_FAILURE_JSON',json.dumps(copy['copy']['failure'],ensure_ascii=True))
