@@ -8,6 +8,7 @@ const SceneArt = preload("res://scripts/shop/scene_visual.gd")
 const Appearance = preload("res://scripts/people/appearance.gd")
 const Nationality = preload("res://scripts/people/nationality.gd")
 const Portrait = preload("res://scripts/people/portrait.gd")
+const CommissionPanel = preload("res://scripts/ui/commission_panel.gd")
 const ResponsiveConfig = preload("res://scripts/ui/responsive_config.gd")
 const ViewportMetrics = preload("res://scripts/ui/viewport_metrics.gd")
 const ResponsiveLayout = preload("res://scripts/ui/responsive_layout.gd")
@@ -40,6 +41,8 @@ var shop_button: Button
 var card_backs: HBoxContainer
 var room_art: Control
 var guest_portrait: Control
+var commission_panel: Control
+var _commission_chat_id := ""
 var bubble_avatar_textures: Array[Texture2D] = []
 var _history_signature := ""
 var _question_rows: Array = []
@@ -302,6 +305,16 @@ func _ready() -> void:
 	case_board.story_choice_saved.connect(_refresh_case_board)
 	add_child(case_board)
 	case_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	commission_panel = CommissionPanel.new()
+	commission_panel.name = "CommissionPanel"
+	add_child(commission_panel)
+	commission_panel.setup(host)
+	commission_panel.chat_opened.connect(func(visit_id: String):
+		_commission_chat_id = visit_id
+		_refresh_case_board())
+	commission_panel.chat_closed.connect(func(_visit_id: String):
+		_commission_chat_id = ""
+		_refresh_case_board())
 	_setup_material_consultation()
 	resized.connect(_queue_layout)
 	get_tree().root.size_changed.connect(_queue_layout)
@@ -336,7 +349,18 @@ func _layout_consultation() -> void:
 	var maximum_height: float = client_size.y*float(responsive.dialogue_max_ratio)
 	var available: Rect2
 	var minimum: Vector2
-	if _case_board_enabled():
+	if _commission_enabled():
+		commission_panel.layout()
+		var gap := float(layout_config.dialogue_gap)
+		var top: float = ViewportMetrics.css_rect(host.shell_header,metrics).end.y+host.notice_band_height()+gap
+		var bottom := ViewportMetrics.css_rect(host.shell_dock,metrics).position.y-gap
+		var lane := float(case_board.config.flow.portrait_width)
+		available = Rect2(lane+gap*2,top,client_size.x-lane-gap*3,maxf(1,bottom-top))
+		minimum = available.size
+		if _commission_chat_id == str(GameState.active_visit().get("visit_id","")):
+			available = commission_panel.chat_rect()
+			minimum = available.size
+	elif _case_board_enabled():
 		case_board.call("_layout_material_speech")
 		available = ViewportMetrics.css_rect(case_board.speech_panel,metrics)
 		available.size.y = minf(available.size.y,maximum_height)
@@ -373,6 +397,16 @@ func _fit_portrait_occlusion(occlusion: CanvasItem) -> void:
 		occlusion.z_index = clampi(occlusion.z_index,guest_portrait.z_index+1,mini(int(layout_config.dialogue_z),int(layout_config.drawer_z))-1)
 
 func _layout_portrait() -> void:
+	if _commission_enabled():
+		var metrics := ViewportMetrics.measure(self)
+		if not ViewportMetrics.valid(metrics): return
+		var gap := float(layout_config.dialogue_gap)
+		var top: float = ViewportMetrics.css_rect(host.shell_header,metrics).end.y+host.notice_band_height()+gap
+		var bottom := ViewportMetrics.css_rect(host.shell_dock,metrics).position.y-gap
+		var lane := float(case_board.config.flow.portrait_width)
+		var source: Array = case_board.config.layout.portrait_rect
+		ResponsiveLayout.apply(guest_portrait,ResponsiveLayout.fit_minimum(Vector2(source[2],source[3]),Rect2(gap,top,lane,maxf(1,bottom-top)),metrics,Vector2(0.5,0),true))
+		return
 	if _case_board_enabled() and is_instance_valid(case_board.flow):
 		case_board.flow.layout()
 		return
@@ -535,10 +569,27 @@ func refresh() -> void:
 func _case_board_enabled() -> bool:
 	return is_instance_valid(case_board) and not case_board.config.is_empty() and bool(GameState.case_board_view().get("enabled",false))
 
+func _commission_enabled() -> bool:
+	return is_instance_valid(commission_panel) and bool(GameState.commission_view().get("enabled",false))
+
 func _refresh_case_board() -> void:
 	if not is_instance_valid(case_board):
 		return
 	case_board.refresh()
+	var commission := GameState.commission_view()
+	if is_instance_valid(commission_panel):
+		commission_panel.refresh(commission)
+	if commission.get("enabled",false):
+		var chat := _commission_chat_id == str(commission.visit_id)
+		commission_panel.set_chat_open(chat)
+		dialogue_panel.visible = chat
+		drawer_panel.hide()
+		drawer_toggle.hide()
+		title_row.show()
+		questions.hide()
+		keyboard_hint.visible = chat
+		_queue_layout()
+		return
 	var board_enabled := _case_board_enabled()
 	var free_questions: bool = board_enabled and GameState.free_question_enabled()
 	if board_enabled and not case_board._blocking_prelude().is_empty():

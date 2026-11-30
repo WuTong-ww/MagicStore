@@ -9,20 +9,102 @@ const ViewportMetrics = preload("res://scripts/ui/viewport_metrics.gd")
 const ResponsiveLayout = preload("res://scripts/ui/responsive_layout.gd")
 const Materials = preload("res://scripts/ui/panel_materials.gd")
 const NotebookPages = preload("res://scripts/ui/notebook_pages.gd")
+
+class ClothBookmarkStyle extends StyleBox:
+	## Woven decoration only. The Button owns its text, focus and pointer target.
+	var settings: Dictionary = {}
+	var phase := "normal"
+	func configure(value: Dictionary, state: String) -> void:
+		settings = value
+		phase = state
+		content_margin_left = float(settings.padding[0])
+		content_margin_right = float(settings.padding[0])
+		content_margin_top = float(settings.padding[1])
+		content_margin_bottom = float(settings.padding[1])
+	func _draw(item: RID, rect: Rect2) -> void:
+		if settings.is_empty(): return
+		var outline := PackedVector2Array()
+		for point: Array in settings.outline:
+			outline.append(rect.position+Vector2(point[0],point[1])*rect.size)
+		if phase != "focus":
+			RenderingServer.canvas_item_add_polygon(item,outline,PackedColorArray([Color(settings.fills[phase])]))
+		outline.append(outline[0])
+		RenderingServer.canvas_item_add_polyline(item,outline,PackedColorArray([Color(settings.seam_color if phase == "focus" else settings.edge_color)]),float(settings.edge_width),true)
+		if phase == "focus": return
+		var start := rect.position+Vector2(float(settings.notch_width),0)
+		var cursor: float = start.x
+		while cursor < rect.end.x:
+			RenderingServer.canvas_item_add_line(item,Vector2(cursor,start.y),Vector2(cursor,rect.end.y),Color(settings.weave_color),float(settings.weave_width),true)
+			cursor += float(settings.weave_spacing)
+		cursor = start.y
+		while cursor < rect.end.y:
+			RenderingServer.canvas_item_add_line(item,Vector2(start.x,cursor),Vector2(rect.end.x,cursor),Color(settings.weave_color),float(settings.weave_width),true)
+			cursor += float(settings.weave_spacing)
+		var inset: float = float(settings.seam_inset)
+		for y: float in [rect.position.y+inset,rect.end.y-inset]:
+			cursor = start.x+inset
+			while cursor < rect.end.x-inset:
+				RenderingServer.canvas_item_add_line(item,Vector2(cursor,y),Vector2(minf(cursor+float(settings.seam_dash),rect.end.x-inset),y),Color(settings.seam_color),float(settings.seam_width),true)
+				cursor += float(settings.seam_dash)+float(settings.seam_gap)
+
 var content: VBoxContainer
 var right_content: VBoxContainer
 var notebook_pages: Control
 var panel: PanelContainer
 var bookmark: Button
-var expanded := true
+var expanded := false
 var slide: Tween
 var config: Dictionary
 var responsive_config: Dictionary = {}
 var backdrop: ColorRect
+var notification_panel: PanelContainer
+var notification_label: Label
+var notification_dot: Panel
+var notification_fade: Tween
 var _content_order: Array[Node] = []
+
+static func _number(value: Variant, low: float, high: float) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and value >= low and value <= high
+
+static func _pair(value: Variant, low: float, high: float) -> bool:
+	return value is Array and value.size() == 2 and value.all(func(n: Variant) -> bool: return _number(n,low,high))
+
+static func _color(value: Variant) -> bool:
+	return value is String and value.begins_with("#") and value.length() in [7,9] and Color.html_is_valid(value)
+
+static func config_valid(data: Dictionary) -> bool:
+	if not Shell.config_valid(data) or not _number(data.drawer_seconds,0.01,0.2): return false
+	if not _number(data.feedback.get("reserved_height"),0,256): return false
+	var bookmark_settings: Variant = data.get("drawer_bookmark")
+	if not bookmark_settings is Dictionary: return false
+	for key: String in ["label","tooltip"]:
+		if not bookmark_settings.get(key) is String or bookmark_settings[key].strip_edges().is_empty(): return false
+	if not _pair(bookmark_settings.get("size"),1,512) or not _pair(bookmark_settings.get("padding"),0,128): return false
+	if not _number(bookmark_settings.get("top"),data.top_height,4096) or not _number(bookmark_settings.get("font_size"),16,64): return false
+	for key: String in ["edge_width","weave_spacing","weave_width","seam_inset","seam_dash","seam_gap","seam_width","notch_width"]:
+		if not _number(bookmark_settings.get(key),0.1,128): return false
+	for key: String in ["ink_color","edge_color","weave_color","seam_color"]:
+		if not _color(bookmark_settings.get(key)): return false
+	var fills: Variant = bookmark_settings.get("fills")
+	if not fills is Dictionary or fills.size() != 4: return false
+	for key: String in ["normal","hover","pressed","disabled"]:
+		if not _color(fills.get(key)): return false
+	var outline: Variant = bookmark_settings.get("outline")
+	if not outline is Array or outline.size() < 3 or not outline.all(func(point: Variant) -> bool: return _pair(point,0,1)): return false
+	var notification: Variant = data.get("drawer_notification")
+	if not notification is Dictionary: return false
+	for key: String in ["seconds","fade_seconds","width","gap","dot_size"]:
+		if not _number(notification.get(key),0.01,4096): return false
+	if not _number(notification.get("font_size"),16,64) or not _pair(notification.get("padding"),0,128) or not _pair(notification.get("dot_offset"),0,128) or not _color(notification.get("dot_color")): return false
+	for key: String in ["new_letter","day_complete"]:
+		if not notification.get(key) is String or notification[key].strip_edges().is_empty(): return false
+	return true
 
 func _ready() -> void:
 	config = Shell.load_config()
+	if not config_valid(config):
+		push_error("Invalid paper drawer presentation settings")
+		return
 	responsive_config = ResponsiveConfig.load_config()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	backdrop = ColorRect.new()
@@ -46,12 +128,73 @@ func _ready() -> void:
 	# Keep this exact VBox instance usable by the existing front/shop builders.
 	content = pages.left
 	right_content = pages.right
-	bookmark = UI.button(config.drawer_close, func(): set_expanded(not expanded))
+	bookmark = UI.button(str(config.drawer_bookmark.label), func(): set_expanded(not expanded))
 	bookmark.name = "DrawerBookmark"
+	bookmark.tooltip_text = str(config.drawer_bookmark.tooltip)
+	bookmark.custom_minimum_size = Vector2(config.drawer_bookmark.size[0],config.drawer_bookmark.size[1])
+	bookmark.add_theme_font_size_override("font_size",int(config.drawer_bookmark.font_size))
+	bookmark.set_meta("material_fixed_layout",true)
+	bookmark.set_meta("material_role","cloth_bookmark")
+	for state: String in ["normal","hover","pressed","disabled","focus"]:
+		var cloth := ClothBookmarkStyle.new()
+		cloth.configure(config.drawer_bookmark,state)
+		bookmark.add_theme_stylebox_override(state,cloth)
+	for slot: String in ["font_color","font_hover_color","font_pressed_color","font_focus_color","font_disabled_color"]:
+		bookmark.add_theme_color_override(slot,Color(config.drawer_bookmark.ink_color))
 	add_child(bookmark)
+	_build_notification()
 	resized.connect(_layout)
 	get_tree().root.size_changed.connect(_on_client_resized)
 	_layout()
+
+func _build_notification() -> void:
+	var settings: Dictionary = config.drawer_notification
+	notification_panel = UI.panel("smalltag")
+	notification_panel.name = "DrawerNotification"
+	notification_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notification_panel.set_meta("material_fixed_layout",true)
+	var paper: StyleBox = notification_panel.get_theme_stylebox("panel").duplicate()
+	paper.content_margin_left = float(settings.padding[0])
+	paper.content_margin_right = float(settings.padding[0])
+	paper.content_margin_top = float(settings.padding[1])
+	paper.content_margin_bottom = float(settings.padding[1])
+	notification_panel.add_theme_stylebox_override("panel",paper)
+	add_child(notification_panel)
+	notification_label = UI.label("",int(settings.font_size))
+	notification_label.name = "DrawerNotificationText"
+	notification_panel.add_child(notification_label)
+	notification_panel.hide()
+	notification_dot = Panel.new()
+	notification_dot.name = "DrawerNotificationDot"
+	notification_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dot := StyleBoxFlat.new()
+	dot.bg_color = Color(settings.dot_color)
+	dot.set_corner_radius_all(ceili(float(settings.dot_size)*0.5))
+	notification_dot.add_theme_stylebox_override("panel",dot)
+	add_child(notification_dot)
+	notification_dot.hide()
+
+func set_notification(text: String) -> void:
+	if text.strip_edges().is_empty():
+		clear_notification()
+		return
+	if not is_instance_valid(notification_panel): return
+	if notification_fade != null and notification_fade.is_valid(): notification_fade.kill()
+	notification_label.text = text
+	notification_panel.modulate.a = 1.0
+	notification_panel.show()
+	notification_dot.show()
+	_layout()
+	notification_fade = create_tween()
+	notification_fade.tween_interval(float(config.drawer_notification.seconds))
+	notification_fade.tween_property(notification_panel,"modulate:a",0.0,float(config.drawer_notification.fade_seconds))
+	notification_fade.tween_callback(notification_panel.hide)
+
+func clear_notification() -> void:
+	if notification_fade != null and notification_fade.is_valid(): notification_fade.kill()
+	notification_fade = null
+	if is_instance_valid(notification_panel): notification_panel.hide()
+	if is_instance_valid(notification_dot): notification_dot.hide()
 
 func begin_content_update() -> void:
 	# Return both pages to the original receiver before a legacy builder clears
@@ -109,25 +252,22 @@ func balance_content_pages() -> void:
 
 func set_expanded(value: bool, animate: bool = true) -> void:
 	expanded = value
+	if not is_instance_valid(panel) or config.is_empty(): return
 	if expanded:
+		clear_notification()
 		panel.show()
-	bookmark.text = config.drawer_close if value else config.drawer_open
-	if slide != null:
+	if slide != null and slide.is_valid():
 		slide.kill()
 	var metrics: Dictionary = ViewportMetrics.measure(self)
 	if not ViewportMetrics.valid(metrics): return
 	var previous_panel: Vector2 = panel.position
-	var previous_bookmark: Vector2 = bookmark.position
 	_layout()
-	if metrics.short or not animate: return
+	if not animate: return
 	var target_panel: Vector2 = panel.position
-	var target_bookmark: Vector2 = bookmark.position
 	panel.show()
 	panel.position = previous_panel
-	bookmark.position = previous_bookmark
 	slide = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	slide.tween_property(panel,"position",target_panel,config.drawer_seconds)
-	slide.parallel().tween_property(bookmark,"position",target_bookmark,config.drawer_seconds)
 	slide.finished.connect(func(): panel.visible = expanded)
 
 func _layout() -> void:
@@ -150,9 +290,9 @@ func _layout() -> void:
 		notebook_pages.right_scroll.show()
 		notebook_pages.custom_minimum_size = Vector2.ZERO
 	var width: float = minf(preferred.x,client.x-margin*2.0)
-	var safe_height: float = maxf(1.0,client.y-float(config.top_height)-float(config.dock_height)-margin*2.0)
+	var safe_height: float = maxf(1.0,client.y-float(config.top_height)-float(config.dock_height)-float(config.feedback.reserved_height)-margin*2.0)
 	var height: float = minf(preferred.y,safe_height)
-	var top: float = float(config.top_height)+margin+(safe_height-height)*0.5
+	var top: float = float(config.top_height)+margin+float(config.feedback.reserved_height)
 	var left: float = client.x-width-(0.0 if metrics.short else margin) if expanded else client.x
 	var available := Rect2(Vector2(left,top),Vector2(width,height))
 	# Both notebook pages scroll; keep body text at CSS size in short windows.
@@ -169,12 +309,32 @@ func _layout() -> void:
 	ResponsiveLayout.apply(backdrop,ResponsiveLayout.fit_minimum(backdrop_box.size,backdrop_box,metrics))
 	backdrop.z_index = int(responsive_config.overlay_z)
 	backdrop.visible = expanded
-	var toggle_size := Vector2(responsive_config.toggle_size[0],responsive_config.toggle_size[1]).max(bookmark.get_combined_minimum_size())
-	var toggle_left: float = left-toggle_size.x if expanded else client.x-toggle_size.x
-	var toggle_box := Rect2(Vector2(maxf(0,toggle_left),float(responsive_config.toggle_top)),toggle_size)
+	var toggle_size := Vector2(config.drawer_bookmark.size[0],config.drawer_bookmark.size[1]).max(bookmark.get_combined_minimum_size())
+	var toggle_top: float = clampf(float(config.drawer_bookmark.top),float(config.top_height),maxf(float(config.top_height),client.y-float(config.dock_height)-toggle_size.y))
+	# Leave the configured cloth stroke inside the viewport. An exact client-edge
+	# origin can round outward when the CSS transform has different axis scales.
+	var edge_inset: float = float(config.drawer_bookmark.edge_width)
+	var toggle_box := Rect2(Vector2(maxf(0,client.x-toggle_size.x-edge_inset),toggle_top),toggle_size)
 	ResponsiveLayout.apply(bookmark,ResponsiveLayout.fit_minimum(toggle_size,toggle_box,metrics))
 	bookmark.z_index = int(responsive_config.overlay_z)+2
+	_layout_notification(metrics,toggle_box)
 	input_overlay_changed.emit()
+
+func _layout_notification(metrics: Dictionary, toggle_box: Rect2) -> void:
+	if not is_instance_valid(notification_panel): return
+	var settings: Dictionary = config.drawer_notification
+	var margin: float = float(responsive_config.safe_margin)
+	var width: float = minf(float(settings.width),maxf(1,toggle_box.position.x-margin-float(settings.gap)))
+	var text_width: float = maxf(1,width-float(settings.padding[0])*2.0)
+	var font: Font = notification_label.get_theme_font("font")
+	var height: float = font.get_multiline_string_size(notification_label.text,HORIZONTAL_ALIGNMENT_LEFT,text_width,int(settings.font_size)).y+float(settings.padding[1])*2.0
+	var note_box := Rect2(Vector2(toggle_box.position.x-float(settings.gap)-width,toggle_box.position.y),Vector2(width,maxf(1,height)))
+	ResponsiveLayout.apply(notification_panel,ResponsiveLayout.fit_minimum(note_box.size,note_box,metrics))
+	notification_panel.z_index = bookmark.z_index
+	var dot_size := Vector2.ONE*float(settings.dot_size)
+	var dot_box := Rect2(toggle_box.position+Vector2(settings.dot_offset[0],settings.dot_offset[1]),dot_size)
+	ResponsiveLayout.apply(notification_dot,ResponsiveLayout.fit_minimum(dot_size,dot_box,metrics))
+	notification_dot.z_index = bookmark.z_index+1
 
 func input_overlay_open() -> bool:
 	return is_visible_in_tree() and expanded and is_instance_valid(panel) and panel.visible

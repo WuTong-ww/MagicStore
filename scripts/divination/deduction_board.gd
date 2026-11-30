@@ -5,6 +5,7 @@ const Mechanics = preload("res://scripts/learning/method_mechanics.gd")
 const Cards = preload("res://scripts/divination/oracle_cards.gd")
 const Catalog = preload("res://scripts/divination/catalog.gd")
 const ACTIONS := ["case_question","case_extra_question","case_flip_card","case_attach_evidence","case_choose_answer","case_eliminate","case_close","case_preview_advice","case_key_slot"]
+const Echo = preload("res://scripts/divination/case_echo.gd")
 
 static func create(state: Dictionary, visit: Dictionary, definition: Dictionary) -> Dictionary:
 	var order: Array = range(definition.cards.size())
@@ -223,7 +224,7 @@ static func public_view(state: Dictionary, visit: Dictionary, case: Dictionary, 
 	if board.is_empty() or definition.is_empty() or rules.is_empty():
 		return {"enabled":false}
 	var closed: bool = board.phase == "closed"
-	var view := {"enabled":true,"id":definition.id,"title":definition.title,"question":definition.question,"phase":board.phase,"round":int(board.round),"questions":[],"extra_questions":[],"evidence":[],"cards":[],"slots":[],"advice":[],"can_extra_question":not closed and board.phase in ["cards","deduction"] and _extra_count(board)<maxi(1,Mechanics.budget(board,"xiaoliu",1)) and int(state.player.energy)>=_extra_energy(board,rules),"can_eliminate":not closed and board.phase == "deduction" and rules.skills.eliminate in state.divination.skills and board.eliminations.size()<_eliminations(board,rules),"closed":closed,"stars":board.closure.get("stars",0),"reaction":board.closure.get("reaction",""),"copy":rules.copy.duplicate(true)}
+	var view := {"enabled":true,"id":definition.id,"title":definition.title,"question":definition.question,"phase":board.phase,"round":int(board.round),"questions":[],"extra_questions":[],"evidence":[],"cards":[],"slots":[],"advice":[],"can_extra_question":not closed and board.phase in ["cards","deduction"] and _extra_count(board)<maxi(1,Mechanics.budget(board,"xiaoliu",1)) and int(state.player.energy)>=_extra_energy(board,rules),"can_eliminate":not closed and board.phase == "deduction" and rules.skills.eliminate in state.divination.skills and board.eliminations.size()<_eliminations(board,rules),"closed":closed,"reaction":board.closure.get("reaction",""),"copy":rules.copy.duplicate(true)}
 	view["last_question"] = ""
 	view["question_history"] = board.questions_asked.map(func(id: String) -> Dictionary:
 		var asked := _question(definition,id)
@@ -239,10 +240,14 @@ static func public_view(state: Dictionary, visit: Dictionary, case: Dictionary, 
 	if not board.attachments.is_empty(): view.guide_seen.append(3)
 	if closed: view.guide_seen.append(4)
 	view["review"] = []
-	# Never disclose the answer key before a successful, persisted closure.
-	if closed:
+	# Closure saves the private result. Only its own later read receipt (or a
+	# pre-hotfix closure) permits public corrections and the rating.
+	if closed and (not Echo.is_deferred(state,str(visit.visit_id)) or Echo.is_revealed(state,str(visit.visit_id))):
+		view["stars"] = board.closure.get("stars",0)
 		for slot: Dictionary in definition.deduction_slots:
 			view.review.append({"title":slot.title,"correct":board.answers.get(slot.id)==slot.correct_answer,"answer":_find(slot.answers,slot.correct_answer).get("text","")})
+	if closed:
+		view["echo"] = Echo.public_view(state,str(visit.visit_id),definitions)
 	view["last_answer"] = ""
 	if not board.questions_asked.is_empty():
 		var last := _question(definition,board.questions_asked.back())

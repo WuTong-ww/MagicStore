@@ -13,12 +13,12 @@
     "check": "✓", "z_index": 300, "top": 90, "bottom": 76,
     "gap": 12, "font_size": 18, "button_height": 48,
     "primary_width": 240, "primary_height": 64, "reason_height": 48,
-    "advice_height": 120, "guide_width": 350, "guide_height": 116,
+    "advice_height": 48, "advice_columns": 3, "advice_minimum_width": 180, "guide_width": 350, "guide_height": 116,
     "nudge_angle": 0.025,
     "portrait_width": 180, "speech_width": 340, "speech_ratio": 0.34, "reason_width": 210,
     "start_questions": "开始提问", "go_cards": "去翻牌", "start_deduction": "开始推理", "back_cards": "返回翻牌", "back_deduction": "返回推理",
     "close_case": "结案", "confirm_advice": "就这样告诉{guest}", "neutral_guest": "对方", "guide_closed": "引导纸条已收起。", "show_result": "查看这次推理",
-    "return_front": "合上手记 · 返回前台", "dismiss": "知道了，收起引导",
+    "return_front": "合上手记 · 返回前台", "dismiss": "收起引导",
     "questions_missing": "还有 {count} 轮提问，请选一个问题。", "cards_missing": "还需翻开 {count} 张牌。",
     "seals_missing": "还有 {count} 格没有盖章。", "select_advice": "请先选一张建议纸卡。",
     "prelude_missing": "先回应客人的来意，再继续。", "advice_heading": "这次，你想怎样告诉对方？",
@@ -61,7 +61,7 @@
     "movie_pause_seconds": 1.1, "movie_drag_seconds": 0.5,
     "movie_end_seconds": 3.0
   },
-  "card_view": {"ratio": 0.5833333333, "minimum_height": 150, "height_ratio": 0.24, "zoom_height_ratio": 0.7, "zoom_z": 1000, "strip_height": 72, "strip_slide": 18, "strip_seconds": 0.2, "upright": "正位", "reversed": "逆位", "close": "点任意处收起牌面", "fallback": "塔罗牌"},
+  "card_view": {"ratio": 0.5833333333, "minimum_height": 150, "height_ratio": 0.24, "zoom_height_ratio": 0.7, "zoom_z": 1000, "strip_height": 48, "strip_width_ratio": 1.6, "strip_slide": 18, "strip_seconds": 0.2, "upright": "正位", "reversed": "逆位", "close": "点任意处收起牌面", "fallback": "塔罗牌"},
   "colors": {
     "paper": "#F3E9D6", "paper_soft": "#E2D2B4", "ink": "#3B2A1E",
     "muted": "#7A6450", "disabled": "#A9A9A9", "gold": "#C99A4B", "seal": "#B5654D", "zoom_backdrop": "#18231BEF",

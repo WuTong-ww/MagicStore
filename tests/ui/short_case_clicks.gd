@@ -49,6 +49,9 @@ func expose(control: Control) -> void:
 	for attempt: int in range(35):
 		var target := rect(control)
 		var window := clipped(parent).grow(-4)
+		if not window.has_area() or window.size.x <= 0 or window.size.y <= 0:
+			check(false,"scroll viewport is visible for "+str(control.name))
+			return
 		if window.has_point(target.get_center()): return
 		pointer(window.get_center(),MOUSE_BUTTON_WHEEL_DOWN if target.get_center().y > window.end.y else MOUSE_BUTTON_WHEEL_UP)
 		await settle()
@@ -60,6 +63,8 @@ func hit(control: Control, point: Vector2) -> bool:
 	check(ok,"pointer hits "+str(control.name)+", actual="+str(hovered.name if hovered != null else "none"))
 	return ok
 func click(control: Control, fraction := Vector2(0.5,0.5)) -> bool:
+	check(control.is_visible_in_tree(),"visible before scrolling / "+str(control.name))
+	if not control.is_visible_in_tree(): return false
 	await expose(control)
 	check(control.is_visible_in_tree(),"visible / "+str(control.name))
 	var area := clipped(control)
@@ -90,9 +95,10 @@ func capture(stage: String) -> void:
 	check(FileAccess.get_file_as_bytes(path).size() <= 300*1024,"JPG <=300KB / "+stage)
 func play() -> void:
 	var drawer: Control = main.screen.get_node("FrontDrawer")
+	if drawer.expanded and not await click(drawer.bookmark): return
 	check(not rect(drawer.panel).intersects(rect(main.shell_header)),"front notebook reserves the resource header")
 	check(rect(drawer.panel).end.y <= rect(main.shell_dock).position.y,"front notebook fits above navigation")
-	if not await click(main.screen.begin_button): return
+	if not await click(main.screen.primary_paper): return
 	board = main.screen.case_board
 	layout_checks()
 	if not await click(board.flow.primary): return
@@ -133,7 +139,8 @@ func play() -> void:
 		check(board.public_view.cards[index].revealed,"card committed / "+str(index))
 		var name_label: Label = board.card_nodes[index].get_node("CardName")
 		check(name_label.is_visible_in_tree() and not name_label.text.is_empty() and name_label.autowrap_mode == TextServer.AUTOWRAP_OFF,"revealed name stays on one readable horizontal paper / "+str(index))
-		check(not board.card_nodes[index].get_node("CardClueStrip").is_visible_in_tree(),"no vertical clue strip")
+		var clue: RichTextLabel = board.card_nodes[index].get_node("CardClueStrip")
+		check(clue.is_visible_in_tree() and clue.size.x >= board.card_nodes[index].get_node("CardArt").size.x*1.59 and clue.mouse_filter == Control.MOUSE_FILTER_IGNORE,"horizontal reading paper is wide and never intercepts the card")
 	await capture("cards")
 	if not await click(board.flow.primary): return
 	layout_checks()
@@ -166,11 +173,12 @@ func play() -> void:
 	check(not board.flow.primary.disabled,"three seals enable closure")
 	if not await click(board.flow.primary): return
 	var advice: Array[Node] = board.flow.body.find_children("CaseAdvicePaper_*","Button",true,false)
+	await capture("advice")
 	if not await click(advice[0]): return
 	if not await click(board.flow.primary): return
 	check(game.case_board_view().closed,"case closed through clicks")
 	if not await click(board.flow.primary): return
-	check(board.flow.reaction_seen and board.flow.body.get_child(0).text.contains(str(game.case_board_view().stars)),"visible result includes stars")
+	check(board.flow.reaction_seen and not game.case_board_view().has("stars") and game.case_echo_view().pending,"closure retains pending choices and defers the stored result")
 	layout_checks()
 	await capture("result")
 func run() -> void:

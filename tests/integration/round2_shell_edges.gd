@@ -204,13 +204,14 @@ func check_drawer() -> void:
 	await settle()
 	var drawer: Control = main.screen.get_node("FrontDrawer")
 	var before: Dictionary = game.snapshot()
-	check(drawer.expanded and drawer.panel.visible, "front drawer starts expanded")
+	drawer.set_expanded(false,false)
+	check(not drawer.expanded and not drawer.panel.visible, "front drawer starts collapsed outside the once-daily morning exception")
+	await click(drawer.bookmark)
+	await create_timer(float(drawer.config.drawer_seconds) + 0.05).timeout
+	check(drawer.expanded and drawer.panel.visible, "real bookmark click opens drawer")
 	await click(drawer.bookmark)
 	await create_timer(float(drawer.config.drawer_seconds) + 0.05).timeout
 	check(not drawer.expanded and not drawer.panel.visible, "real bookmark click collapses drawer")
-	await click(drawer.bookmark)
-	await create_timer(float(drawer.config.drawer_seconds) + 0.05).timeout
-	check(drawer.expanded and drawer.panel.visible, "real bookmark click reopens drawer")
 	check(game.snapshot() == before, "drawer toggles preserve saved state")
 
 func start_talk() -> void:

@@ -3,7 +3,7 @@
   "top_height": 88,
   "dock_height": 64,
   "drawer_width": 420,
-  "drawer_seconds": 0.25,
+  "drawer_seconds": 0.18,
   "screen_minimum": [
     800,
     600
@@ -13,6 +13,46 @@
   "settings_label": "设置",
   "drawer_open": "展开手帐",
   "drawer_close": "收起手帐",
+  "drawer_bookmark": {
+    "label": "手账",
+    "tooltip": "打开或收起手账（Tab / N）",
+    "size": [80, 52],
+    "top": 100,
+    "font_size": 20,
+    "padding": [16, 8],
+    "outline": [[0, 0], [1, 0], [1, 1], [0, 1], [0.12, 0.5]],
+    "notch_width": 12,
+    "fills": {
+      "normal": "#697970",
+      "hover": "#7D8D81",
+      "pressed": "#53665A",
+      "disabled": "#697970"
+    },
+    "ink_color": "#FFF4DD",
+    "edge_color": "#3F4B45",
+    "edge_width": 1,
+    "weave_color": "#E1D2AF26",
+    "weave_spacing": 4,
+    "weave_width": 1,
+    "seam_color": "#E1D2AF",
+    "seam_inset": 5,
+    "seam_dash": 3,
+    "seam_gap": 3,
+    "seam_width": 1
+  },
+  "drawer_notification": {
+    "seconds": 2.5,
+    "fade_seconds": 0.2,
+    "width": 280,
+    "font_size": 18,
+    "padding": [12, 8],
+    "gap": 10,
+    "dot_size": 10,
+    "dot_offset": [6, 6],
+    "dot_color": "#AA4540",
+    "new_letter": "有一封新来信",
+    "day_complete": "今天的客人都接待完了"
+  },
   "status_format": "金币 %d  口碑 %d  %s  候客 %d",
   "energy_format": "精力 %d / %d",
   "title_unavailable": "开场配置暂时无法读取，请检查资源后重试。你仍可打开已有存档或调整设置。",
@@ -93,8 +133,9 @@
     "saving": "正在记下…",
     "seconds": 2.5,
     "fade_seconds": 0.2,
-    "width": 460,
+    "width": 760,
     "pressed_color": "#D2BD9D",
-    "header_left_padding": 16
+    "header_left_padding": 16,
+    "reserved_height": 52
   }
 }

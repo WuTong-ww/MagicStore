@@ -2,6 +2,7 @@ extends RefCounted
 ## Candidate-only authored story receipts. No hidden facts are copied here.
 const People = preload("res://scripts/people/people.gd")
 const Schema = preload("res://scripts/divination/case_schema.gd")
+const Echo = preload("res://scripts/divination/case_echo.gd")
 const MAX_INT := 2147483647
 
 static func _ok(message: String = "", result: Dictionary = {}, minutes: int = 0) -> Dictionary:
@@ -217,6 +218,8 @@ static func board_view(state: Dictionary, visit: Dictionary, config: Dictionary)
 	var lines: Array = []
 	for row: Dictionary in state.get("story",{}).get("disclosures",{}).values():
 		if row.source_visit_id==visit.get("visit_id",""):
+			if row.get("kind")=="reunion" and Echo.is_deferred(state,str(row.source_visit_id)) and not Echo.is_revealed(state,str(row.source_visit_id)):
+				continue
 			lines.append({"id":row.id,"text":_disclosure_text(row,config)})
 	return {"story_lines":lines,"prelude":prelude(state,visit,config)}
 
@@ -439,17 +442,25 @@ static func public_view(state: Dictionary, config: Dictionary) -> Dictionary:
 	var view := {"enabled":not config.is_empty() and config.get("rules",{}).get("enabled",false),"notes":[],"disclosures":[],"ending":{"route_id":"","status":"none","has_ending":false,"text":""},"copy":config.get("rules",{}).get("copy",{}).duplicate(true)}
 	if state.is_empty() or config.is_empty() or not state.get("story") is Dictionary:
 		return view
+	var pending_review := Echo.ending_review_pending(state)
 	for id: String in config.notes:
 		var unlocked: bool = state.story.notes.has(id)
+		if not pending_review.is_empty() and id==config.rules.ending.note_id:
+			unlocked = false
 		var row := {"id":id,"page_number":int(config.notes[id].page_number),"unlocked":unlocked}
 		if unlocked:
 			row.merge({"title":config.notes[id].title,"text":config.notes[id].text})
 		view.notes.append(row)
 	view.notes.sort_custom(func(a:Dictionary,b:Dictionary)->bool:return a.page_number<b.page_number)
 	for row: Dictionary in state.story.disclosures.values():
+		if row.get("kind")=="reunion" and Echo.is_deferred(state,str(row.source_visit_id)) and not Echo.is_revealed(state,str(row.source_visit_id)):
+			continue
 		view.disclosures.append({"id":row.id,"text":_disclosure_text(row,config)})
 	var ending: Dictionary = state.story.ending
 	if not ending.is_empty():
+		if not pending_review.is_empty():
+			view.ending = {"status":"review_pending","has_ending":false,"text":"","review_pending":true,"review_visit_id":pending_review}
+			return view
 		var route: Dictionary = config.rules.ending.routes[ending.route_id]
 		var text: String = route.text if ending.status=="complete" else route.waiting_text
 		if text.is_empty():

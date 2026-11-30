@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "max_items": 4,
+  "shopping_purposes": ["physical", "psychological", "environment"],
+  "purpose_labels": {
+    "physical": "照顾精神与体力",
+    "psychological": "整理心绪",
+    "environment": "整理环境"
+  },
+  "options": {
+    "epilogue": [
+      {"id": "heard", "label": "把这段近况记下", "reaction": "客人点点头，这段近况也留在了店里。"}
+    ]
+  },
+  "layout": {
+    "top": 90,
+    "bottom": 84,
+    "edge": 18,
+    "gap": 10,
+    "padding": 14,
+    "portrait_width": 180,
+    "panel_width": 740,
+    "panel_minimum_width": 320,
+    "title_font": 22,
+    "body_font": 18,
+    "small_font": 16,
+    "button_height": 48,
+    "primary_width": 220,
+    "primary_height": 56,
+    "item_height": 108,
+    "columns": 2,
+    "z_index": 300
+  },
+  "copy": {
+    "heading": "来意纸条",
+    "shopping_title": "替来客挑一件",
+    "epilogue_title": "带回店里的近况",
+    "choose": "为他挑一件",
+    "give": "交给他",
+    "dismiss": "送客",
+    "respond": "把回应记下",
+    "refuse": "抱歉，下次再来",
+    "chat": "随便聊聊",
+    "chat_back": "回到小委托",
+    "shopping_hint": "看看柜子里现有的商品，挑一件合适的交给他。",
+    "selection_hint": "选中一件商品，再按「交给他」。",
+    "empty_hint": "柜子里暂时没有合适的商品，可以礼貌地请他下次再来。",
+    "closing_hint": "今天的营业时间已经不够完成交付，可以礼貌地请他下次再来。",
+    "epilogue_hint": "听完来客带回的近况，给他一个回应。",
+    "complete_hint": "这桩小委托已经记下，可以送客了。",
+    "sale_reaction": "那我就带这一件回去，谢谢。",
+    "refusal_reaction": "没关系，下次再来看看。",
+    "income": "收入 +{coins} 金币 · 口碑 {reputation}",
+    "item": "{name}\n{use}\n{price} 金币",
+    "selected_item": "已选好 · {name}",
+    "saving": "正在保存…",
+    "unavailable": "这张来意纸条暂时打不开。"
+  }
+}

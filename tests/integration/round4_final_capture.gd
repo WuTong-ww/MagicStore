@@ -38,7 +38,8 @@ func checkpoint(stage: String, board: Control) -> void:
 	elif stage == "board":
 		check(not public_view.closed and public_view.slots.all(func(slot: Dictionary) -> bool: return not slot.selected.is_empty() and not slot.attached_ids.is_empty()),"all three deductions saved before closing / "+case_id)
 	else:
-		check(public_view.closed and board.flow.reaction_seen and public_view.review.size() == 3,"disclosed result after saved closure / "+case_id)
+		var echo: Dictionary = game.case_echo_view(str(public_view.get("visit_id","")))
+		check(public_view.closed and board.flow.reaction_seen and echo.get("pending",false) and echo.get("rows",[]).size() == 3 and public_view.get("review",[]).is_empty() and not public_view.has("stars"),"three pending judgments after saved closure / "+case_id)
 		var definition: Dictionary = game._divination.definitions_for(game.snapshot())[case_id]
 		check(definition.advice.any(func(row: Dictionary) -> bool: return row.reaction == public_view.reaction),"published authored reaction / "+case_id)
 	RenderingServer.force_draw()

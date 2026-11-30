@@ -247,8 +247,8 @@ func check_runtime(config: Dictionary) -> void:
 		await collapse_scene_drawer(main.screen)
 		var cabinet_button: Button = main.screen.scene_visual.get_node("Hotspot_cabinet")
 		await click_visible_button(cabinet_button)
-		check(not main.screen.cabinet_open,"actual click on configured wooden cabinet edge toggles cabinet / "+str(dimensions))
-		check(main.screen.scene_visual.cabinet_state == "closed" and not main.screen.shelf_view.visible and game.snapshot() == original,"cabinet presentation toggle hides shelf art without settling inventory or changing a save")
+		check(main.screen.drawer.expanded,"actual click on configured wooden cabinet edge opens its notebook / "+str(dimensions))
+		check(main.screen.cabinet_open and main.screen.shelf_view.visible and game.snapshot() == original,"cabinet notebook opens without settling inventory or changing a save")
 		main.screen.cabinet_open = true
 		main.screen.refresh()
 		main.screen.cabinet_open = false

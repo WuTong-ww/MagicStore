@@ -6,6 +6,7 @@ const Events = preload("res://scripts/divination/event_rules.gd")
 const OracleClues = preload("res://scripts/divination/oracle_clues.gd")
 const Almanac = preload("res://scripts/divination/almanac.gd")
 const PastLines = preload("res://scripts/divination/past_lines.gd")
+const Echo = preload("res://scripts/divination/case_echo.gd")
 
 static func project(session, state: Dictionary, visit: Dictionary) -> Dictionary:
 	var case: Dictionary = state.divination.cases[visit.visit_id]
@@ -29,7 +30,7 @@ static func project(session, state: Dictionary, visit: Dictionary) -> Dictionary
 		"opening_statement": visit.dialogue.front().text if not visit.dialogue.is_empty() else "",
 		"topics": [], "clues": [], "facts": [], "statements": [], "methods": [], "services": [], "quote": {},
 		"hypotheses": case.hypotheses, "prediction": case.prediction, "advice": public_advice,
-		"event": _event(case, clock, data), "past": _past(state, case, data),
+		"event": Echo.filter_event(state,str(visit.visit_id),_event(case, clock, data)), "past": _past(state, case, data),
 		"past_line": PastLines.public_view(state.divination.get("past_lines",{}),visit.npc_id,known_names,PastLines.load_config()),
 		"purchase": case.purchase, "item_use": case.item_use, "demand": case.get("demand", {}), "feedback_options": [], "ledger": []
 	}

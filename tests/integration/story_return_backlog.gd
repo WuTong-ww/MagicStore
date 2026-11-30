@@ -86,7 +86,7 @@ func solve(id: String) -> bool:
 		return false
 	var closed: Dictionary = await act("case_close",{"advice_id":advice_id})
 	if closed.success and not rules.cases.has(id):
-		check(int(game.case_board_view().stars)==3,"dynamic backlog CASE closes with all correct deductions")
+		check(int(game.snapshot().divination.cases[game.active_visit().visit_id].stars)==3,"dynamic backlog CASE closes with all correct stored deductions")
 		remember_dynamic(id)
 	return closed.success
 func run() -> void:

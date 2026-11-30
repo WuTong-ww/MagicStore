@@ -16,6 +16,9 @@ static func load_config() -> Dictionary:
 	if parser.parse(FileAccess.get_file_as_string("res://data/shop/catalog.json")) != OK or not parser.data is Dictionary:
 		return {}
 	var data: Dictionary = parser.data
+	# The production catalog owns the unchanged sale duration. Only old v1
+	# in-memory catalogs may omit it and use this same authoritative value.
+	if not _integer(data.get("sale_minutes"),1,1440): return {}
 	var content: Dictionary = ContentLoader.load_content()
 	if not content.success:
 		return {}
@@ -27,6 +30,7 @@ static func load_config() -> Dictionary:
 
 static func config_valid(data: Dictionary) -> bool:
 	if data.has("debug_one_click") and not data.debug_one_click is bool: return false
+	if data.has("sale_minutes") and not _integer(data.sale_minutes,1,1440): return false
 	if data.get("version") != 1 or not data.get("items") is Dictionary or not data.get("recipes") is Dictionary or not data.get("gather_sites") is Dictionary:
 		return false
 	if not data.get("rules") is Dictionary or not _integer(data.rules.get("max_energy"), 1, MAX_VALUE) or not _integer(data.rules.get("closing_minute"), 1, 1439):
@@ -484,6 +488,18 @@ static func _recipe(state: Dictionary, action: Dictionary, data: Dictionary) -> 
 	_record(state, action, "research" if research else "craft", result, coins, minutes, energy)
 	return _ok("想通了，可以按这个配方试着做了。" if research else "做好了，成品已放进储物柜。", result, minutes)
 
+static func sale_availability(state: Dictionary, data: Dictionary) -> Dictionary:
+	# This read-only check is shared by the displayed offers and the transaction.
+	# The compatibility fallback reads current JSON; it never embeds a second cost.
+	var configured: Variant = data.get("sale_minutes")
+	if configured == null:
+		configured = load_config().get("sale_minutes")
+	if not _integer(configured,1,1440) or not state.get("player") is Dictionary or not data.get("rules") is Dictionary:
+		return {"available":false,"error_code":"SHOP_INVALID","message":"","minutes":0}
+	var minutes := int(configured)
+	var blocked := _cost(state,minutes,0,data.rules)
+	return {"available":blocked.is_empty(),"error_code":str(blocked.get("error_code","")),"message":str(blocked.get("message","")),"minutes":minutes}
+
 static func _sell_product(state: Dictionary, action: Dictionary, data: Dictionary) -> Dictionary:
 	var id: Variant = action.get("item_id")
 	var visit: Dictionary = _visit(state)
@@ -497,9 +513,10 @@ static func _sell_product(state: Dictionary, action: Dictionary, data: Dictionar
 	var price: int = roundi(float(data.items[id].sell)*multiplier)
 	if int(npc.coins) < price:
 		return _fail("NPC_FUNDS_LOW", "顾客金币不足，未成交。")
-	var blocked := _cost(state, 5, 0, data.rules)
-	if not blocked.is_empty():
-		return blocked
+	var availability := sale_availability(state,data)
+	if not availability.available:
+		return _fail(availability.error_code,availability.message)
+	var minutes := int(availability.minutes)
 	var batches := _remove(state, id, 1)
 	state.player.coins += price
 	npc.coins -= price
@@ -507,9 +524,9 @@ static func _sell_product(state: Dictionary, action: Dictionary, data: Dictionar
 		npc["items"] = {}
 	npc.items[id] = int(npc.items.get(id, 0)) + 1
 	var result := {"transaction_id":"sale_" + action.action_id,"item_id":id,"quantity":1,"visit_id":visit.visit_id,"npc_id":visit.npc_id,"source_batches":batches,"used":false,"unit_price":price,"quality_id":batch.get("quality_id","standard"),"sell_multiplier":multiplier,"variant_id":batch.get("variant_id","")}
-	_record(state, action, "product", result, price, 5)
+	_record(state, action, "product", result, price, minutes)
 	state.shop.experience += 1
-	return _ok("客人收下了商品，钱也付清了。", result, 5)
+	return _ok("客人收下了商品，钱也付清了。", result, minutes)
 
 static func _use(state: Dictionary, action: Dictionary, data: Dictionary, population_config: Dictionary = {}) -> Dictionary:
 	var id: Variant = action.get("item_id")

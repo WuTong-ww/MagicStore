@@ -211,7 +211,7 @@ func capture(phase: String, dimensions: Vector2i) -> void:
 	var path := str(settings.output_dir)+"/"+run_id+"/"+phase+"-"+str(dimensions.x)+"x"+str(dimensions.y)+".png"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir()))
 	if not check(not FileAccess.file_exists(path) and image.save_png(path)==OK,"save actual fresh graphical PNG / "+path): return
-	frames.append({"path":ProjectSettings.globalize_path(path),"sha256":FileAccess.get_sha256(path),"dimensions":[dimensions.x,dimensions.y],"phase":phase,"state_version":game.player_snapshot().state_version,"owner":owner,"evidence_count":view.evidence.size(),"revealed_cards":view.cards.filter(func(row: Dictionary)->bool:return row.revealed).size(),"stars":view.get("stars",0),"selection":"programmatic public saved actions; private correct-answer oracle only; no real mouse claim"})
+	frames.append({"path":ProjectSettings.globalize_path(path),"sha256":FileAccess.get_sha256(path),"dimensions":[dimensions.x,dimensions.y],"phase":phase,"state_version":game.player_snapshot().state_version,"owner":owner,"evidence_count":view.evidence.size(),"revealed_cards":view.cards.filter(func(row: Dictionary)->bool:return row.revealed).size(),"stored_stars":game.snapshot().divination.cases[game.active_visit().visit_id].get("stars",0),"result_disclosed":view.has("stars"),"selection":"programmatic public saved actions; private correct-answer oracle only; no real mouse claim"})
 
 func exercise_size(dimensions: Vector2i) -> bool:
 	root.size=dimensions
@@ -256,7 +256,7 @@ func exercise_size(dimensions: Vector2i) -> bool:
 	var offered: Array = game.case_board_view().advice.filter(func(row: Dictionary)->bool:return row.enabled)
 	if not check(not offered.is_empty(),"completed public board offers a legal suggestion"): return false
 	if not await act("case_close",{"advice_id":offered[0].id}): return false
-	check(game.case_board_view().get("stars")==rules.limits.maximum_stars,"test-oracle choices settle the real backend maximum stars")
+	check(game.snapshot().divination.cases[game.active_visit().visit_id].get("stars")==rules.limits.maximum_stars,"test-oracle choices settle the real backend maximum stored stars")
 	await capture("closed",dimensions)
 	return true
 

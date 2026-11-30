@@ -32,6 +32,9 @@ func run() -> void:
 		root.size = dimensions
 		await settle()
 		var front: Control = main.screen
+		# Guest-summary geometry belongs to the explicitly opened notebook page.
+		front.drawer.set_expanded(true,false)
+		await settle()
 		var summary := front.patience_list.get_child(0) as BoxContainer
 		var metrics := Metrics.measure(front)
 		check(is_instance_valid(summary) and Metrics.css_rect(summary,metrics).size.x+1 >= float(config.summary_minimum_width),"minimum physical summary width / "+str(dimensions))

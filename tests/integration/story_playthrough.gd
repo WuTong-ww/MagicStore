@@ -1,6 +1,7 @@
 extends SceneTree
 ## Two actual saved routes from a fresh game. No resources, clocks, characters,
 ## story completions or deductions are injected into the candidate.
+const Echo = preload("res://scripts/divination/case_echo.gd")
 var game: Node
 var saves: Node
 var checks := 0
@@ -22,13 +23,40 @@ func check(ok: bool, label: String) -> void:
 		failures += 1
 		printerr("STORY PLAYTHROUGH FAIL: "+label)
 
-func act(kind: String, fields: Dictionary = {}) -> Dictionary:
+func act(kind: String, fields: Dictionary = {}, command_id: String = "") -> Dictionary:
 	sequence += 1
-	var action := {"type":kind,"action_id":"story_route_%s_%d" % [route,sequence]}
+	var action := {"type":kind,"action_id":command_id if not command_id.is_empty() else "story_route_%s_%d" % [route,sequence]}
 	action.merge(fields,true)
 	var result: Dictionary = await game.execute_action_async(action)
 	check(result.get("success",false),route+" "+kind+" / "+str(result.get("message","")))
 	return result
+
+func reveal_ending_if_ready() -> bool:
+	var public_ending: Dictionary = game.story_view().get("ending",{})
+	if not public_ending.get("review_pending",false):
+		return true
+	var visit_id := str(public_ending.get("review_visit_id",""))
+	var echo: Dictionary = game.case_echo_view(visit_id)
+	if not echo.get("review_available",false):
+		return true
+	var before: Dictionary = game.snapshot()
+	var report := Echo.matching_report(before,visit_id)
+	var route_id := str(before.story.ending.route_id)
+	var direct := int(rules.ending.delay_by_advice[route_id])==0
+	check(not report.is_empty() or direct,"the final review waits for its actual outcome letter or a direct ending")
+	if report.is_empty() and not direct:
+		return false
+	if not report.is_empty():
+		check(game.daily_loop_view().letters.any(func(row: Dictionary) -> bool: return row.get("visit_id")==visit_id and row.get("event_id")==report.event_id and row.get("text")==report.text),"the final review opens from the matching public letter")
+	if not direct:
+		var milestone: Dictionary = before.story.milestones[before.story.ending.milestone_id]
+		check(int(before.clock_minutes)>=int(milestone.due_at),"the letter route retains its actual three-day reunion deadline")
+	var result := await act("set_free_question",{"enabled":game.free_question_enabled(),"review_visit_id":visit_id},str(echo.receipt_id))
+	if not result.get("success",false):
+		return false
+	var after: Dictionary = game.snapshot()
+	check(game.case_echo_view(visit_id).get("revealed",false) and after.divination.cases[visit_id].board==before.divination.cases[visit_id].board and after.player==before.player and after.shop.reputation==before.shop.reputation,"the persisted review reveals the original result without changing the solved board or rewards")
+	return true
 
 func run() -> void:
 	game = root.get_node("GameState")
@@ -67,6 +95,8 @@ func play_route(name: String) -> void:
 	for day_index: int in range(18):
 		if not (await act("read_morning_letters")).get("success",false):
 			return
+		if not await reveal_ending_if_ready():
+			return
 		var loop: Dictionary = game.daily_loop_view()
 		while int(loop.completed) < int(loop.total):
 			if not (await act("next_customer")).get("success",false):
@@ -88,8 +118,10 @@ func play_route(name: String) -> void:
 						capture_save("missing-key-case5-start")
 				if not await solve_board(view.id):
 					return
+				if not await reveal_ending_if_ready():
+					return
 				if rules.cases.has(view.id):
-					seen[view.id] = int(game.case_board_view().stars)
+					seen[view.id] = int(game.snapshot().divination.cases[game.active_visit().visit_id].stars)
 				if view.id == "fixed_last_pages" and route == "worst":
 					check(game.story_view().get("ending",{}).get("status") == "waiting","letter route is genuinely waiting before its reunion")
 					capture_save("letter-waiting")
@@ -97,6 +129,8 @@ func play_route(name: String) -> void:
 				return
 			loop = game.daily_loop_view()
 		if not (await act("close_shop")).get("success",false):
+			return
+		if not await reveal_ending_if_ready():
 			return
 		var public_story: Dictionary = game.story_view()
 		if public_story.get("ending",{}).get("status") == "complete":
@@ -192,7 +226,7 @@ func solve_board(id: String) -> bool:
 		return false
 	if not (await act("case_close",{"advice_id":advice_id})).get("success",false):
 		return false
-	check(int(game.case_board_view().stars) == (3 if best else 1),"actual stars reflect all correct or all wrong deductions: "+id)
+	check(int(game.snapshot().divination.cases[game.active_visit().visit_id].stars) == (3 if best else 1),"stored stars reflect all correct or all wrong deductions: "+id)
 	if not rules.cases.has(id):
 		remember_dynamic(id)
 	return true

@@ -769,7 +769,7 @@ static func event_status(event: Dictionary) -> String:
 	if event.status in copy.status:
 		return "\n".join([copy.status[event.status],copy.report_heading+"  /  "+copy.evaluations.pending,copy.verification_heading+"  /  "+copy.unverified])
 	var report: Dictionary = event.report
-	var status: String = copy.evaluations.get(report.evaluation,copy.evaluations.pending)
+	var status: String = copy.evaluations.get(report.get("evaluation","pending"),copy.evaluations.pending)
 	var verified: bool = report.get("evidence") == "sufficient" and report.has("actual_action")
 	var lines: PackedStringArray = [status,copy.report_heading+"  /  "+str(report.get("text","")),copy.verification_heading+"  /  "+str(copy.verified if verified else copy.unverified)]
 	if verified:

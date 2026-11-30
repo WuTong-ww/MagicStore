@@ -10,6 +10,8 @@ const MockProvider = preload("res://scripts/providers/mock_dialogue_provider.gd"
 const DivinationCatalog = preload("res://scripts/divination/catalog.gd")
 const DivinationSession = preload("res://scripts/divination/session.gd")
 const DivinationView = preload("res://scripts/divination/case_view.gd")
+const CaseEcho = preload("res://scripts/divination/case_echo.gd")
+const CommissionFlow = preload("res://scripts/shop/commission_flow.gd")
 const DivinationEvents = preload("res://scripts/divination/event_rules.gd")
 const Shop = preload("res://scripts/shop/shop.gd")
 const PeopleBridge = preload("res://scripts/shop/people_bridge.gd")
@@ -150,7 +152,17 @@ func player_snapshot() -> Dictionary:
 	visible.erase("people")
 	visible.erase("daily_loop")
 	visible.erase("story")
-	return visible.duplicate(true)
+	visible = visible.duplicate(true)
+	for visit: Dictionary in visible.get("visits",[]):
+		visit["dialogue"] = CaseEcho.filter_dialogue(state,str(visit.visit_id),visit.get("dialogue",[]))
+	return visible
+
+func commission_view() -> Dictionary:
+	return CommissionFlow.public_view(state,shop_config,CommissionFlow.load_config())
+
+func case_echo_view(visit_id: String = "") -> Dictionary:
+	var id := str(state.get("active_visit_id","")) if visit_id.is_empty() else visit_id
+	return CaseEcho.public_view(state,id,_divination.definitions_for(state) if _divination != null else {})
 
 func daily_loop_view() -> Dictionary:
 	return DailyLoop.public_view(state,daily_loop_config)
@@ -190,7 +202,7 @@ func free_question_enabled() -> bool:
 	return bool(state.get("divination",{}).get("settings",{}).get("free_question",false))
 
 func _case_configuration_valid() -> bool:
-	return _divination != null and not BirthIdentityCopy.load_config().is_empty() and not StoryContent.load_config().is_empty() and not CaseSchema.load_rules().is_empty() and not CaseSchema.load_all(_divination.data).is_empty()
+	return _divination != null and not CaseEcho.load_config().is_empty() and not BirthIdentityCopy.load_config().is_empty() and not StoryContent.load_config().is_empty() and not CaseSchema.load_rules().is_empty() and not CaseSchema.load_all(_divination.data).is_empty()
 
 func _story_enabled() -> bool:
 	return _sequential() and bool(_divination.board_config.get("enabled",false)) and bool(story_config.get("rules",{}).get("enabled",false))
@@ -546,7 +558,7 @@ func divination_view(visit_id: String = "") -> Dictionary:
 				var profile: Dictionary = state.get("people",{}).get("profiles",{}).get(visit.npc_id,{})
 				if not profile.is_empty(): projected.guest.merge(Nationality.public_metadata(profile))
 				projected.guest["appearance"] = Appearance.for_display(state.get("people",{}).get("profiles",{}).get(visit.npc_id,{}).get("appearance",{}),str(visit.npc_id))
-				projected.guest["mood"] = DialoguePolicy.mood_from_turns(visit.get("dialogue",[]))
+				projected.guest["mood"] = DialoguePolicy.mood_from_turns(CaseEcho.filter_dialogue(state,str(visit.visit_id),visit.get("dialogue",[])))
 			return projected
 	return {}
 
@@ -614,7 +626,7 @@ func _question_context(snapshot_state: Dictionary, visit: Dictionary) -> Diction
 	var sources: Array = []
 	var same_person: Array = snapshot_state.visits.filter(func(row: Dictionary) -> bool: return row.npc_id == visit.npc_id).slice(-5)
 	for previous: Dictionary in same_person:
-		for turn: Dictionary in previous.dialogue.slice(-20):
+		for turn: Dictionary in CaseEcho.filter_dialogue(snapshot_state,str(previous.visit_id),previous.dialogue).slice(-20):
 			if turn.speaker == "npc":
 				sources.append({"source_id":"known_statement_"+str(sources.size()),"text":str(turn.text),"kind":"statement"})
 		for clue: String in previous.clue_ids:
@@ -665,7 +677,9 @@ func active_visit() -> Dictionary:
 		return {}
 	for visit: Dictionary in state.visits:
 		if visit.visit_id == state.active_visit_id:
-			return visit.duplicate(true)
+			var visible := visit.duplicate(true)
+			visible.dialogue = CaseEcho.filter_dialogue(state,str(visit.visit_id),visit.get("dialogue",[]))
+			return visible
 	return {}
 
 func clock_text() -> String:
@@ -984,7 +998,7 @@ func _prepare_talk(action: Dictionary) -> Dictionary:
 	var history: Array = []
 	for previous: Dictionary in state.visits:
 		if previous.phase == "ended" and previous.npc_id == visit.npc_id:
-			history.append({"visit_id": previous.visit_id, "day": previous.day, "dialogue": previous.dialogue.duplicate(true), "clue_ids": previous.clue_ids.duplicate()})
+			history.append({"visit_id": previous.visit_id, "day": previous.day, "dialogue": CaseEcho.filter_dialogue(state,str(previous.visit_id),previous.dialogue), "clue_ids": previous.clue_ids.duplicate()})
 	history = history.slice(-5)
 	var request := {
 		"npc": _divination.guest_view(visit.npc_id, case.case_id, case.get("public_npc", {})), "visit_id": visit.visit_id, "case_id": case.case_id,
@@ -1137,6 +1151,12 @@ func _divination_action(action: Dictionary) -> Dictionary:
 	if _sequential() and action.type.begins_with("case_"):
 		minutes = mini(minutes,maxi(0,int(content.rules.closing_minute)-int(candidate.clock_minutes)%1440))
 	var presentation_events: Array = _advance(candidate, minutes)
+	if action.type == "case_close":
+		# Existing receipt payload records the presentation boundary. Stored
+		# closure, scores and effects retain their original schema and timing.
+		outcome.result["echo_deferred"] = true
+		outcome.result["visit_id"] = str(visit.get("visit_id",""))
+		outcome.message = str(CaseEcho.load_config().copy.saved_pending)
 	return _commit(candidate, action, outcome.message, outcome.result,presentation_events)
 
 func _end_visit(action: Dictionary) -> Dictionary:
@@ -1382,9 +1402,34 @@ func _set_free_question(action: Dictionary) -> Dictionary:
 	var copy: Dictionary = CaseSchema.load_rules().copy
 	if not action.get("enabled") is bool:
 		return _fail("INVALID_FREE_QUESTION",copy.invalid_free_question)
+	var receipt: Dictionary = {"enabled":action.enabled}
+	var message: String = copy.free_question_saved
+	if (str(action.action_id).begins_with("r4_echo_") and not action.has("review_visit_id")) or (str(action.action_id).begins_with("r4_commission_") and not action.has("commission_visit_id")):
+		return _fail("INVALID_PRESENTATION_RECEIPT",copy.invalid_free_question)
+	if action.has("review_visit_id"):
+		var id := str(action.get("review_visit_id",""))
+		if not action.get("review_visit_id") is String or action.enabled != free_question_enabled() or str(action.action_id) != CaseEcho.receipt_id(state,id) or not CaseEcho.review_available(state,id):
+			return _fail("ECHO_UNAVAILABLE",copy.invalid_free_question)
+		receipt.merge({"echo_revealed":true,"visit_id":id})
+		message = str(CaseEcho.load_config().copy.review_saved)
+	elif action.has("commission_visit_id"):
+		var view := commission_view()
+		var id := str(action.get("commission_visit_id",""))
+		var kind := str(action.get("commission_kind",""))
+		var choice := str(action.get("commission_choice_id",""))
+		var allowed: bool = bool(view.get("enabled",false)) and id == str(state.get("active_visit_id","")) and action.enabled == free_question_enabled() and str(action.action_id) == CommissionFlow.action_id(str(state.get("save_id","")),id,kind)
+		match kind:
+			"chat": allowed = allowed and choice == "chat"
+			"refusal": allowed = allowed and not view.get("completed",false) and view.get("kind") == "shopping" and view.get("items",[]).is_empty() and choice == "refuse"
+			"epilogue": allowed = allowed and not view.get("completed",false) and view.get("kind") == "epilogue" and CommissionFlow.load_config().get("options",{}).get("epilogue",[]).any(func(row: Dictionary) -> bool: return row.id == choice)
+			_: allowed = false
+		if not allowed: return _fail("INVALID_COMMISSION",copy.invalid_free_question)
+		receipt.merge({"commission_visit_id":id,"commission_kind":kind,"commission_choice_id":choice})
+		var words: Dictionary = CommissionFlow.load_config().get("copy",{})
+		message = str(words.get("chat",copy.free_question_saved) if kind == "chat" else words.get("complete_hint",copy.free_question_saved))
 	var candidate: Dictionary = state.duplicate(true)
 	candidate.divination.settings.free_question = action.enabled
-	return _commit(candidate,action,copy.free_question_saved,{"enabled":action.enabled})
+	return _commit(candidate,action,message,receipt)
 
 func _story_choice(action: Dictionary) -> Dictionary:
 	var candidate := state.duplicate(true)

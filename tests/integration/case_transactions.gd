@@ -141,7 +141,7 @@ func branch(advice_id: String, outcome_id: String, retries: bool, wrong: bool) -
 	check(case.board.card_order==order,"all later actions preserve the original card order")
 	var saved: Dictionary = game.snapshot()
 	await act("load_game",{"save_id":saved.save_id})
-	check(game.snapshot()==saved and game.case_board_view().stars==(1 if wrong else 3),"closed board and stars survive reload")
+	check(game.snapshot()==saved and game.snapshot().divination.cases[visit_id].stars==(1 if wrong else 3),"closed board and stored stars survive reload")
 	var before: Dictionary = game.snapshot()
 	var duplicate: Dictionary = await game.execute_action_async({"type":"case_close","action_id":"case_close_again_"+advice_id,"advice_id":advice_id})
 	check(not duplicate.success and game.snapshot()==before,"different ID cannot close or reward twice")

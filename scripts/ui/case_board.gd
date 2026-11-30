@@ -386,25 +386,32 @@ func _layout_cards_on_table() -> void:
 	_layout_material_speech()
 
 func layout_card_faces(width: float, height: float) -> void:
+	var strip_width := width*float(config.card_view.strip_width_ratio)
+	var strip_height := float(config.card_view.strip_height)
 	for button: Button in card_nodes:
-		button.custom_minimum_size = Vector2(width,height+float(config.layout.card_name_height))
+		button.custom_minimum_size = Vector2(strip_width,height+float(config.layout.card_name_height)+strip_height)
 		button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		var art: TextureRect = button.get_node("CardArt")
 		art.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-		art.position = Vector2.ZERO
+		art.position = Vector2((strip_width-width)/2.0,0)
 		art.size = Vector2(width,height)
 		var blank: Control = button.get_node("CardBlankFace")
 		blank.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-		blank.position = Vector2.ZERO
+		blank.position = art.position
 		blank.size = art.size
 		var name_text: Label = button.get_node("CardName")
 		name_text.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 		name_text.position = Vector2(0,height)
-		name_text.size = Vector2(width,float(config.layout.card_name_height))
+		name_text.size = Vector2(strip_width,float(config.layout.card_name_height))
 		var rank: Label = button.get_node("CardRank")
 		rank.position = Vector2(0,height*0.35)
-		rank.size = Vector2(width,height*0.3)
-		button.get_node("CardClueStrip").hide()
+		rank.size = Vector2(strip_width,height*0.3)
+		var strip: RichTextLabel = button.get_node("CardClueStrip")
+		strip.position = Vector2(0,height+float(config.layout.card_name_height))
+		strip.size = Vector2(strip_width,strip_height)
+		strip.scroll_active = false
+		strip.clip_contents = true
+		strip.visible = button_card_revealed(int(button.get_index()))
 
 func refresh() -> void:
 	if config.is_empty() or _pending:
@@ -454,7 +461,7 @@ func refresh() -> void:
 	reaction_panel.visible = closed
 	speech_panel.visible = not closed
 	if closed:
-		reaction_title.text = config.copy.close_title.format({"stars":str(int(public_view.get("stars",1)))})
+		reaction_title.text = str(public_view.get("title",config.copy.heading))
 		reaction_label.text = str(public_view.get("reaction",config.copy.reaction_empty))
 		if not story_lines.is_empty():
 			reaction_label.text += separator+separator.join(story_lines)
@@ -485,7 +492,7 @@ func _refresh_cards() -> void:
 		button.get_node("CardName").visible = revealed
 		var strip: RichTextLabel = button.get_node("CardClueStrip")
 		strip.text = str(row.get("text","")) if revealed else ""
-		strip.hide()
+		strip.visible = revealed
 		button.tooltip_text = str(row.get("name",""))+"\n"+str(row.get("text","")) if revealed else config.copy.card_tooltip
 		Materials.apply_tarot_card(button,art,"case_card_"+str(index))
 	_queue_table_layout()
@@ -552,7 +559,7 @@ func _refresh_advice() -> void:
 	_advice_signature = signature
 	_clear(advice_buttons)
 	for row: Dictionary in rows:
-		var text: String = str(row.text)+(" · "+str(row.preview) if row.has("preview") else "")
+		var text: String = str(row.text)
 		var button := _button(text,func(): await _submit("case_close",{"advice_id":row.id}))
 		button.name = "CaseAdvice_"+str(advice_buttons.get_child_count())
 		button.set_meta("available",bool(row.get("enabled",false)))
@@ -598,7 +605,8 @@ func _refresh_slots() -> void:
 		else:
 			var answers := GridContainer.new()
 			answers.name = "CaseAnswerRow"
-			answers.columns = int(config.layout.question_columns)
+			answers.columns = 1
+			answers.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			answers.add_theme_constant_override("h_separation",int(config.layout.question_gap))
 			answers.add_theme_constant_override("v_separation",int(config.layout.question_gap))
 			answers.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -612,6 +620,11 @@ func _refresh_slots() -> void:
 				answers.add_child(button)
 				var selected: bool = str(row.get("selected","")) == str(answer.id)
 				Materials.apply_candidate(button,str(row.id)+":"+str(answer.id),selected)
+				# The page width is the strict boundary. Small rotations used on
+				# loose paper elsewhere would push this candidate across the spine.
+				button.rotation = 0.0
+				button.set_meta("material_static_angle",0.0)
+				button.clip_contents = true
 				var stamp: Control = button.get_node_or_null("MaterialSelectionStamp")
 				if not selected and stamp != null:
 					button.remove_child(stamp)
@@ -1062,6 +1075,9 @@ func _layout_material_pages() -> void:
 	book_left_vine.size = Vector2(left.size.x,divider_height)
 	book_slot_scroll.position = left.position+Vector2(0,title_height+divider_height+gap)
 	book_slot_scroll.size = Vector2(left.size.x,maxf(1,left.size.y-title_height-divider_height-gap))
+	book_slot_scroll.clip_contents = true
+	slot_area.custom_minimum_size.x = 0
+	slot_area.size.x = left.size.x
 	var evidence_heading_height: float = float(config.layout.evidence_title_rect[3])*2.0
 	evidence_title.position = right.position
 	evidence_title.size = Vector2(right.size.x,evidence_heading_height)
@@ -1073,10 +1089,12 @@ func _layout_material_pages() -> void:
 	for slot: Control in slot_area.get_children():
 		var answers: GridContainer = slot.find_child("CaseAnswerRow",true,false)
 		if answers == null or answers.get_child_count() == 0: continue
-		var width := 1.0
-		for answer: Control in answers.get_children(): width = maxf(width,answer.get_combined_minimum_size().x)
-		var answer_gap: float = float(config.layout.question_gap)
-		answers.columns = clampi(int(floor((left.size.x+answer_gap)/(width+answer_gap))),1,int(config.layout.question_columns))
+		answers.columns = 1
+		answers.custom_minimum_size.x = 0
+		for answer: Control in answers.get_children():
+			answer.custom_minimum_size.x = 0
+			answer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			answer.rotation = 0.0
 	var metrics: Dictionary = ViewportMetrics.measure(self)
 	if ViewportMetrics.valid(metrics):
 		var effective: Vector2 = paper.get_global_transform_with_canvas().get_scale()*metrics.css_per_local_unit

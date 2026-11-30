@@ -1,4 +1,8 @@
 res://tests/ui/case_flow_clarity.gd
+res://tests/ui/drawer_defaults.gd
+res://tests/ui/hotfix2_clicks.gd
+res://tests/integration/commission_flow.gd
+res://tests/integration/case_echo.gd
 res://tests/ui/short_case_clicks.gd
 res://tests/ui/card_faces.gd
 res://tests/ui/note_tabs.gd

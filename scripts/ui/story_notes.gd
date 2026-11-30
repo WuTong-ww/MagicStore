@@ -2,13 +2,14 @@ extends VBoxContainer
 ## Pure public-view reader. It has no GameState, save, clock or action access.
 const UI = preload("res://scripts/ui/ui_kit.gd")
 const StoryUI = preload("res://scripts/ui/story_ui_config.gd")
+const Readability = preload("res://scripts/ui/readability.gd")
 signal close_requested
 signal page_read_requested(id: String)
 const Tabs = preload("res://scripts/ui/note_tabs_config.gd")
 var tab_config: Dictionary = {}
 var unlock_titles: Dictionary = {}
 var config: Dictionary = {}
-var page_buttons: HBoxContainer
+var page_buttons: HFlowContainer
 var page_title: Label
 var progress_label: Label
 var body: RichTextLabel
@@ -29,11 +30,12 @@ func _ready() -> void:
 		return
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	clip_contents = true
 	add_theme_constant_override("separation",int(config.layout.gap))
 	add_child(UI.label(config.copy.heading,int(config.layout.heading_font)))
 	progress_label = UI.label("",int(config.layout.small_font),UI.MUTED)
 	add_child(progress_label)
-	page_buttons = HBoxContainer.new()
+	page_buttons = HFlowContainer.new()
 	page_buttons.name = "StoryNotePages"
 	page_buttons.add_theme_constant_override("separation",int(config.layout.gap))
 	add_child(page_buttons)
@@ -62,6 +64,8 @@ func _ready() -> void:
 	add_child(close_button)
 	_refresh()
 	visibility_changed.connect(_request_read)
+	resized.connect(_fit_body_typography)
+	visibility_changed.connect(_fit_body_typography)
 
 var _manage_visibility := true
 
@@ -178,7 +182,18 @@ func _render_page() -> void:
 	page_title.text = str(row.get("title",generic)) if row.unlocked else generic
 	body.text = str(row.get("text",config.copy.empty)) if row.unlocked else str(config.copy.locked)
 	body.scroll_to_line(0)
+	_fit_body_typography.call_deferred()
 	_request_read()
+
+func _fit_body_typography() -> void:
+	if not is_visible_in_tree() or config.is_empty(): return
+	for text: RichTextLabel in [body,ending_label]:
+		if not is_instance_valid(text): continue
+		var physical := Readability.css_scale(text)
+		if physical.y <= 0: continue
+		var needed := ceili(float(config.layout.body_font)/physical.y)
+		if text.get_theme_font_size("normal_font_size") != needed:
+			text.add_theme_font_size_override("normal_font_size",needed)
 
 func _request_read() -> void:
 	if not is_visible_in_tree(): return

@@ -4,6 +4,7 @@ const UI = preload("res://scripts/ui/ui_kit.gd")
 const Materials = preload("res://scripts/ui/panel_materials.gd")
 const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 const Layout = preload("res://scripts/ui/responsive_layout.gd")
+const EchoPage = preload("res://scripts/ui/case_echo_page.gd")
 var board: Control
 var steps: HBoxContainer
 var footer: HBoxContainer
@@ -101,7 +102,7 @@ func _ready() -> void:
 	action_bar.move_child(guide,0)
 	guide.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var guide_box := HBoxContainer.new()
-	guide_box.custom_minimum_size.x = float(board.config.flow.guide_width)
+	guide_box.custom_minimum_size.x = 0
 	guide_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	guide.add_child(guide_box)
 	guide_text = UI.label("",int(board.config.flow.font_size))
@@ -177,7 +178,7 @@ func refresh() -> void:
 		var button: Button = steps.get_child(index)
 		button.disabled = index > reached or board._pending
 		button.set_meta("available",index <= reached)
-		button.text = (str(board.config.flow.check)+" " if index < reached else "")+str(board.config.flow.steps[index])
+		button.text = (str(board.config.flow.check)+" " if index < reached and not view.get("closed",false) else "")+str(board.config.flow.steps[index])
 		button.modulate = Color(board.config.colors.muted) if index > reached else Color.WHITE
 		button.set_meta("current_step",index == current)
 		Materials.apply_button(button,"wax" if index == current else "paper_tag")
@@ -205,6 +206,8 @@ func refresh() -> void:
 	if board._pending or (is_instance_valid(board.host) and board.host.busy): pending = str(board.config.copy.saving)
 	var guest := str(view.get("guest_name",""))
 	primary.text = str(board.config.flow[key]).format({"guest":guest if not guest.is_empty() else str(board.config.flow.neutral_guest)})
+	var echo: Dictionary = GameState.case_echo_view(str(view.get("visit_id",""))) if view.get("closed",false) else {}
+	if reaction_seen and echo.get("enabled",false): primary.text = str(echo.copy.revisit if echo.get("review_available",false) and not echo.get("revealed",false) else echo.copy.departure)
 	primary.disabled = not pending.is_empty() or board._pending or (is_instance_valid(board.host) and board.host.busy)
 	primary.set_meta("available",pending.is_empty())
 	Materials.apply_button(primary,"paper_tag" if primary.disabled else "wax")
@@ -233,7 +236,7 @@ func refresh() -> void:
 	board.drawer_toggle.text = str(board.responsive_config.copy.case_close if board.drawer_open else board.responsive_config.copy.case_open)
 	page.visible = current in [0,4] or (current == 1 and view.get("phase") != "questions") or not utility_mode.is_empty()
 	var utility_rows: Array = view.get("extra_questions",[]) if utility_mode == "extra" else view.get("method_tools",[])
-	var signature := JSON.stringify([identity,current,view.get("closed",false),reaction_seen,selected_advice,view.get("advice",[]),view.get("review",[]),view.get("question_history",[]),prelude,utility_mode,utility_rows])
+	var signature := JSON.stringify([identity,current,view.get("closed",false),reaction_seen,selected_advice,view.get("advice",[]),view.get("review",[]),view.get("question_history",[]),prelude,utility_mode,utility_rows,echo])
 	if signature != _page_signature:
 		_page_signature = signature
 		board._clear(body)
@@ -272,25 +275,40 @@ func refresh() -> void:
 			if view.get("closed",false):
 				if not reaction_seen:
 					body.add_child(UI.label(str(view.get("reaction",board.config.copy.reaction_empty)),int(board.config.flow.font_size)))
+				elif echo.get("enabled",false):
+					var handnote := EchoPage.new()
+					handnote.name = "PendingCaseEcho"
+					body.add_child(handnote)
+					handnote.setup(board.host,echo,false)
+					var close := handnote.find_child("CloseCaseEcho",true,false)
+					if close != null: close.hide()
 				else:
 					body.add_child(UI.label(str(board.config.copy.close_title).format({"stars":view.get("stars",0)}),int(board.config.layout.title_font)))
 					for row: Dictionary in view.get("review",[]):
 						body.add_child(UI.label(str(board.config.flow.correct if row.correct else board.config.flow.incorrect).format(row),int(board.config.flow.font_size)))
 					body.add_child(UI.label(str(board.config.flow.tomorrow),int(board.config.flow.font_size)))
 			else:
-				body.add_child(UI.label(str(board.config.flow.advice_heading),int(board.config.layout.title_font)))
+				if not Metrics.measure(board).get("short",false): body.add_child(UI.label(str(board.config.flow.advice_heading),int(board.config.layout.title_font)))
+				var advice_grid := GridContainer.new()
+				advice_grid.name = "CaseAdviceChoices"
+				advice_grid.columns = int(board.config.flow.advice_columns)
+				advice_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				advice_grid.add_theme_constant_override("h_separation",int(board.config.flow.gap))
+				advice_grid.add_theme_constant_override("v_separation",int(board.config.flow.gap))
+				body.add_child(advice_grid)
 				for row: Dictionary in view.get("advice",[]):
-					var button := UI.button(str(row.text)+"\n\n"+str(board.config.flow.reaction_hints.get(row.get("reaction_mood",""),board.config.flow.reaction_hint)),func():
+					var button := UI.button(str(row.text),func():
 						selected_advice = str(row.id)
 						refresh())
-					button.name = "CaseAdvicePaper_"+str(body.get_child_count())
+					button.name = "CaseAdvicePaper_"+str(advice_grid.get_child_count())
+					button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 					button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 					button.custom_minimum_size.y = float(board.config.flow.advice_height)
 					button.add_theme_font_size_override("font_size",int(board.config.flow.font_size))
 					button.set_meta("advice_id",row.id)
 					button.set_meta("available",bool(row.get("enabled",false)))
 					button.disabled = not row.get("enabled",false)
-					body.add_child(button)
+					advice_grid.add_child(button)
 					Materials.apply_button(button,"wax" if selected_advice == str(row.id) else "paper_tag")
 	var ready: bool = not primary.disabled
 	if ready and not _ready_to_close:
@@ -358,7 +376,12 @@ func advance() -> void:
 		if current == 3: board.drawer_open = true
 		refresh()
 	elif board.public_view.get("closed",false):
-		if reaction_seen: await board._submit("end_visit",{})
+		if reaction_seen:
+			var echo: Dictionary = GameState.case_echo_view(str(board.public_view.get("visit_id","")))
+			if echo.get("review_available",false) and not echo.get("revealed",false):
+				await board.host.open_case_echo(str(echo.visit_id))
+				return
+			await board._submit("end_visit",{})
 		else:
 			reaction_seen = true
 			refresh()
@@ -380,7 +403,7 @@ func layout() -> void:
 	var client: Vector2 = metrics.visible_css
 	var margin := float(f.gap)
 	var top := float(f.top)
-	if is_instance_valid(board.host) and board.host.shell_header != null: top = Metrics.css_rect(board.host.shell_header,metrics).end.y+margin
+	if is_instance_valid(board.host) and board.host.shell_header != null: top = Metrics.css_rect(board.host.shell_header,metrics).end.y+board.host.notice_band_height()+margin
 	var bottom := client.y-float(f.bottom)
 	if is_instance_valid(board.host) and board.host.shell_dock != null: bottom = Metrics.css_rect(board.host.shell_dock,metrics).position.y-margin
 	var bounds := Rect2(margin,top,client.x-margin*2,maxf(1,bottom-top))
@@ -395,6 +418,11 @@ func layout() -> void:
 	var editor: Control = board.get_parent().get("dialogue_panel")
 	var reading_area := questions if is_instance_valid(editor) and editor.visible else work
 	Layout.apply(page,Layout.fit_minimum(reading_area.size,reading_area,metrics))
+	var advice_choices := body.get_node_or_null("CaseAdviceChoices") as GridContainer
+	if advice_choices != null:
+		advice_choices.columns = clampi(int(floor((reading_area.size.x-margin*4+margin)/(float(f.advice_minimum_width)+margin))),1,int(f.advice_columns))
+	var pending_page := body.get_node_or_null("PendingCaseEcho")
+	if pending_page != null: pending_page.custom_minimum_size.y = maxf(1,page.size.y-margin*4)
 	Layout.apply(board.paper,Layout.fit_minimum(reading_area.size,reading_area,metrics))
 	board.paper.set_meta("material_fixed_layout",true)
 	board.drawer_backdrop.hide()
@@ -410,10 +438,11 @@ func layout() -> void:
 	board.speech_panel.set_meta("material_effective_font_sizes",{"body":float(board.config.layout.body_font),"name":float(board.config.layout.body_font)})
 	Layout.apply(question_scroll,Layout.fit_minimum(questions.size,questions,metrics))
 	var card_area := questions
-	var card_height: float = minf(float(board.config.card_view.minimum_height)*maxf(1,client.y/float(board.config.layout.base_height)),maxf(1,card_area.size.y-float(board.config.layout.card_name_height)))
-	var card_width: float = minf(card_height*float(board.config.card_view.ratio),(card_area.size.x-float(board.config.layout.card_gap)*(board.card_nodes.size()-1))/board.card_nodes.size())
+	var card_height: float = minf(float(board.config.card_view.minimum_height)*maxf(1,client.y/float(board.config.layout.base_height)),maxf(1,card_area.size.y-float(board.config.layout.card_name_height)-float(board.config.card_view.strip_height)))
+	var strip_ratio := float(board.config.card_view.strip_width_ratio)
+	var card_width: float = minf(card_height*float(board.config.card_view.ratio),(card_area.size.x-float(board.config.layout.card_gap)*(board.card_nodes.size()-1))/(board.card_nodes.size()*strip_ratio))
 	card_height = card_width/float(board.config.card_view.ratio)
-	var row_size := Vector2(card_width*board.card_nodes.size()+float(board.config.layout.card_gap)*(board.card_nodes.size()-1),card_height+float(board.config.layout.card_name_height))
+	var row_size := Vector2(card_width*strip_ratio*board.card_nodes.size()+float(board.config.layout.card_gap)*(board.card_nodes.size()-1),card_height+float(board.config.layout.card_name_height)+float(board.config.card_view.strip_height))
 	Layout.apply(board.cards_row,Layout.fit_minimum(row_size,Rect2(card_area.position,row_size),metrics))
 	board.layout_card_faces(card_width,card_height)
 	board._queue_material_pages()

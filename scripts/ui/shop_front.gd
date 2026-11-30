@@ -7,6 +7,9 @@ const ArrivalUI = preload("res://scripts/ui/arrival_ui.gd")
 const Appearance = preload("res://scripts/people/appearance.gd")
 const Nationality = preload("res://scripts/people/nationality.gd")
 const Portrait = preload("res://scripts/people/portrait.gd")
+const JournalConfig = preload("res://scripts/ui/front_journal_config.gd")
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
+const Layout = preload("res://scripts/ui/responsive_layout.gd")
 
 const SceneArt = preload("res://scripts/shop/scene_visual.gd")
 var scene_visual: Control
@@ -40,9 +43,17 @@ var legacy_title: Label
 var legacy_note: Label
 var guest_profile: BoxContainer
 var daily_fonts: Dictionary = {}
+var journal: Dictionary = {}
+var drawer: Control
+var primary_paper: Button
+var today_queue: VBoxContainer
+var today_notes: VBoxContainer
+var _journal_signature := ""
+var _notification_signature := ""
 
 func _ready() -> void:
 	arrival_copy = ArrivalUI.load_config()
+	journal = JournalConfig.load_config()
 	var stage := SceneArt.new()
 	scene_visual = stage
 	add_child(stage)
@@ -50,7 +61,7 @@ func _ready() -> void:
 	stage.setup("front")
 	for key: String in stage.config.scenes[stage.scene_id].hotspots:
 		_add_hotspot(stage,key)
-	var drawer := preload("res://scripts/ui/paper_drawer.gd").new()
+	drawer = preload("res://scripts/ui/paper_drawer.gd").new()
 	drawer.name = "FrontDrawer"
 	add_child(drawer)
 	drawer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -124,6 +135,29 @@ func _ready() -> void:
 	column.add_child(next_button)
 	legacy_note = UI.label("熟客的故事，会在下一次见面继续。", 15, UI.MUTED)
 	column.add_child(legacy_note)
+	today_queue = VBoxContainer.new()
+	today_queue.name = "TodayGuestQueue"
+	column.add_child(today_queue)
+	today_notes = VBoxContainer.new()
+	today_notes.name = "TodayShopNotes"
+	drawer.right_content.add_child(today_notes)
+	primary_paper = UI.button("",_primary_action,"primary")
+	primary_paper.name = "FrontPrimaryPaper"
+	primary_paper.z_index = int(journal.layout.primary_z)
+	primary_paper.custom_minimum_size.y = float(journal.layout.primary_height)
+	primary_paper.add_theme_font_size_override("font_size",int(journal.layout.body_font))
+	add_child(primary_paper)
+	drawer.input_overlay_changed.connect(func():
+		primary_paper.visible = not drawer.expanded
+		if drawer.expanded: drawer.clear_notification())
+	stage.config.scenes[stage.scene_id].hotspots["ledger"] = {"rect":journal.layout.ledger_rect,"label":journal.copy.ledger_name,"target":journal.copy.ledger_target,"display":"transparent"}
+	var counter_book := UI.panel("notebook")
+	counter_book.name = "CounterLedgerArtwork"
+	counter_book.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(counter_book)
+	stage.place(counter_book,journal.layout.ledger_rect)
+	stage.hotspot("ledger",func(): drawer.set_expanded(true))
+	resized.connect(_layout_primary)
 	refresh()
 
 func _build_daily_journal(column: VBoxContainer) -> void:
@@ -191,8 +225,14 @@ func refresh() -> void:
 	daily_panel.visible = not no_save and daily.get("enabled",false)
 	if daily_panel.visible:
 		_refresh_daily_journal(daily,active)
-		get_node("FrontDrawer").balance_content_pages()
+		_refresh_journal(daily)
+		for label: Node in find_children("*","Label",true,false): label.language = "zh_CN"
+		_layout_primary()
 		return
+	primary_paper.visible = not drawer.expanded
+	primary_paper.text = begin_button.text
+	primary_paper.disabled = begin_button.disabled
+	_layout_primary()
 	legacy_title.show()
 	legacy_note.show()
 	guest_profile.show()
@@ -266,6 +306,8 @@ func refresh() -> void:
 	next_button.disabled = no_save
 	history_button.disabled = no_save
 	study_button.disabled = no_save or not active.is_empty()
+	primary_paper.text = begin_button.text
+	primary_paper.disabled = begin_button.disabled
 	get_node("FrontDrawer").balance_content_pages()
 
 func _refresh_daily_journal(daily: Dictionary, active: Dictionary) -> void:
@@ -294,6 +336,14 @@ func _refresh_daily_journal(daily: Dictionary, active: Dictionary) -> void:
 		var sender := UI.label(str(letter.name),int(daily_fonts.status_size),UI.GOLD)
 		daily_letters.add_child(sender)
 		daily_letters.add_child(UI.label(str(letter.text),int(daily_fonts.brand_size)))
+		var review_id := str(letter.get("visit_id",""))
+		var echo: Dictionary = GameState.case_echo_view(review_id) if not review_id.is_empty() else {}
+		if echo.get("enabled",false):
+			var review := UI.button(str(journal.copy.review),_open_review.bind(review_id))
+			review.name = "LetterReview_"+str(daily_letters.get_child_count())
+			review.set_meta("visit_id",review_id)
+			review.disabled = pending or not echo.get("review_available",false)
+			daily_letters.add_child(review)
 	if phase == "morning" and daily.letters.is_empty():
 		daily_letters.add_child(UI.label(str(copy.letters_empty),int(daily_fonts.brand_size),UI.MUTED))
 	daily_letters.visible = phase != "closing" and daily_letters.get_child_count() > 0
@@ -323,13 +373,87 @@ func _refresh_daily_journal(daily: Dictionary, active: Dictionary) -> void:
 		var summary: Dictionary = daily.summary
 		var fields := summary.duplicate(true)
 		fields["notes"] = str(copy.notes_empty) if summary.get("notes",[]).is_empty() else "\n".join(PackedStringArray(summary.notes))
-		daily_summary.text = str(copy.summary_format).format(fields)
+		fields["served"] = summary.get("visits",completed)
+		fields["income"] = summary.get("coins",0)
+		fields["reputation_delta"] = summary.get("reputation",0)
+		daily_summary.text = str(journal.copy.summary_pending if not summary.has("stars") else copy.summary_format).format(fields)
 		daily_monologue.text = str(copy.monologue_title)+"\n"+str(summary.monologue)
+	primary_paper.visible = not drawer.expanded
+	var main_action: Button = daily_read_button if phase == "morning" else (next_button if phase == "closing" or (active.is_empty() and completed >= total) else begin_button)
+	primary_paper.text = main_action.text
+	primary_paper.disabled = main_action.disabled
+	# Sequential mode uses two intentional pages, never a height-based split
+	# which can strand today's guest list beside the wrong page's controls.
+	for node: Control in [daily_panel,case_label,today_queue]:
+		if node.get_parent() != drawer.content: node.reparent(drawer.content,false)
+	for node: Control in [guest_profile,begin_button,next_button,history_button.get_parent(),today_notes]:
+		if node.get_parent() != drawer.right_content: node.reparent(drawer.right_content,false)
+	guest_profile.hide()
+	var notification := str(journal.copy.new_letter) if not daily.letters.is_empty() and daily.letters.any(func(row: Dictionary) -> bool: return not row.get("revealed",true)) else (str(journal.copy.all_served) if phase == "reception" and completed >= total else "")
+	var notification_id := str(daily.day)+"/"+notification
+	if not notification.is_empty() and notification_id != _notification_signature:
+		_notification_signature = notification_id
+		drawer.set_notification(notification)
+
+func _refresh_journal(daily: Dictionary) -> void:
+	var signature := JSON.stringify([daily.get("queue",[]),daily.get("today",{})])
+	if signature == _journal_signature: return
+	_journal_signature = signature
+	for box: VBoxContainer in [today_queue,today_notes]:
+		for child: Node in box.get_children():
+			box.remove_child(child)
+			child.queue_free()
+	today_queue.add_child(UI.label(str(journal.copy.queue_heading),int(journal.layout.title_font)))
+	for row: Dictionary in daily.get("queue",[]):
+		var panel := UI.panel("plain")
+		panel.name = "TodayGuest_"+str(today_queue.get_child_count())
+		panel.set_meta("current",bool(row.get("current",false)))
+		if row.get("current",false): panel.modulate = Color(journal.colors.current)
+		today_queue.add_child(panel)
+		var line := HBoxContainer.new()
+		panel.add_child(line)
+		var avatar := Portrait.new()
+		avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		avatar.custom_minimum_size = Vector2(journal.layout.avatar[0],journal.layout.avatar[1])
+		line.add_child(avatar)
+		avatar.configure(row.get("appearance",{}),"neutral")
+		var state_text := str(journal.copy.current if row.get("current",false) else (journal.copy.served if row.get("completed",false) else journal.copy.waiting))
+		var label := UI.label(str(row.get("name",""))+" · "+state_text+"\n"+str(row.get("opening",row.get("intent",""))),int(journal.layout.body_font))
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(label)
+	today_notes.add_child(UI.label(str(journal.copy.notes_heading),int(journal.layout.title_font)))
+	var today: Dictionary = daily.get("today",{"served":daily.completed,"income":0,"pending_letters":0})
+	today_notes.add_child(UI.label(str(journal.copy.today_format).format(today),int(journal.layout.body_font)))
+	for message: Variant in today.get("messages",[]):
+		today_notes.add_child(UI.label(str(message),int(journal.layout.body_font),Color(journal.colors.muted)))
+
+func _layout_primary() -> void:
+	if not is_instance_valid(primary_paper): return
+	var metrics := Metrics.measure(self)
+	if not Metrics.valid(metrics): return
+	var client: Vector2 = metrics.visible_css
+	var extent := Vector2(minf(float(journal.layout.primary_width),client.x-float(journal.layout.primary_padding)*2),float(journal.layout.primary_height))
+	var center := Vector2(client.x*float(journal.layout.primary_center[0]),client.y*float(journal.layout.primary_center[1]))
+	var top := Metrics.css_rect(host.shell_header,metrics).end.y+float(journal.layout.primary_padding)
+	var bottom := Metrics.css_rect(host.shell_dock,metrics).position.y-float(journal.layout.primary_padding)
+	var position := Vector2(clampf(center.x-extent.x/2,float(journal.layout.primary_padding),client.x-extent.x-float(journal.layout.primary_padding)),clampf(center.y-extent.y/2,top,maxf(top,bottom-extent.y)))
+	Layout.apply(primary_paper,Layout.fit_minimum(extent,Rect2(position,extent),metrics))
+
+func _primary_action() -> void:
+	var daily := GameState.daily_loop_view()
+	if daily.get("enabled",false):
+		if daily.phase == "morning": await host.run_action("read_morning_letters")
+		elif daily.phase == "closing" or (GameState.active_visit().is_empty() and int(daily.completed) >= int(daily.total)): await _close_or_next_day()
+		else: await _begin()
+	else: await _begin()
 
 func _close_or_next_day() -> void:
 	var daily: Dictionary = GameState.daily_loop_view()
 	var kind := "close_shop" if daily.get("enabled",false) and daily.get("phase") == "reception" else "next_day"
 	await host.run_action(kind)
+
+func _open_review(visit_id: String) -> void:
+	await host.open_case_echo(visit_id)
 
 func _fit_guest_summary(entry: BoxContainer, leading: Control) -> void:
 	if not is_inside_tree() or not is_instance_valid(entry) or not is_instance_valid(leading): return

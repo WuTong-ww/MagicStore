@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "layout": {
+    "body_font": 18,
+    "title_font": 22,
+    "gap": 8,
+    "avatar": [38, 48],
+    "primary_width": 300,
+    "primary_height": 54,
+    "primary_center": [0.61, 0.80],
+    "primary_z": 40,
+    "primary_padding": 16,
+    "ledger_rect": [800, 1050, 250, 110]
+  },
+  "colors": {"current": "#E5D3AC", "ink": "#3B2A1E", "muted": "#776651"},
+  "copy": {
+    "queue_heading": "今日候客",
+    "notes_heading": "今日小记",
+    "today_format": "已接待 {served} 位 · 收入 {income} 金币 · 待回信 {pending_letters} 封",
+    "summary_pending": "今日接待 {served} 位来客\n收入 {income} 金币 · 口碑 {reputation_delta}\n有些话，还在等回音。\n{notes}",
+    "ledger_name": "柜台账本",
+    "ledger_target": "front_journal",
+    "review": "翻回那页手记",
+    "new_letter": "有一封新来信",
+    "all_served": "今天的客人都接待完了",
+    "waiting": "等候中",
+    "current": "接待中",
+    "served": "已接待"
+  }
+}

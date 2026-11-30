@@ -203,7 +203,7 @@ func play_route(meta: Dictionary, advice_id: String, wrong: bool) -> bool:
 	var closed: Dictionary=game.snapshot()
 	if not (await act("load_game",{"save_id":closed.save_id})).get("success",false):
 		return false
-	if not check(game.snapshot()==closed and int(game.case_board_view().get("stars",0))==expected_stars,"real closed-board reload retains exact state and stars"):
+	if not check(game.snapshot()==closed and int(game.snapshot().divination.cases[visit_id].get("stars",0))==expected_stars,"real closed-board reload retains exact state and stored stars"):
 		return false
 	if not await finish_day():
 		return false

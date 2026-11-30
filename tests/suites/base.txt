@@ -11,6 +11,10 @@
 # serial: tests/integration/emergent_case_transactions.gd
 # serial: tests/integration/emergent_model_admission.gd
 # serial: tests/integration/story_playthrough.gd
+tests/integration/case_echo.gd
+tests/integration/commission_flow.gd
+tests/ui/hotfix2_clicks.gd
+tests/ui/drawer_defaults.gd
 tests/web/build_policy.py
 tests/web/audio_bundle.py
 tests/web/wheel_focus.cjs

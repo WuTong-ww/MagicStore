@@ -1,5 +1,6 @@
 extends SceneTree
 ## Real low-trust preparation, then transactional prelude and delayed reunion.
+const Echo = preload("res://scripts/divination/case_echo.gd")
 var game: Node
 var saves: Node
 var checks := 0
@@ -28,9 +29,9 @@ func act(kind: String, fields: Dictionary = {}) -> Dictionary:
 	var result: Dictionary = await game.execute_action_async(command)
 	check(result.success,kind+" / "+str(result.get("message","")))
 	return result
-func retry(kind: String, fields: Dictionary = {}) -> Dictionary:
+func retry(kind: String, fields: Dictionary = {}, command_id: String = "") -> Dictionary:
 	sequence += 1
-	var command := {"type":kind,"action_id":"story_core_retry_"+str(sequence)}
+	var command := {"type":kind,"action_id":command_id if not command_id.is_empty() else "story_core_retry_"+str(sequence)}
 	command.merge(fields,true)
 	var before: Dictionary = game.snapshot()
 	var board: Dictionary = game.case_board_view()
@@ -48,6 +49,32 @@ func retry(kind: String, fields: Dictionary = {}) -> Dictionary:
 	check(replay.success and replay.get("replayed",false) and game.snapshot()==committed and changes==published,kind+" committed replay cannot duplicate receipts or dialogue")
 	check(saves.read_save(committed.save_id).get("state",{})==committed,kind+" durable state matches committed candidate")
 	return result
+func reveal_ending_if_ready() -> bool:
+	var public_ending: Dictionary = game.story_view().get("ending",{})
+	if not public_ending.get("review_pending",false):
+		return true
+	var visit_id := str(public_ending.get("review_visit_id",""))
+	var echo: Dictionary = game.case_echo_view(visit_id)
+	if not echo.get("review_available",false):
+		return true
+	var before: Dictionary = game.snapshot()
+	var report := Echo.matching_report(before,visit_id)
+	var route_id := str(before.story.ending.route_id)
+	var direct := int(rules.ending.delay_by_advice[route_id])==0
+	check(not report.is_empty() or direct,"ending review is enabled by its actual letter or the direct ending route")
+	if report.is_empty() and not direct:
+		return false
+	if not report.is_empty():
+		check(game.daily_loop_view().letters.any(func(row: Dictionary) -> bool: return row.get("visit_id")==visit_id and row.get("event_id")==report.event_id and row.get("text")==report.text),"ending review follows the exact publicly available saved letter")
+	if not direct:
+		var milestone: Dictionary = before.story.milestones[before.story.ending.milestone_id]
+		check(int(before.clock_minutes)>=int(milestone.due_at),"delayed ending review cannot run before the original reunion deadline")
+	var result := await retry("set_free_question",{"enabled":game.free_question_enabled(),"review_visit_id":visit_id},str(echo.receipt_id))
+	if not result.get("success",false):
+		return false
+	var after: Dictionary = game.snapshot()
+	check(game.case_echo_view(visit_id).get("revealed",false) and after.divination.cases[visit_id].board==before.divination.cases[visit_id].board and after.player==before.player and after.shop.reputation==before.shop.reputation,"saved ending review reveals the original result without changing deductions, balances or reputation")
+	return true
 func run() -> void:
 	game = root.get_node("GameState")
 	saves = root.get_node("SaveService")
@@ -102,7 +129,7 @@ func solve(id: String, advice_id: String, wrong: bool = true, closing_retry: boo
 	if enabled_advice.is_empty():
 		return false
 	var closed: Dictionary = await retry("case_close",{"advice_id":advice_id}) if closing_retry else await act("case_close",{"advice_id":advice_id})
-	check(closed.success and game.case_board_view().stars==(1 if wrong else 3),"story case closes at backend-computed stars")
+	check(closed.success and game.snapshot().divination.cases[game.active_visit().visit_id].stars==(1 if wrong else 3),"story case closes at backend-computed stored stars")
 	if closed.success and not rules.cases.has(id):
 		remember_dynamic(id)
 	return closed.success
@@ -122,6 +149,8 @@ func prepare_finale() -> bool:
 		return false
 	for day_index: int in range(12):
 		if not (await act("read_morning_letters")).success:
+			return false
+		if not await reveal_ending_if_ready():
 			return false
 		if not deferred_visit_id.is_empty():
 			var deferred_case: Dictionary = game.state.divination.cases[deferred_visit_id]
@@ -184,6 +213,8 @@ func prelude_and_letter() -> void:
 	await finish_day()
 	await act("next_day")
 	await act("read_morning_letters")
+	if not await reveal_ending_if_ready():
+		return
 	var source_case: Dictionary = game.state.divination.cases[game.state.story.ending.source_visit_id]
 	check(not str(source_case.event.feedback.get("report",{}).get("text","")).contains(rules.ending.routes.letter.text),"G3 letter report does not disclose the future reunion")
 	check(game.state.story.ending.has("milestone_id"),"real event resolution schedules the delayed reunion")
@@ -201,14 +232,20 @@ func prelude_and_letter() -> void:
 			break
 		await act("next_day")
 		await act("read_morning_letters")
+		if not await reveal_ending_if_ready():
+			return
 		if game.state.clock_minutes<due:
 			check(not str(game.state.divination.cases[source_case.visit_id].event.feedback.report.get("text","")).contains("团圆"),"the early letter feedback contains waiting rather than a future reunion")
 		check(game.state.clock_minutes>=due or game.story_view().ending.status=="waiting","normal days before milestone remain waiting")
+		if game.story_view().ending.status=="complete":
+			break
 		while game.daily_loop_view().completed<game.daily_loop_view().total:
 			if not await next_visit():
 				return
 			await act("end_visit")
 		await act("close_shop")
+		if not await reveal_ending_if_ready():
+			return
 	check(game.story_view().ending.status=="complete" and game.story_view().notes.all(func(row:Dictionary)->bool:return row.unlocked),"actual later reunion unlocks all four pages")
 	var committed: Dictionary = game.snapshot()
 	await act("load_game",{"save_id":committed.save_id})
@@ -223,8 +260,12 @@ func finish_day() -> void:
 func epilogues() -> void:
 	var seen := {}
 	for day_index: int in range(rules.epilogues.size()+2):
-		await act("next_day")
-		await act("read_morning_letters")
+		# The last result can now become public while reading this morning's
+		# letter. Cover that already planned roster before advancing another day.
+		if game.daily_loop_view().phase=="closing":
+			await act("next_day")
+		if game.daily_loop_view().phase=="morning":
+			await act("read_morning_letters")
 		while game.daily_loop_view().completed<game.daily_loop_view().total:
 			if not await next_visit():
 				return

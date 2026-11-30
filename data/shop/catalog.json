@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "sale_minutes": 5,
   "items": {
     "lavender": {
       "name": "月见草",

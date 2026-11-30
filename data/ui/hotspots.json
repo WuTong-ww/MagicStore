@@ -11,5 +11,29 @@
   "corner_radius": 6,
   "padding": [12, 6],
   "viewport_margin": 4,
-  "tooltip_format": "%s"
+  "tooltip_format": "%s",
+  "drawer_hover_color": "#FFF1CB1A",
+  "drawer_targets": {
+    "inventory": {
+      "hotspot": "cabinet",
+      "label": "储物柜",
+      "target": "inventory",
+      "rect": [1640, 340, 170, 720],
+      "label_position": [1770, 700]
+    },
+    "workshop": {
+      "hotspot": "workbench",
+      "label": "工作台",
+      "target": "workshop",
+      "rect": [550, 910, 1150, 170],
+      "label_position": [1125, 950]
+    },
+    "gathering": {
+      "hotspot": "basket",
+      "label": "采集篮",
+      "target": "gathering",
+      "rect": [330, 850, 320, 180],
+      "label_position": [500, 820]
+    }
+  }
 }

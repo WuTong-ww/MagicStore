@@ -15,6 +15,14 @@ func check(ok: bool, message: String) -> void:
 		printerr("R4 TEXT FAIL: "+message)
 func settle() -> void:
 	for frame: int in range(12): await process_frame
+func open_scene_notebook() -> void:
+	# These audits inspect the contents of the book, which now opens on request.
+	for path: String in ["FrontDrawer","SceneControls"]:
+		var drawer: Control = main.screen.get_node_or_null(path)
+		if drawer != null:
+			drawer.set_expanded(true,false)
+			await settle()
+			return
 func audit(node: Node, context: String) -> void:
 	for control: Node in node.find_children("*","Control",true,false):
 		if not control.is_visible_in_tree() or not (control is Button or control is Label or control is RichTextLabel): continue
@@ -179,6 +187,7 @@ func run() -> void:
 		for page: String in ["exterior","front","consultation","inventory","workshop","market","gathering"]:
 			main.show_screen(page,true)
 			await settle()
+			await open_scene_notebook()
 			audit(main,page+" / "+str(dimensions))
 			if page in ["front","consultation","inventory"]: await capture("case" if page == "consultation" else page,dimensions)
 		main.open_story_notes()

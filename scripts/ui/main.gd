@@ -13,6 +13,8 @@ var _motion_seen_events: Dictionary = {}
 
 const UI = preload("res://scripts/ui/ui_kit.gd")
 const NotebookPages = preload("res://scripts/ui/notebook_pages.gd")
+const ScreenDrawer = preload("res://scripts/ui/paper_drawer.gd")
+const EchoPage = preload("res://scripts/ui/case_echo_page.gd")
 const PanelMaterials = preload("res://scripts/ui/panel_materials.gd")
 const StatusStrip = preload("res://scripts/ui/status_strip.gd")
 const Icons = preload("res://scripts/ui/icon_policy.gd")
@@ -64,6 +66,14 @@ const CaseBoardConfig = preload("res://scripts/ui/case_board_config.gd")
 const Readability = preload("res://scripts/ui/readability.gd")
 var readability_config: Dictionary = {}
 var _note_reads_pending: Dictionary = {}
+var _drawer_mornings: Dictionary = {}
+var echo_window: Window
+var echo_page: Control
+var _echo_opening := false
+var _echo_follow_ending := false
+var _echo_visit_id := ""
+var ending_window: Window
+var history_reviews: VBoxContainer
 const Perf = preload("res://scripts/ui/r4_performance.gd")
 var performance_probe: Node
 const PerformanceConfig = preload("res://scripts/ui/performance_config.gd")
@@ -337,6 +347,7 @@ func show_screen(which: String, silent_motion: bool = false) -> void:
 	var previous := current_screen if is_instance_valid(screen) else ""
 	current_screen = which
 	if is_instance_valid(screen):
+		_close_screen_drawers()
 		if _web_ui("cache_pages"):
 			screen.hide()
 			screen.process_mode = Node.PROCESS_MODE_DISABLED
@@ -353,10 +364,12 @@ func show_screen(which: String, silent_motion: bool = false) -> void:
 	screen.process_mode = Node.PROCESS_MODE_INHERIT
 	screen.show()
 	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_close_screen_drawers()
 	_bind_drawer_input_order()
 	screen.modulate.a = 0.0
 	create_tween().tween_property(screen, "modulate:a", 1.0, 0.18)
 	_refresh()
+	_open_morning_drawer_once()
 	if not silent_motion and not previous.is_empty() and previous != which:
 		scene_changed.emit(previous,which)
 		var motion := _current_motion()
@@ -452,6 +465,7 @@ func _refresh() -> void:
 	if is_instance_valid(practice_room) and practice_room.visible: practice_room.board.refresh()
 	_refresh_music()
 	_sync_material_backdrop()
+	if not busy and _visible_drawer_notice() != null: notice_paper.hide()
 	if _title_blocking: _isolate_gameplay_inputs()
 	Perf.section("main.chrome:"+current_screen,perf_chrome)
 
@@ -497,6 +511,10 @@ func run_action(action_type: String, extra: Dictionary = {}, command_id: String 
 		if is_instance_valid(presentation_audio) and not action_type.begins_with("case_") and action_type != "story_choice" and not (_entry_ui and action_type in ["new_game","load_game"]):
 			presentation_audio.play_ui("coin" if action_type in ["procure_item","sell_product","sell_material"] else "confirm")
 		if action_type in ["new_game", "load_game"]:
+			for paper: Window in [echo_window,ending_window]:
+				if is_instance_valid(paper): paper.hide()
+			_echo_follow_ending = false
+			_echo_visit_id = ""
 			if not _web_ui("warm_scene_textures"): _discard_web_pages()
 			_learning_commands.clear()
 			if is_instance_valid(practice_room): practice_room.hide()
@@ -532,6 +550,7 @@ func run_action(action_type: String, extra: Dictionary = {}, command_id: String 
 		if save_window.visible:
 			save_note.text = str(result.get("message", "无法读取，请检查存档。"))
 	if refresh_after_action: _refresh()
+	if result.get("success",false) and action_type == "next_day": _open_morning_drawer_once()
 	return result
 
 func _title_available() -> bool:
@@ -784,6 +803,7 @@ func open_people() -> void:
 	if GameState.player_snapshot().is_empty():
 		show_notice("请先打开存档。")
 		return
+	_close_screen_drawers()
 	_people_story_only = false
 	people_panel.set_view(GameState.people_view(),str(GameState.player_snapshot().get("save_id","")))
 	_sync_story_archive()
@@ -874,7 +894,7 @@ func _fit_window(window: Window, desired: Vector2i) -> void:
 	var design: Vector2i = desired
 	if design == Vector2i.ZERO:
 		design = window.get_meta("responsive_design_size",window.size)
-	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+float(readability_config.window_padding) if window == people_window and is_instance_valid(shell_header) else 0.0
+	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+notice_band_height()+float(shell_config.layout.gap) if window in [people_window,echo_window,ending_window] and is_instance_valid(shell_header) else 0.0
 	if not responsive.is_empty() and ResponsiveLayout.fit_window(window,Vector2(design),metrics,float(responsive.safe_margin),top):
 		window.set_meta("responsive_design_size",design)
 		window.set_meta("responsive_last_size",window.size)
@@ -1075,26 +1095,24 @@ func _add_free_question_setting(box: VBoxContainer) -> void:
 
 func show_notice(message: String) -> void:
 	if not is_instance_valid(notice_paper) or message.is_empty(): return
+	var drawer_notice := _visible_drawer_notice()
+	if drawer_notice != null:
+		if busy: drawer_notice.hide()
+		else:
+			notice_paper.hide()
+			return
 	if is_instance_valid(_notice_tween): _notice_tween.kill()
 	notice.text = message
 	var metrics := presentation_metrics()
 	if not ViewportMetrics.valid(metrics): return
 	var gap := float(shell_config.layout.gap)
 	var width := minf(float(shell_config.feedback.width),metrics.visible_css.x-gap*2)
-	var padding := float(readability_config.horizontal_padding)*2
+	var padding := float(readability_config.vertical_padding)*2
 	notice.custom_minimum_size.x = width-padding
 	var text_size := notice.get_theme_font("font").get_multiline_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,width-padding,notice.get_theme_font_size("font_size"))
 	var extent := Vector2(width,text_size.y+padding)
-	var point: Vector2 = get_viewport().get_mouse_position()*metrics.css_per_local_unit
 	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+gap
-	if is_instance_valid(screen):
-		var case_ui: Control = screen.get("case_board")
-		if is_instance_valid(case_ui) and case_ui.is_visible_in_tree() and is_instance_valid(case_ui.flow):
-			top = maxf(top,ViewportMetrics.css_rect(case_ui.flow.steps,metrics).end.y+gap)
-	var position := point+Vector2.ONE*gap
-	if position.y+extent.y > metrics.visible_css.y-gap: position.y = point.y-extent.y-gap
-	position.x = clampf(position.x,gap,maxf(gap,metrics.visible_css.x-extent.x-gap))
-	position.y = clampf(position.y,top,maxf(top,metrics.visible_css.y-extent.y-gap))
+	var position := Vector2((metrics.visible_css.x-extent.x)/2.0,top)
 	ResponsiveLayout.apply(notice_paper,ResponsiveLayout.fit_minimum(extent,Rect2(position,extent),metrics))
 	notice_paper.modulate.a = 1
 	notice_paper.show()
@@ -1102,6 +1120,12 @@ func show_notice(message: String) -> void:
 	_notice_tween.tween_interval(float(shell_config.feedback.seconds))
 	_notice_tween.tween_property(notice_paper,"modulate:a",0.0,float(shell_config.feedback.fade_seconds))
 	_notice_tween.tween_callback(notice_paper.hide)
+
+func _visible_drawer_notice() -> Control:
+	if not is_instance_valid(screen): return null
+	for node: Node in screen.find_children("*","Control",true,false):
+		if node is ScreenDrawer and is_instance_valid(node.notification_panel) and node.notification_panel.is_visible_in_tree(): return node.notification_panel
+	return null
 
 func _show_busy_feedback(event: InputEvent) -> void:
 	if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT: return
@@ -1437,6 +1461,9 @@ func _build_history_window() -> void:
 	history_details.text = "显示术式的原始记录"
 	history_details.toggled.connect(_refresh_history)
 	box.add_child(history_details)
+	history_reviews = VBoxContainer.new()
+	history_reviews.name = "HistoryCaseReviews"
+	box.add_child(history_reviews)
 	box.add_child(UI.button("合上手记", func(): history_window.hide()))
 
 func show_history(visit_id: String = "", action_id: String = "") -> bool:
@@ -1468,6 +1495,10 @@ func _history_basis(visit_id: String, action_id: String) -> Dictionary:
 
 func _refresh_history(show_details: bool) -> void:
 	var lines: PackedStringArray = []
+	if is_instance_valid(history_reviews):
+		for child: Node in history_reviews.get_children():
+			history_reviews.remove_child(child)
+			child.queue_free()
 	var visits: Array = GameState.player_snapshot().get("visits", [])
 	if not _history_visit_id.is_empty():
 		var basis: Dictionary = _history_basis(_history_visit_id,_history_action_id)
@@ -1482,6 +1513,14 @@ func _refresh_history(show_details: bool) -> void:
 				lines.append(basis.text)
 	for visit: Dictionary in visits:
 		var view: Dictionary = GameState.divination_view(visit.visit_id)
+		var echo := GameState.case_echo_view(str(visit.visit_id))
+		if echo.get("enabled",false) and is_instance_valid(history_reviews):
+			var label := str(echo.get("guest_name",""))+" · "+str(echo.get("title",""))+"\n"+str(echo.copy.revisit if echo.get("review_available",false) else echo.copy.pending_stamp)
+			var review := UI.button(label,func(): await open_case_echo(str(visit.visit_id)))
+			review.name = "HistoryCaseReview_"+str(history_reviews.get_child_count())
+			review.set_meta("visit_id",str(visit.visit_id))
+			review.disabled = not echo.get("review_available",false)
+			history_reviews.add_child(review)
 		var guest: Dictionary = view.get("guest", {})
 		lines.append("第 %d 天 · %s · %s" % [int(visit.day) + 1, guest.get("name", "顾客"), guest.get("case_title", "")])
 		var reading: Dictionary = visit.get("reading", {})
@@ -1572,6 +1611,7 @@ func _music_story_visibility_changed() -> void:
 	call_deferred("_refresh_music")
 
 func _music_ending_visible() -> bool:
+	if is_instance_valid(ending_window) and ending_window.visible: return true
 	if not is_instance_valid(people_window) or not people_window.visible or not is_instance_valid(people_panel):
 		return false
 	var notes := people_panel.get("story_notes") as Control
@@ -1598,10 +1638,20 @@ func presentation_metrics() -> Dictionary:
 func _input(event: InputEvent) -> void:
 	_show_busy_feedback(event)
 	if _title_blocking or busy or not is_instance_valid(screen): return
-	if not event is InputEventMouseButton: return
-	if not event.pressed: return
 	for child: Node in get_children():
 		if child is Window and child.visible: return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused is TextEdit or focused is LineEdit: return
+		if event.keycode in [KEY_TAB,KEY_N,KEY_ESCAPE]:
+			for node: Node in screen.find_children("*","Control",true,false):
+				if node is ScreenDrawer:
+					node.set_expanded(false if event.keycode == KEY_ESCAPE else not node.expanded)
+					get_viewport().set_input_as_handled()
+					return
+	if not event is InputEventMouseButton or not event.pressed: return
+	var point: Vector2 = event.position*ViewportMetrics.measure(self).css_per_local_unit
+	if ViewportMetrics.css_rect(shell_dock,ViewportMetrics.measure(self)).has_point(point) or ViewportMetrics.css_rect(shell_header,ViewportMetrics.measure(self)).has_point(point): return
 	var controls: Array[Node] = [screen]
 	controls.append_array(screen.find_children("*","Control",true,false))
 	for node: Node in controls:
@@ -1710,9 +1760,8 @@ func _sync_material_backdrop() -> void:
 		var motion := _current_motion()
 		if is_instance_valid(motion): motion.set_active(not _material_backdrop.visible and not _title_blocking)
 	# Preserve the scene artwork under the dimmer, but hide competing paper UI.
-	var save_open := is_instance_valid(save_window) and save_window.visible
-	if save_open and is_instance_valid(screen):
-		for panel_name: String in ["FrontDrawer","SceneControls","CaseBoard","PaperConversation","ConsultationDrawer","ConsultationBookmark"]:
+	if _material_backdrop.visible and is_instance_valid(screen):
+		for panel_name: String in ["FrontDrawer","FrontPrimaryPaper","SceneControls","CaseBoard","CommissionPanel","PaperConversation","ConsultationDrawer","ConsultationBookmark"]:
 			var panel := screen.find_child(panel_name,true,false) as Control
 			if panel == null: continue
 			var id := panel.get_instance_id()
@@ -1741,12 +1790,107 @@ func _sync_drawer_input_order() -> void:
 	if not is_instance_valid(screen) or not is_instance_valid(scene_holder): return
 	var controls: Array[Node] = [screen]
 	controls.append_array(screen.find_children("*","Control",true,false))
-	var overlay_open := controls.any(func(node: Node) -> bool:
-		return node.has_method("input_overlay_open") and node.call("input_overlay_open"))
-	# CanvasItem z_index changes drawing, while GUI hit testing follows tree order.
-	# An open book must receive its visible buttons ahead of the wooden chrome.
-	if overlay_open:
-		var chrome_index: int = maxi(shell_header.get_index(),shell_dock.get_index())
-		if scene_holder.get_index() < chrome_index: move_child(scene_holder,chrome_index)
-	elif scene_holder.get_index() != _scene_holder_input_index:
+	# Header and dock keep GUI priority. Every paper reserves those two bands,
+	# including the open drawer, so chrome never masks a paper's own buttons.
+	if scene_holder.get_index() != _scene_holder_input_index:
 		move_child(scene_holder,_scene_holder_input_index)
+
+func notice_band_height() -> float:
+	return float(shell_config.feedback.get("reserved_height",readability_config.button_height))
+
+func _close_screen_drawers() -> void:
+	if not is_instance_valid(screen): return
+	for node: Node in screen.find_children("*","Control",true,false):
+		if node is ScreenDrawer: node.set_expanded(false,false)
+	if screen.has_method("set_drawer_expanded"): screen.set_drawer_expanded(false,false)
+
+func _open_morning_drawer_once() -> void:
+	if current_screen != "front": return
+	var daily := GameState.daily_loop_view()
+	if not daily.get("enabled",false) or daily.get("phase") != "morning": return
+	var key := str(GameState.player_snapshot().get("save_id",""))+"/"+str(daily.day)
+	if _drawer_mornings.has(key): return
+	_drawer_mornings[key] = true
+	var drawer := screen.get_node_or_null("FrontDrawer")
+	if drawer != null: drawer.set_expanded(true)
+
+func open_case_echo(visit_id: String) -> bool:
+	if busy or _echo_opening: return false
+	var view := GameState.case_echo_view(visit_id)
+	if not view.get("enabled",false) or not view.get("review_available",false): return false
+	_echo_opening = true
+	_echo_visit_id = visit_id
+	_echo_follow_ending = str(GameState.story_view().get("ending",{}).get("review_visit_id","")) == visit_id
+	var animate := not bool(view.get("revealed",false))
+	if animate:
+		var result := await run_action("set_free_question",{"enabled":GameState.free_question_enabled(),"review_visit_id":visit_id},str(view.receipt_id))
+		if not result.get("success",false):
+			_echo_opening = false
+			return false
+		animate = not bool(result.get("replayed",false))
+		view = GameState.case_echo_view(visit_id)
+	if not is_instance_valid(echo_window):
+		echo_window = Window.new()
+		echo_window.name = "CaseEchoWindow"
+		echo_window.transient = true
+		echo_window.theme = theme
+		echo_window.close_requested.connect(_close_case_echo)
+		add_child(echo_window)
+		UI.paper_window(echo_window,"notebook")
+		var margin := UI.margin(int(preload("res://scripts/divination/case_echo.gd").load_config().layout.padding)*2)
+		echo_window.add_child(margin)
+		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		echo_page = EchoPage.new()
+		margin.add_child(echo_page)
+		echo_page.close_requested.connect(_close_case_echo)
+		echo_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		echo_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	echo_window.title = str(view.get("title",""))
+	echo_page.setup(self,view,animate)
+	_fit_window(echo_window,Vector2i(shell_config.dialogs.history[0],shell_config.dialogs.history[1]))
+	echo_window.popup_centered()
+	_echo_opening = false
+	return true
+
+func _close_case_echo() -> void:
+	echo_window.hide()
+	if not _echo_follow_ending: return
+	_echo_follow_ending = false
+	_present_revealed_ending(_echo_visit_id)
+
+func _present_revealed_ending(visit_id: String) -> void:
+	var ending: Dictionary = GameState.story_view().get("ending",{})
+	if ending.get("status") != "complete" or not ending.get("has_ending",false): return
+	if is_instance_valid(ending_window):
+		remove_child(ending_window)
+		ending_window.queue_free()
+	ending_window = Window.new()
+	ending_window.name = "RevealedEndingWindow"
+	ending_window.transient = true
+	ending_window.theme = theme
+	ending_window.title = str(ending.get("title",""))
+	ending_window.close_requested.connect(ending_window.hide)
+	ending_window.visibility_changed.connect(_music_story_visibility_changed)
+	add_child(ending_window)
+	UI.paper_window(ending_window,"letter")
+	var margin := UI.margin(int(readability_config.window_padding))
+	ending_window.add_child(margin)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var column := VBoxContainer.new()
+	margin.add_child(column)
+	column.add_child(UI.label(str(ending.get("title","")),int(shell_config.layout.brand_size)))
+	var letter := UI.rich()
+	letter.name = "RevealedEndingText"
+	letter.text = str(ending.text)
+	letter.add_theme_font_size_override("normal_font_size",int(readability_config.button_font))
+	column.add_child(letter)
+	var echo := GameState.case_echo_view(visit_id)
+	var active: bool = str(GameState.active_visit().get("visit_id","")) == visit_id
+	var close := UI.button(str(echo.copy.departure if active else echo.copy.close),func():
+		if active:
+			var result := await run_action("end_visit")
+			if not result.get("success",false): return
+		ending_window.hide(),"primary")
+	column.add_child(close)
+	_fit_window(ending_window,Vector2i(shell_config.dialogs.history[0],shell_config.dialogs.history[1]))
+	ending_window.popup_centered()

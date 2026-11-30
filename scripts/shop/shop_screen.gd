@@ -33,6 +33,24 @@ var side_panel: PanelContainer
 var drawer: Control
 var _content_signature := ""
 
+static func drawer_hotspots_valid(settings: Dictionary, scene_config: Dictionary) -> bool:
+	if not SceneArt.hotspot_settings_valid(settings) or not SceneArt.config_valid(scene_config): return false
+	if not settings.get("drawer_hover_color") is String or not Color.html_is_valid(settings.drawer_hover_color): return false
+	var hover := Color(settings.drawer_hover_color)
+	if hover.a <= 0 or hover.a >= 1: return false
+	var targets: Variant = settings.get("drawer_targets")
+	var expected := {"inventory":"cabinet","workshop":"workbench","gathering":"basket"}
+	if not targets is Dictionary or targets.size() != expected.size(): return false
+	var merged := scene_config.duplicate(true)
+	for destination: String in expected:
+		var entry: Variant = targets.get(destination)
+		if not entry is Dictionary or entry.size() != 5 or entry.get("hotspot") != expected[destination] or entry.get("target") != destination: return false
+		if not entry.get("label") is String or entry.label.strip_edges().is_empty(): return false
+		if not entry.get("label_position") is Array or entry.label_position.size() != 2: return false
+		var scene: String = str(scene_config.scene_pages[destination])
+		merged.scenes[scene].hotspots[entry.hotspot] = entry.duplicate(true)
+	return SceneArt.config_valid(merged)
+
 func _ready() -> void:
 	visuals = ItemArt.load_config()
 	content_settings = ContentUI.load_config()
@@ -41,17 +59,42 @@ func _ready() -> void:
 	add_child(scene_visual)
 	scene_visual.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scene_visual.setup(page)
-	if page == "inventory":
-		scene_visual.hotspot("cabinet",_toggle_cabinet)
 	drawer = preload("res://scripts/ui/paper_drawer.gd").new()
 	drawer.name = "SceneControls"
 	add_child(drawer)
 	side_panel = drawer.panel
 	body = drawer.content
+	_bind_drawer_hotspot()
 	body.add_theme_constant_override("separation",int(content_settings.get("layout",{}).get("gap",10)))
 	resized.connect(_layout_scene_controls)
 	_layout_scene_controls()
 	refresh()
+
+func _bind_drawer_hotspot() -> void:
+	if page not in ["inventory","workshop","gathering"]: return
+	var settings: Dictionary = SceneArt.load_hotspot_settings()
+	if not drawer_hotspots_valid(settings,scene_visual.config):
+		push_error("Invalid scene journal hotspot settings")
+		return
+	var entry: Dictionary = settings.drawer_targets[page]
+	var key: String = str(entry.hotspot)
+	scene_visual.config.scenes[scene_visual.scene_id].hotspots[key] = entry.duplicate(true)
+	var hotspot: Button = scene_visual.hotspot(key,func(): drawer.set_expanded(true))
+	if hotspot == null: return
+	hotspot.set_meta("drawer_page",page)
+	var highlight := StyleBoxFlat.new()
+	highlight.bg_color = Color(settings.drawer_hover_color)
+	for state: String in ["hover","pressed","focus"]: hotspot.add_theme_stylebox_override(state,highlight)
+	var label := scene_visual.get_node_or_null("HotspotLabel_"+key) as Label
+	if label != null:
+		# SceneVisual still owns positioning and book occlusion. Alpha keeps names
+		# quiet until hover/focus without fighting its responsive visibility pass.
+		var sync_label := func(): label.modulate.a = 1.0 if hotspot.is_hovered() or hotspot.has_focus() else 0.0
+		for event: String in ["mouse_entered","mouse_exited","focus_entered","focus_exited"]: hotspot.connect(event,sync_label)
+		sync_label.call()
+	scene_visual.label_occluders.append(drawer.panel)
+	drawer.panel.item_rect_changed.connect(scene_visual._layout)
+	drawer.panel.visibility_changed.connect(scene_visual._layout)
 
 func _layout_scene_controls() -> void:
 	if visuals.is_empty():

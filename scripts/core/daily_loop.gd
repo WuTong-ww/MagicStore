@@ -9,6 +9,7 @@ const Content = preload("res://scripts/core/content_loader.gd")
 const StoryContent = preload("res://scripts/story/story_content.gd")
 const StoryProgress = preload("res://scripts/story/story_progress.gd")
 const CaseSchema = preload("res://scripts/divination/case_schema.gd")
+const Echo = preload("res://scripts/divination/case_echo.gd")
 const ACTIONS := ["read_morning_letters", "next_customer", "close_shop"]
 
 static func load_config() -> Dictionary:
@@ -140,6 +141,8 @@ static func read_letters(state: Dictionary, data: Dictionary, config: Dictionary
 	var cases: Array = state.divination.cases.values()
 	cases.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return str(a.visit_id) < str(b.visit_id))
 	for case: Dictionary in cases:
+		if not Echo.letter_ready(state,str(case.visit_id)):
+			continue
 		if not Events.can_report(case.get("event",{}),int(state.clock_minutes)):
 			continue
 		var original: Dictionary = {}
@@ -198,19 +201,74 @@ static func sync_mode(state: Dictionary, sequential: bool) -> void:
 	loop.mode = "sequential" if sequential and not foreign_active else "legacy"
 
 static func public_view(state: Dictionary, config: Dictionary) -> Dictionary:
-	var view := {"enabled":enabled(config),"phase":"morning","day":1,"completed":0,"total":0,"next_guest":{},"letters":[],"summary":{},"copy":config.get("copy",{}).duplicate(true)}
+	var view := {"enabled":enabled(config),"phase":"morning","day":1,"completed":0,"total":0,"next_guest":{},"letters":[],"summary":{},"summary_pending":false,"queue":[],"today":{"served":0,"income":0,"pending_letters":0,"messages":[]},"copy":config.get("copy",{}).duplicate(true)}
 	if state.is_empty() or not state.has("daily_loop"):
 		return view
 	var loop: Dictionary = state.daily_loop
 	view.merge({"phase":loop.phase,"day":int(loop.day)+1,"completed":int(loop.cursor),"total":loop.arrival_ids.size(),"summary":loop.summary.duplicate(true)},true)
+	for arrival_id: String in loop.arrival_ids:
+		var source_visit := str(state.people.arrivals.get(arrival_id,{}).get("visit_id",""))
+		if Echo.is_deferred(state,source_visit) and not Echo.is_revealed(state,source_visit):
+			view.summary_pending = true
+	if view.summary_pending:
+		view.summary.erase("stars")
+	if not Echo.ending_review_pending(state).is_empty() and view.summary.has("notes"):
+		var story := StoryContent.load_config()
+		var final_title := str(story.get("notes",{}).get(story.get("rules",{}).get("ending",{}).get("note_id",""),{}).get("title",""))
+		view.summary.notes = view.summary.notes.filter(func(title: String) -> bool: return title!=final_title)
 	var id := next_arrival(state)
 	if not id.is_empty():
 		var profile: Dictionary = state.people.profiles[state.people.arrivals[id].npc_id]
 		view.next_guest = {"name":profile.name,"role":profile.role}
 		view.next_guest.merge(Nationality.public_metadata(profile))
+	# Original reports are the durable letter archive. Daily letters are only
+	# a morning presentation cache and disappear at the next opening.
+	view.letters = Echo.letters_view(state)
 	for letter: Dictionary in loop.letters:
-		view.letters.append({"name":letter.name,"text":letter.text})
+		if not letter.has("event_id"):
+			view.letters.append({"name":letter.name,"text":letter.text})
+	view.queue = _public_queue(state)
+	view.today = _today(state,view.summary)
 	return view
+
+static func _public_queue(state: Dictionary) -> Array:
+	var rows: Array = []
+	var loop: Dictionary = state.daily_loop
+	var config := load_config()
+	var next_id := next_arrival(state)
+	for index: int in range(loop.arrival_ids.size()):
+		var id := str(loop.arrival_ids[index])
+		var arrival: Dictionary = state.people.arrivals.get(id,{})
+		var profile: Dictionary = state.people.profiles.get(arrival.get("npc_id",""),{})
+		if profile.is_empty(): continue
+		# Reservations and private biographies are not disclosed testimony. Only
+		# an already saved visit may replace the generic public intention.
+		var shopping: bool = arrival.get("intent")=="shopping" and arrival.get("daily_kind")!="epilogue"
+		var opening := str(config.get("shopping_opening" if shopping else "ordinary_case_opening",""))
+		for visit: Dictionary in state.get("visits",[]):
+			if visit.get("visit_id")==arrival.get("visit_id") and not visit.get("dialogue",[]).is_empty():
+				opening = str(visit.dialogue[0].get("text",opening))
+		rows.append({"npc_id":str(arrival.npc_id),"name":str(profile.get("name","")),"intent":str(arrival.get("intent","")),"opening":opening,"appearance":profile.get("appearance",{}).duplicate(true),"current":id==str(loop.active_arrival_id) or (str(loop.active_arrival_id).is_empty() and id==next_id),"completed":index<int(loop.cursor)})
+	return rows
+
+static func _today(state: Dictionary, summary: Dictionary) -> Dictionary:
+	var loop: Dictionary = state.daily_loop
+	var pending := 0
+	for case: Dictionary in state.get("divination",{}).get("cases",{}).values():
+		if case.get("board",{}).get("phase")=="closed" and case.get("event",{}).get("feedback",{}).get("report",{}).is_empty(): pending += 1
+	var messages: Array = []
+	var copy: Dictionary = Echo.load_config().get("copy",{})
+	var catalog: Variant = null
+	for entry: Dictionary in state.get("shop",{}).get("ledger",[]):
+		if int(entry.get("at",0))/1440!=int(loop.day) or entry.get("category") not in ["product","material_sale"]: continue
+		if catalog==null: catalog = JSON.parse_string(FileAccess.get_file_as_string("res://data/shop/catalog.json"))
+		var item_id := str(entry.get("result",{}).get("item_id",""))
+		var item_name := str(catalog.get("items",{}).get(item_id,{}).get("name","")) if catalog is Dictionary else ""
+		if not item_name.is_empty() and copy.has("sale_message"):
+			messages.append(str(copy.sale_message).format({"item_name":item_name,"income":int(entry.get("coins",0))}))
+	for note: String in summary.get("notes",[]):
+		if copy.has("note_message"): messages.append(str(copy.note_message).format({"title":note}))
+	return {"served":int(loop.cursor),"income":int(state.get("player",{}).get("coins",0))-int(loop.get("baseline",{}).get("coins",0)),"pending_letters":pending,"messages":messages.slice(maxi(0,messages.size()-3))}
 
 ## The table must come from the strict snapshot builder, never from saved or
 ## provider-supplied metadata. This guard checks that it still names this exact

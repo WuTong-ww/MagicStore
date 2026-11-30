@@ -36,7 +36,7 @@ func exercise(first_guide: bool, check_retry: bool) -> void:
 	clarity()
 	check(board.flow.current == 0,"opening is a separate readable step")
 	if first_guide:
-		check(board.flow.guide.visible and board.flow.guide_text.size.x >= float(board.config.flow.guide_width),"new-save first guide has readable paper width")
+		check(board.flow.guide.visible and board.flow.guide_text.size.x > 0 and tree.root.get_visible_rect().encloses(board.flow.guide.get_global_rect()),"new-save first guide stays readable and entirely inside the viewport")
 		var target: Control = board.flow._guide_target()
 		check(board.flow.guide_arrow.is_visible_in_tree() and target == board.flow.primary and target.is_visible_in_tree(),"first arrow targets the visible start button")
 		check(board.flow.guide.get_global_rect().get_center().distance_to(target.get_global_rect().get_center()) > 0,"first arrow spans distinct on-screen positions")
@@ -82,7 +82,7 @@ func exercise(first_guide: bool, check_retry: bool) -> void:
 		check(game.snapshot() == before and not game.case_board_view().closed,"failed confirmation preserves deductions and advice choice")
 	await click(board.flow.primary)
 	check(game.case_board_view().closed,"confirmation commits closure")
-	check(game.case_board_view().review.size() == 3,"only committed result reveals per-slot corrections")
+	check(game.case_echo_view().rows.size() == 3 and not game.case_board_view().has("stars") and game.case_board_view().get("review",[]).is_empty(),"committed closure retains three judgments without leaking corrections or score")
 	await click(board.flow.primary)
 	check(board.flow.reaction_seen,"reaction precedes result")
 	checkpoint.emit("result",board)

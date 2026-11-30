@@ -11,6 +11,7 @@ var main: Control
 var checks := 0
 var failures := 0
 var captures := 0
+var capture_dimensions := Vector2i.ZERO
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -25,13 +26,33 @@ func settle() -> void:
 	for frame in range(12):
 		await process_frame
 
+func open_scene_notebook() -> void:
+	# Exercise and capture the actual book contents after explicitly opening it.
+	for path: String in ["FrontDrawer","SceneControls"]:
+		var drawer: Control = main.screen.get_node_or_null(path)
+		if drawer != null:
+			drawer.set_expanded(true,false)
+			await settle()
+			return
+
+func resize_viewport(dimensions: Vector2i) -> void:
+	if DisplayServer.get_name() != "headless":
+		root.mode = Window.MODE_WINDOWED
+		root.borderless = false
+		root.unresizable = false
+		root.position = Vector2i.ZERO
+	root.min_size = Vector2i.ZERO
+	root.max_size = Vector2i.ZERO
+	capture_dimensions = dimensions
+	root.size = dimensions
+	root.content_scale_size = dimensions
+
 func run() -> void:
 	game = root.get_node("GameState")
 	# This fixture retains the pre-loop reception and transaction contract.
 	game.daily_loop_config.enabled = false
 	root.get_node("SaveService").base_dir = "res://.tools/c-ui-test-saves/" + game.make_id("run")
-	root.size = Vector2i(1280, 720)
-	root.content_scale_size = root.size
+	resize_viewport(Vector2i(1280,720))
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	await settle()
@@ -44,12 +65,12 @@ func run() -> void:
 	var visuals := check_visual_manifest()
 	var clock_before := int(game.state.clock_minutes)
 	for dimensions: Vector2i in [Vector2i(1280, 720), Vector2i(1920, 1080)]:
-		root.size = dimensions
-		root.content_scale_size = dimensions
+		resize_viewport(dimensions)
 		await settle()
 		for page: String in DESTINATIONS:
 			main.show_screen(page)
 			await settle()
+			await open_scene_notebook()
 			check(main.current_screen == page and main.screen.is_visible_in_tree(), "destination opens / " + page)
 			check_layout(page + str(dimensions.x))
 			check_public_labels(main.screen, page)
@@ -117,6 +138,7 @@ func run() -> void:
 		check(game.people_view().profiles.has(npc_id), "received NPC enters permitted public profile")
 		main.show_screen("workshop")
 		await settle()
+		await open_scene_notebook()
 		var register := find_control(main.screen, func(node: Node) -> bool: return node is Button and node.name == "RegisterDemand_restorative_draught") as Button
 		check(register != null and not register.disabled, "workshop exposes customer-demand action")
 		if register != null and not register.disabled:
@@ -129,6 +151,7 @@ func run() -> void:
 		check(result.get("success", false) and main.current_screen == "front", "finish reception returns to front")
 	main.show_screen("market")
 	await settle()
+	await open_scene_notebook()
 	var buy := find_control(main.screen, func(node: Node) -> bool: return node is Button and node.text == "购买一份") as Button
 	check(buy != null and not buy.disabled, "market exposes purchasing action")
 	if buy != null and not buy.disabled:
@@ -151,18 +174,21 @@ func run() -> void:
 	await capture("market-after-trade-1920")
 	main.show_screen("gathering")
 	await settle()
+	await open_scene_notebook()
 	check(find_control(main.screen, func(node: Node) -> bool: return node is Button and node.text == "前往采集 · 河畔小径") != null, "gathering page exposes riverside point")
 	check(find_control(main.screen, func(node: Node) -> bool: return node is Button and node.text == "前往采集 · 林缘草地") != null, "gathering page exposes woodland point")
 	await capture("gathering-after-trade-1920")
 	# The production front desk also enters the real A queue, never a fixture picker.
 	await main.run_action("new_game", {"name": "前台真实候客入口"})
 	await settle()
+	await open_scene_notebook()
 	check(main.current_screen == "front" and not main.screen.begin_button.disabled, "production front offers actual queued guest")
 	main.screen.begin_button.pressed.emit()
 	await settle()
 	check(main.current_screen == "consultation" and not game.active_visit().is_empty() and game.active_visit().has("arrival_id"), "front button starts actual A arrival and B consultation")
 	await main.run_action("end_visit")
 	await settle()
+	await open_scene_notebook()
 	var without_queue: Dictionary = game.snapshot()
 	check(main.screen.begin_button.disabled, "front reception disables when no customer is queued")
 	await main.screen._begin()
@@ -187,10 +213,10 @@ func check_zero_guest_front() -> void:
 		if row.state in ["queued", "outside", "appointment_requested"]:
 			row.state = "left"
 	for dimensions: Vector2i in [Vector2i(1280, 720), Vector2i(1920, 1080)]:
-		root.size = dimensions
-		root.content_scale_size = dimensions
+		resize_viewport(dimensions)
 		main.show_screen("front")
 		await settle()
+		await open_scene_notebook()
 		check(main.screen.guest_name.text == "今日零客日", "zero-customer day has a dedicated title")
 		check(main.screen.case_label.text.contains("采集") and main.screen.case_label.text.contains("研习") and main.screen.case_label.text.contains("制作"), "zero-customer day gives useful suggestions")
 		check(main.screen.quiet_suggestions.visible and main.screen.quiet_suggestions.get_child_count() == 3, "zero-customer suggestions have three destinations")
@@ -262,6 +288,7 @@ func capture(label: String) -> void:
 	RenderingServer.force_draw()
 	DirAccess.make_dir_recursive_absolute(CAPTURE_DIR)
 	var picture: Image = root.get_texture().get_image()
+	check(root.size == capture_dimensions and picture.get_size() == capture_dimensions,"capture uses the requested physical viewport / "+str(capture_dimensions)+" actual="+str(picture.get_size()))
 	check(picture.save_png(CAPTURE_DIR + "/" + label + ".png") == OK, "save capture " + label)
 	captures += 1
 

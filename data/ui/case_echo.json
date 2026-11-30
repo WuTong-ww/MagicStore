@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "copy": {
+    "saved_pending": "这一席话已记入手记，静候来信。",
+    "review_saved": "回音已记在这页手记上。",
+    "title": "{guest_name} · {case_title}",
+    "pending_stamp": "待回音",
+    "correct_stamp": "对",
+    "later_answer": "后来才知道：{answer}",
+    "fallback_answer": "事情并不是这样。",
+    "pending_footer": "明天会收到{pronoun}的信，听听这份建议带来的回音。",
+    "delayed_footer": "三天后会收到{pronoun}的信，听听这份建议带来的回音。",
+    "departure": "送{pronoun}出门",
+    "revisit": "翻回那页手记",
+    "stats": "收入 {income} 金币 · 口碑 {reputation}",
+    "sale_message": "售出{item_name} · 收入 {income} 金币",
+    "note_message": "记下了《{title}》",
+    "close": "合上这页手记"
+  },
+  "layout": {
+    "row_seconds": 0.6,
+    "gap": 12,
+    "padding": 14,
+    "body_font": 18,
+    "small_font": 16,
+    "title_font": 24,
+    "stamp_font": 20,
+    "stamp_width": 80,
+    "close_height": 44,
+    "lamp_count": 3,
+    "lamp_width": 24,
+    "lamp_height": 32,
+    "lamp_gap": 8,
+    "line_width": 1
+  },
+  "colors": {
+    "ink": "#453a39",
+    "muted": "#756d69",
+    "pending": "#6c7f8c",
+    "correct": "#ad3934",
+    "amber": "#dc9d3e",
+    "dark": "#96918b",
+    "strike": "#817773"
+  },
+  "pronouns": {
+    "female": "她",
+    "male": "他",
+    "neutral": "这位来客",
+    "by_npc": {
+      "npc_lin": "她",
+      "npc_pieter": "他",
+      "npc_shen_nianqiu": "她",
+      "npc_marianne": "她",
+      "npc_wen_qingchuan": "他"
+    }
+  }
+}

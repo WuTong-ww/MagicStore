@@ -7,6 +7,8 @@
     "tests/integration/cover_title.gd"
   ],
   "rules": [
+    {"paths": ["tests/integration/round4_final_capture.gd"], "suites": ["r4_ui.txt", "r4_story.txt"], "targets": ["tests/ui/hotfix2_clicks.gd"]},
+    {"paths": ["tests/fixtures/case_flow_driver.gd"], "suites": ["r4_ui.txt", "r4_story.txt"], "targets": ["tests/integration/story_playthrough.gd"]},
     {"paths": ["scripts/ui/**", "scenes/**", "themes/**", "shaders/**"], "suites": ["r4_ui.txt"], "targets": []},
     {"paths": ["scripts/ui/title*", "data/ui/title.json", "data/ui/cover_typography.json"], "suites": ["r4_cover.txt"], "targets": ["tests/integration/title*.gd"]},
     {"paths": ["data/ui/**"], "suites": ["r4_ui.txt"], "targets": ["tests/integration/polish*.gd"]},
