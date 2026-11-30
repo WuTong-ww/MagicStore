@@ -121,11 +121,20 @@ func enter_deduction() -> void:
 	check(not candidates.is_empty(),"saved evidence exposes actual candidate controls")
 	if candidates.is_empty(): return
 	var angles: Array = []
+	var loose_angles: Array = []
 	for candidate: Button in candidates:
 		role(candidate,"candidate","borderless answer strip")
 		check(absf(rad_to_deg(candidate.rotation)) <= 1.5001,"paper angle stays in the configured small range")
 		angles.append(candidate.rotation)
-	check(angles.any(func(value: float) -> bool: return absf(value)>0.00001),"paper strips have actual stable presentation variation")
+		# Free paper retains material variation; fitted deduction pages deliberately
+		# keep their real strips level so they cannot cross the notebook spine.
+		var loose := Button.new()
+		root.add_child(loose)
+		materials.call("apply_candidate",loose,str(first_slot.id)+":"+str(first_slot.candidates[loose_angles.size()].id),false)
+		loose_angles.append(loose.rotation)
+		loose.queue_free()
+	check(angles.all(func(value: float) -> bool: return is_zero_approx(value)),"fitted deduction strips remain level inside their page")
+	check(loose_angles.any(func(value: float) -> bool: return absf(value)>0.00001),"loose paper strips have actual stable presentation variation")
 	before = game.snapshot()
 	original_disk = FileAccess.get_sha256(save_path)
 	saves.fail_next_write = true

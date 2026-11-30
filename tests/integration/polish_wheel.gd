@@ -60,7 +60,10 @@ func run() -> void:
 	var drawer: Control = Drawer.new()
 	root.add_child(drawer)
 	drawer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# Drawers now start closed; establish the visible scroll fixture explicitly.
+	drawer.set_expanded(true,false)
 	await settle()
+	check(drawer.expanded and drawer.panel.is_visible_in_tree(),"open the drawer before testing its real scroll pages")
 	var label: Label = UI.label(main.shell_config.brand,18)
 	label.custom_minimum_size.y = drawer.panel.size.y*3.0
 	drawer.content.add_child(label)

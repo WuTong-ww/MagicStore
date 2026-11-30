@@ -33,6 +33,29 @@
     "entry_audio_missing": "入店风铃素材尚未准备完成。",
     "credits_title": "制作名单",
     "credits_body": "零点杂货铺\n美术与开发资料请见项目资源清单。",
+    "credits_sections": [
+      {"id": "game", "title": "零点杂货铺", "lines": ["Midnight Sundries"]},
+      {"id": "team", "title": "制作团队", "lines": ["糖葫芦", "Pastry", "Flipped", "冉汀兰"]},
+      {"id": "tools", "title": "协作工具", "lines": [
+        "Claude（策划、剧本与试玩验收协作）",
+        "OpenAI Codex（程序实现与测试）",
+        "OpenAI 图像生成（场景、人物与封面插画）"
+      ]},
+      {"id": "licenses", "title": "素材与授权", "lines": [
+        "Godot Engine · Godot contributors · MIT",
+        "霞鹜文楷 · LXGW / The Klee Project Authors · SIL OFL 1.1",
+        {"text": "Noto Sans SC · Adobe · SIL OFL 1.1", "resource": "res://assets/fonts/NotoSansSC.ttf"},
+        "Midnight Numeric（文楷等宽派生） · LXGW / The Klee Project Authors · SIL OFL 1.1",
+        "龙藏体 · The Long Cang Project Authors · SIL OFL 1.1",
+        "志莽行书 · The Zhi Mang Xing Project Authors · SIL OFL 1.1",
+        "Interface Sounds · Kenney Vleugels · CC0 1.0",
+        "UI Audio · Kenney Vleugels · CC0 1.0",
+        "RPG Audio · Kenney Vleugels · CC0 1.0",
+        {"text": "Cozy Tunes · pizzadoggy · Cozy Tunes License Agreement", "resource": "res://assets/audio/music/sheep.ogg"},
+        "Rider–Waite 1909 · Pamela Colman Smith 绘 · 公有领域"
+      ]},
+      {"id": "thanks", "title": "感谢游玩", "lines": []}
+    ],
     "notes_entry": "前任店主的笔记"
   },
   "menu": [
@@ -127,6 +150,14 @@
     "gap": 16,
     "button_height": 64,
     "name_length": 32,
+    "credits_style": {
+      "heading_size": 36,
+      "body_size": 24,
+      "team_size": 28,
+      "section_gap": 28,
+      "line_gap": 10,
+      "scroll_step": 48
+    },
     "title_color": "#F6EAD0",
     "ink_grain_strength": 0,
     "text_color": "#f1dfbf",

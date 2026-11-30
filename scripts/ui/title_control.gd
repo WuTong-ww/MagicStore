@@ -14,6 +14,7 @@ const ResponsiveConfig = preload("res://scripts/ui/responsive_config.gd")
 const ViewportMetrics = preload("res://scripts/ui/viewport_metrics.gd")
 const ResponsiveLayout = preload("res://scripts/ui/responsive_layout.gd")
 const CoverTypography = preload("res://scripts/ui/cover_typography.gd")
+const Credits = preload("res://scripts/ui/title_credits.gd")
 signal new_requested(name: String)
 signal continue_requested
 signal settings_requested
@@ -228,15 +229,10 @@ func _build() -> void:
 	overlay_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(overlay_root)
 	_build_new_panel()
-	credits_panel = _panel(config.layout.credits_rect)
-	var credits_box := _box(credits_panel)
-	credits_box.add_child(UI.label(str(config.copy.credits_title),int(config.layout.menu_font)))
-	var credits := UI.rich()
-	credits.text = str(config.copy.credits_body)
-	credits_box.add_child(credits)
-	credits_box.add_child(UI.button(str(config.copy.close),func():
-		credits_panel.hide()
-		refresh_continue()))
+	credits_panel = Credits.new()
+	credits_panel.configure(config)
+	overlay_root.add_child(credits_panel)
+	credits_panel.close_requested.connect(_close_credits)
 	credits_panel.hide()
 	notes_panel = _panel(config.layout.notes_rect)
 	opening_notes = Notes.new()
@@ -333,8 +329,13 @@ func _activate(id: String) -> void:
 			else: new_name.grab_focus()
 		"settings": settings_requested.emit()
 		"credits":
-			credits_panel.show()
+			credits_panel.open()
 			refresh_continue()
+
+func _close_credits() -> void:
+	credits_panel.hide()
+	refresh_continue()
+	buttons["credits"].grab_focus()
 
 func refresh_continue() -> void:
 	if config.is_empty() or not buttons.has("continue"): return
@@ -412,11 +413,14 @@ func _layout() -> void:
 	if not ViewportMetrics.valid(metrics): return
 	var available: Rect2 = ResponsiveLayout.safe_box(metrics,float(responsive_config.safe_margin))
 	ResponsiveLayout.apply(safe_ui_root,ResponsiveLayout.fit_minimum(native,available,metrics))
-	for descriptor: Array in [[new_panel,config.layout.new_panel_rect],[credits_panel,config.layout.credits_rect],[notes_panel,config.layout.notes_rect]]:
+	for descriptor: Array in [[new_panel,config.layout.new_panel_rect],[notes_panel,config.layout.notes_rect]]:
 		var panel: PanelContainer = descriptor[0]
 		var rectangle: Array = descriptor[1]
 		var minimum := Vector2(rectangle[2],rectangle[3]).max(panel.get_combined_minimum_size())
 		ResponsiveLayout.apply(panel,ResponsiveLayout.fit_minimum(minimum,available,metrics))
+	# Credits keep CSS body size; overflow belongs to their inner scroll view.
+	var credits_size := Vector2(config.layout.credits_rect[2],config.layout.credits_rect[3]).min(available.size)
+	ResponsiveLayout.apply(credits_panel,ResponsiveLayout.fit_minimum(credits_size,available,metrics))
 
 func _on_client_resized() -> void:
 	_layout.call_deferred()

@@ -36,6 +36,18 @@ static func _qa_sizes(value: Variant) -> bool:
 			if not _integer(value[row][column],1) or value[row][column] != expected[row][column]: return false
 	return true
 
+static func _credits_sections_valid(value: Variant) -> bool:
+	if not value is Array or value.is_empty(): return false
+	var ids: Array[String] = []
+	for section: Variant in value:
+		if not _keys(section,["id","title","lines"]) or not _text(section.id) or section.id in ids or not _text(section.title) or not section.lines is Array: return false
+		ids.append(section.id)
+		for line: Variant in section.lines:
+			if line is String:
+				if not _text(line): return false
+			elif not _keys(line,["text","resource"]) or not _text(line.text) or not (_path(line.resource,".ttf") or _path(line.resource,".ogg")): return false
+	return true
+
 static func config_valid(data: Dictionary) -> bool:
 	if not _keys(data,["version","canvas","assets","copy","menu","layout","motion","qa","geometry"]) or not _integer(data.version,1,2):
 		return false
@@ -51,7 +63,13 @@ static func config_valid(data: Dictionary) -> bool:
 	if not _path(assets.font,".ttf") or not _path(assets.entry_chime,".ogg"):
 		return false
 	var copy_keys := ["title","subtitle","missing_assets","no_saves","name_prompt","default_name","create","retry","cancel","saving","close","notes_unavailable","entry_audio_missing","credits_title","credits_body","notes_entry"]
-	if not _keys(data.copy,copy_keys) or not data.copy.values().all(_text): return false
+	if not data.copy is Dictionary: return false
+	if data.copy.has("credits_sections"):
+		if not _credits_sections_valid(data.copy.credits_sections): return false
+		copy_keys.append("credits_sections")
+	if not _keys(data.copy,copy_keys): return false
+	for key: String in copy_keys:
+		if key != "credits_sections" and not _text(data.copy[key]): return false
 	if not data.menu is Array or data.menu.size() != 4: return false
 	var ids: Array = []
 	for row: Variant in data.menu:
@@ -59,6 +77,12 @@ static func config_valid(data: Dictionary) -> bool:
 		ids.append(row.id)
 	var layout_keys := ["title_rect","subtitle_rect","notice_rect","new_panel_rect","credits_rect","notes_rect","title_font","subtitle_font","menu_font","body_font","notice_font","panel_margin","gap","button_height","name_length","title_color","ink_grain_strength","text_color","disabled_text_color","fallback_color"]
 	if data.version == 2: layout_keys.append_array(["title_shadow_color","title_shadow_offset"])
+	if not data.layout is Dictionary: return false
+	if data.layout.has("credits_style"):
+		var credits_style: Variant = data.layout.credits_style
+		if not _keys(credits_style,["heading_size","body_size","team_size","section_gap","line_gap","scroll_step"]) or not credits_style.values().all(func(value: Variant) -> bool: return _integer(value,1,128)): return false
+		if credits_style.team_size <= credits_style.body_size: return false
+		layout_keys.append("credits_style")
 	if not _keys(data.layout,layout_keys): return false
 	if data.version == 2:
 		if not data.layout.title_shadow_color is String or not Color.html_is_valid(data.layout.title_shadow_color): return false
