@@ -272,7 +272,10 @@ func epilogues() -> void:
 			var row: Dictionary = game.state.people.arrivals[game.active_visit().arrival_id]
 			for epilogue: Dictionary in rules.epilogues:
 				if row.get("story_rule_id")==epilogue.id:
-					check(not seen.has(epilogue.id) and game.active_visit().dialogue[0].text==epilogue.text,"each later fixed epilogue is a real public commission exactly once")
+					var expected: String = epilogue.text
+					if epilogue.has("case_id") and int(game.state.story.completions.get(epilogue.case_id,{}).get("stars",0))<2:
+						expected = str(epilogue.get("regret_text",epilogue.text))
+					check(not seen.has(epilogue.id) and game.active_visit().dialogue[0].text==expected,"each later fixed epilogue is a real public commission exactly once with its saved-star version")
 					seen[epilogue.id] = true
 			await act("end_visit")
 		await act("close_shop")

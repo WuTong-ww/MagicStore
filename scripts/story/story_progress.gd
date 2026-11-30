@@ -3,6 +3,7 @@ extends RefCounted
 const People = preload("res://scripts/people/people.gd")
 const Schema = preload("res://scripts/divination/case_schema.gd")
 const Echo = preload("res://scripts/divination/case_echo.gd")
+const EndingSummary = preload("res://scripts/story/ending_summary.gd")
 const MAX_INT := 2147483647
 
 static func _ok(message: String = "", result: Dictionary = {}, minutes: int = 0) -> Dictionary:
@@ -53,7 +54,7 @@ static func initialize(state: Dictionary, config: Dictionary) -> void:
 static func ensure_npc(state: Dictionary, npc_id: String, catalog: Dictionary, config: Dictionary, people_config: Dictionary) -> bool:
 	return People.ensure_story_npc(state,npc_id,catalog,config,people_config)
 
-static func _disclosure_text(record: Dictionary, config: Dictionary) -> String:
+static func _disclosure_text(record: Dictionary, config: Dictionary, state: Dictionary = {}) -> String:
 	var rules: Dictionary = config.rules
 	match record.get("kind",""):
 		"invitation": return rules.invitation_fragment.text
@@ -70,7 +71,7 @@ static func _disclosure_text(record: Dictionary, config: Dictionary) -> String:
 		"epilogue":
 			for row: Dictionary in rules.epilogues:
 				if row.id==record.get("id"):
-					return row.text
+					return row.text if state.is_empty() else EndingSummary.epilogue_text(state,row)
 	return ""
 
 static func _disclose(state: Dictionary, visit: Dictionary, id: String, kind: String, config: Dictionary, choice_id: String = "", event_id: String = "", at: int = -1) -> String:
@@ -78,7 +79,7 @@ static func _disclose(state: Dictionary, visit: Dictionary, id: String, kind: St
 	if state.story.disclosures.has(source):
 		return source
 	var record := {"id":id,"kind":kind,"source_visit_id":visit.get("visit_id",""),"source_event_id":event_id,"at":int(state.clock_minutes) if at<0 else at,"choice_id":choice_id}
-	var text := _disclosure_text(record,config)
+	var text := _disclosure_text(record,config,state)
 	if text.is_empty():
 		return ""
 	state.story.disclosures[source] = record
@@ -220,7 +221,7 @@ static func board_view(state: Dictionary, visit: Dictionary, config: Dictionary)
 		if row.source_visit_id==visit.get("visit_id",""):
 			if row.get("kind")=="reunion" and Echo.is_deferred(state,str(row.source_visit_id)) and not Echo.is_revealed(state,str(row.source_visit_id)):
 				continue
-			lines.append({"id":row.id,"text":_disclosure_text(row,config)})
+			lines.append({"id":row.id,"text":_disclosure_text(row,config,state)})
 	return {"story_lines":lines,"prelude":prelude(state,visit,config)}
 
 static func evidence_overrides(state: Dictionary, visit: Dictionary, config: Dictionary) -> Dictionary:
@@ -307,7 +308,7 @@ static func select_epilogue(state: Dictionary, day: int, index: int, config: Dic
 	for rule: Dictionary in config.rules.epilogues:
 		if _return_consumed(state,rule.id):
 			continue
-		return {"definition_id":"","npc_id":rule.npc_id,"rule_id":rule.id,"day":day,"minute":0,"weather_id":"","kind":"epilogue","text":rule.text}
+		return {"definition_id":"","npc_id":rule.npc_id,"rule_id":rule.id,"day":day,"minute":0,"weather_id":"","kind":"epilogue","text":EndingSummary.epilogue_text(state,rule)}
 	return {}
 
 static func _return_row_effective(state: Dictionary, row: Dictionary) -> bool:
@@ -384,6 +385,19 @@ static func _apply_consequences(work: Dictionary, case: Dictionary, definition_i
 		work.story.receipts[id] = {"kind":"npc_trust","target_id":npc_id,"source_event_id":base,"source_visit_id":case.visit_id,"definition_id":definition_id,"outcome_id":case.event.outcome_id,"amount":delta,"at":int(work.clock_minutes)}
 	return true
 
+static func _sync_epilogue_openings(work: Dictionary, config: Dictionary) -> void:
+	# DailyLoop retains its original authored fallback. Resolve its unstarted
+	# roster inside the save candidate, including the sweep before next_customer
+	# calls PeopleBridge.start. Never rewrite any already-started conversation.
+	var arrivals: Dictionary = work.get("people",{}).get("arrivals",{})
+	for id: String in work.get("daily_loop",{}).get("arrival_ids",[]):
+		var arrival: Dictionary = arrivals.get(id,{})
+		if arrival.get("daily_kind")!="epilogue" or not str(arrival.get("visit_id","")).is_empty(): continue
+		for row: Dictionary in config.rules.epilogues:
+			if row.id==arrival.get("story_rule_id"):
+				arrival.daily_opening = EndingSummary.epilogue_text(work,row)
+				break
+
 static func _sync_candidate(work: Dictionary, catalog: Dictionary, config: Dictionary, people_config: Dictionary) -> Dictionary:
 	for visit: Dictionary in work.get("visits",[]):
 		var case := _case(work,visit.visit_id)
@@ -422,6 +436,7 @@ static func _sync_candidate(work: Dictionary, catalog: Dictionary, config: Dicti
 		var disclosure := _disclose(work,source_visit,id,"reunion",config,milestone.route_id,milestone.source_event_id)
 		_unlock(work,config.rules.ending.note_id,disclosure,int(milestone.due_at))
 		work.story.receipts[id] = {"kind":"reunion","target_id":config.rules.ending.note_id,"source_event_id":milestone.source_event_id,"source_visit_id":milestone.source_visit_id,"route_id":milestone.route_id,"at":int(work.clock_minutes)}
+	_sync_epilogue_openings(work,config)
 	return _ok()
 
 static func sync(state: Dictionary, catalog: Dictionary, config: Dictionary, people_config: Dictionary = {}) -> Dictionary:
@@ -443,6 +458,9 @@ static func public_view(state: Dictionary, config: Dictionary) -> Dictionary:
 	if state.is_empty() or config.is_empty() or not state.get("story") is Dictionary:
 		return view
 	var pending_review := Echo.ending_review_pending(state)
+	var ending: Dictionary = state.story.ending
+	var ending_visible: bool = pending_review.is_empty() and ending.get("status")=="complete"
+	view["lights"] = EndingSummary.lights(state,config,ending_visible)
 	for id: String in config.notes:
 		var unlocked: bool = state.story.notes.has(id)
 		if not pending_review.is_empty() and id==config.rules.ending.note_id:
@@ -455,8 +473,7 @@ static func public_view(state: Dictionary, config: Dictionary) -> Dictionary:
 	for row: Dictionary in state.story.disclosures.values():
 		if row.get("kind")=="reunion" and Echo.is_deferred(state,str(row.source_visit_id)) and not Echo.is_revealed(state,str(row.source_visit_id)):
 			continue
-		view.disclosures.append({"id":row.id,"text":_disclosure_text(row,config)})
-	var ending: Dictionary = state.story.ending
+		view.disclosures.append({"id":row.id,"text":_disclosure_text(row,config,state)})
 	if not ending.is_empty():
 		if not pending_review.is_empty():
 			view.ending = {"status":"review_pending","has_ending":false,"text":"","review_pending":true,"review_visit_id":pending_review}
@@ -466,8 +483,9 @@ static func public_view(state: Dictionary, config: Dictionary) -> Dictionary:
 		if text.is_empty():
 			text = config.rules.copy.ending_pending
 		view.ending = {"route_id":ending.route_id,"status":ending.status,"has_ending":true,"text":text}
-		if ending.status=="complete" and not str(route.get("title","")).is_empty():
-			view.ending["title"] = route.title
+		if ending.status=="complete":
+			view.ending.merge(EndingSummary.ending(state,config,str(ending.route_id),view.lights))
+			view.ending["source_visit_id"] = ending.source_visit_id
 	return view
 
 static func _has_disclosure(story: Dictionary, visit_id: String, kind: String) -> bool:
@@ -522,7 +540,7 @@ static func _disclosure_valid(state: Dictionary, id: String, row: Variant, confi
 		return false
 	var visit := _visit(state,row.source_visit_id)
 	var case := _case(state,row.source_visit_id)
-	if visit.is_empty() or not _integer(row.get("at"),int(visit.started_at),int(state.clock_minutes)) or id!=_key(row.kind,row.source_visit_id+":"+row.id) or _disclosure_text(row,config).is_empty():
+	if visit.is_empty() or not _integer(row.get("at"),int(visit.started_at),int(state.clock_minutes)) or id!=_key(row.kind,row.source_visit_id+":"+row.id) or _disclosure_text(row,config,state).is_empty():
 		return false
 	if not row.source_event_id.is_empty() and row.source_event_id!=case.get("event",{}).get("event_id"):
 		return false

@@ -1495,6 +1495,9 @@ func _build_history_window() -> void:
 	pages.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var box: VBoxContainer = pages.left
 	box.add_child(UI.paper_heading("来客手记 / 接待经历"))
+	var lights := UI.label("",int(preload("res://scripts/story/ending_summary.gd").load_config().layout.small_font),UI.MUTED)
+	lights.name = "HistoryStoryLights"
+	box.add_child(lights)
 	history_text = UI.rich()
 	history_text.scroll_following = false
 	history_text.fit_content = true
@@ -1538,6 +1541,8 @@ func _history_basis(visit_id: String, action_id: String) -> Dictionary:
 
 func _refresh_history(show_details: bool) -> void:
 	var lines: PackedStringArray = []
+	var lights := history_window.find_child("HistoryStoryLights",true,false) as Label
+	if is_instance_valid(lights): lights.text = str(GameState.story_view().get("lights",{}).get("text",""))
 	if is_instance_valid(history_reviews):
 		for child: Node in history_reviews.get_children():
 			history_reviews.remove_child(child)
@@ -1876,7 +1881,8 @@ func open_case_echo(visit_id: String) -> bool:
 	if not view.get("enabled",false) or not view.get("review_available",false): return false
 	_echo_opening = true
 	_echo_visit_id = visit_id
-	_echo_follow_ending = str(GameState.story_view().get("ending",{}).get("review_visit_id","")) == visit_id
+	var ending: Dictionary = GameState.story_view().get("ending",{})
+	_echo_follow_ending = visit_id in [str(ending.get("review_visit_id","")),str(ending.get("source_visit_id",""))]
 	var animate := not bool(view.get("revealed",false))
 	if animate:
 		var result := await run_action("set_free_question",{"enabled":GameState.free_question_enabled(),"review_visit_id":visit_id},str(view.receipt_id))
@@ -1902,6 +1908,7 @@ func open_case_echo(visit_id: String) -> bool:
 		echo_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		echo_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	echo_window.title = str(view.get("title",""))
+	view["story_lights"] = str(GameState.story_view().get("lights",{}).get("text",""))
 	echo_page.setup(self,view,animate)
 	_fit_window(echo_window,Vector2i(shell_config.dialogs.history[0],shell_config.dialogs.history[1]))
 	echo_window.popup_centered()
@@ -1929,24 +1936,31 @@ func _present_revealed_ending(visit_id: String) -> void:
 	ending_window.visibility_changed.connect(_music_story_visibility_changed)
 	add_child(ending_window)
 	UI.paper_window(ending_window,"letter")
-	var margin := UI.margin(int(readability_config.window_padding))
-	ending_window.add_child(margin)
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var column := VBoxContainer.new()
-	margin.add_child(column)
-	column.add_child(UI.label(str(ending.get("title","")),int(shell_config.layout.brand_size)))
-	var letter := UI.rich()
-	letter.name = "RevealedEndingText"
-	letter.text = str(ending.text)
-	Units.font(letter,"normal_font_size",int(readability_config.button_font))
-	column.add_child(letter)
-	var echo := GameState.case_echo_view(visit_id)
-	var active: bool = str(GameState.active_visit().get("visit_id","")) == visit_id
-	var close := UI.button(str(echo.copy.departure if active else echo.copy.close),func():
-		if active:
-			var result := await run_action("end_visit")
-			if not result.get("success",false): return
-		ending_window.hide(),"primary")
-	column.add_child(close)
-	_fit_window(ending_window,Vector2i(shell_config.dialogs.history[0],shell_config.dialogs.history[1]))
+	var page := preload("res://scripts/ui/ending_page.gd").new()
+	ending_window.add_child(page)
+	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page.setup(ending)
+	page.new_game_requested.connect(_ending_to_title.bind(true))
+	page.return_title_requested.connect(_ending_to_title.bind(false))
+	var layout: Dictionary = page.config.layout
+	_fit_window(ending_window,Vector2i(layout.window_width,layout.window_height))
 	ending_window.popup_centered()
+
+func _ending_to_title(create_new: bool) -> void:
+	if busy or not _title_available(): return
+	if is_instance_valid(ending_window): ending_window.hide()
+	# Reuse the title's name form; its submit path retains the action ID on retry.
+	title_control.dismiss_direct()
+	title_control.new_panel.hide()
+	title_control.notes_panel.hide()
+	title_control.credits_panel.hide()
+	title_control.art_root.modulate = Color.WHITE
+	title_control.art_root.pivot_offset = Vector2.ZERO
+	title_control.art_root.show()
+	title_control.safe_ui_root.show()
+	title_control.show()
+	title_control._layout()
+	if is_instance_valid(title_control.motion_controller): title_control.motion_controller.set_active(true)
+	title_control.refresh_continue()
+	set_title_blocking(true)
+	if create_new: title_control._activate("new")

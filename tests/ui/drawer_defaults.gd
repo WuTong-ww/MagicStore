@@ -89,10 +89,22 @@ func drawer_checks(dimensions: Vector2i) -> void:
 	check(Metrics.css_rect(drawer.bookmark,metrics).is_equal_approx(fixed),"bookmark stays fixed after opening")
 	var panel := Metrics.css_rect(drawer.panel,metrics)
 	var backdrop := Metrics.css_rect(drawer.backdrop,metrics)
-	check(panel.position.y >= float(drawer.config.top_height)+float(drawer.config.feedback.reserved_height) and panel.end.y <= float(dimensions.y)-float(drawer.config.dock_height),"paper reserves header, feedback band and dock / "+str(dimensions))
-	check(float(readable.get_theme_font_size("font_size"))*(readable.get_global_transform_with_canvas().get_scale()*metrics.css_per_local_unit).y >= 18,"notebook body keeps its readable CSS font size / "+str(dimensions))
-	check(backdrop.position.y >= float(drawer.config.top_height) and backdrop.end.y <= float(dimensions.y)-float(drawer.config.dock_height),"input backdrop reserves header and dock / "+str(dimensions))
-	for y: float in [float(drawer.config.top_height)*0.5,float(dimensions.y)-float(drawer.config.dock_height)*0.5]:
+	var ui_scale := float(metrics.ui_scale)
+	var header := float(drawer.config.top_height)*ui_scale
+	var dock := float(drawer.config.dock_height)*ui_scale
+	var margin := float(drawer.responsive_config.safe_margin)*ui_scale
+	# A standalone drawer has no Main feedback paper to reserve space for.
+	var chrome_bounds := Metrics.snap_css_rect(Rect2(0,header,metrics.visible_css.x,metrics.visible_css.y-header-dock),metrics)
+	var paper_bounds := Metrics.snap_css_rect(Rect2(0,header+margin,metrics.visible_css.x,metrics.visible_css.y-header-dock-margin*2),metrics)
+	check((panel.position.y >= paper_bounds.position.y or is_equal_approx(panel.position.y,paper_bounds.position.y)) and (panel.end.y <= paper_bounds.end.y or is_equal_approx(panel.end.y,paper_bounds.end.y)),"paper keeps its safe margin between header and dock / "+str(dimensions))
+	var local_css := float(metrics.css_per_local_unit.y)
+	var design_font := float(drawer.config.drawer_notification.font_size)
+	var minimum_font := float(drawer.responsive_config.ui_scale.minimum_text_css)
+	var expected_font := maxi(roundi(design_font*ui_scale/local_css),ceili(minimum_font/local_css))
+	var font_transform := readable.get_global_transform_with_canvas().get_scale()
+	check(readable.get_theme_font_size("font_size") == expected_font and font_transform.is_equal_approx(Vector2.ONE),"notebook body uses its rounded CSS font size without a scaled transform / "+str(dimensions))
+	check(backdrop.is_equal_approx(chrome_bounds),"input backdrop reserves header and dock / "+str(dimensions))
+	for y: float in [header*0.5,float(metrics.visible_css.y)-dock*0.5]:
 		var event := InputEventMouseButton.new()
 		event.pressed = true
 		event.button_index = MOUSE_BUTTON_LEFT
