@@ -14,6 +14,7 @@ var _copy: Dictionary = {}
 var _base_url := ""
 var _request: HTTPRequest
 var _working := false
+var _retry_count: int
 var _waiting := ""
 var _running := ""
 var _wait_generation := 0
@@ -73,6 +74,7 @@ func _ready() -> void:
 		return
 	_packs = manifest
 	_copy = config.copy
+	_retry_count = int(config.retry_count)
 	_base_url = str(JavaScriptBridge.eval("new URL('.', window.location.href).href", true))
 	for id in ORDER:
 		if _packs.has(id):
@@ -84,7 +86,7 @@ func _ready() -> void:
 	_request.max_redirects = 0
 	add_child(_request)
 	_build_prompt(float(config.paper_width))
-	_pump.call_deferred(int(config.retry_count))
+	_pump.call_deferred()
 
 
 func is_ready(id: String) -> bool:
@@ -201,10 +203,10 @@ func _retry(id: String) -> void:
 	_states[id] = "queued"
 	_update_prompt()
 	if not _working:
-		_pump.call_deferred(2)
+		_pump.call_deferred()
 
 
-func _pump(retry_count: int) -> void:
+func _pump() -> void:
 	if _working:
 		return
 	_working = true
@@ -215,7 +217,7 @@ func _pump(retry_count: int) -> void:
 			_running = id
 			_states[id] = "loading"
 			var mounted := false
-			for attempt in range(retry_count + 1):
+			for attempt in range(_retry_count + 1):
 				mounted = await _download(id)
 				if mounted:
 					break
