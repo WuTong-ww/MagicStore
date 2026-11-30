@@ -218,12 +218,13 @@ func run() -> void:
 			await settle()
 			var front_paper: Rect2 = css_rect(front_drawer.panel)
 			front_detail["paper_css"] = rect_array(front_paper)
-			if dimensions.y < 640: check(inside(front_drawer.panel) and absf(front_paper.position.y) <= 1 and absf(front_paper.end.y-float(root.size.y)) <= 1,"short front paper covers the complete actual height")
+			if dimensions.y < 640: check(inside(front_drawer.panel) and front_paper.position.y >= css_rect(main.shell_header).end.y and front_paper.end.y <= css_rect(main.shell_dock).position.y,"short front paper reserves the header and navigation")
 		await capture("front-"+str(dimensions.x)+"x"+str(dimensions.y),"front",front_detail)
 		main.show_screen("consultation")
 		await settle()
 		var consultation: Control = main.screen
 		var board: Control = consultation.case_board
+		board.flow.primary.pressed.emit()
 		board.set_drawer_expanded(false,false)
 		await settle()
 		var detail: Dictionary = chrome("case")
@@ -240,13 +241,15 @@ func run() -> void:
 		detail["actual_paper_visible"] = board.paper.is_visible_in_tree()
 		detail["short_drawer_mode"] = dimensions.y < 640
 		if dimensions.y < 640:
-			check(not board.paper.visible and inside(board.drawer_toggle) and not css_rect(board.drawer_toggle).intersects(css_rect(main.shell_header)),"closed short paper has an accessible bookmark below header")
+			check(not board.paper.visible and not css_rect(board.flow.steps).intersects(css_rect(board.question_buttons)),"question controls start below the step bar")
 		await capture("case-paper-closed-"+str(dimensions.x)+"x"+str(dimensions.y),"case_paper_closed",detail)
+		board.flow.current = 3
+		board.flow.reached = 3
 		board.set_drawer_expanded(true,false)
 		await settle()
 		var paper: Rect2 = css_rect(board.paper)
 		check(board.paper.is_visible_in_tree() and inside(board.paper),"opened actual deduction paper stays inside client")
-		if dimensions.y < 640: check(absf(paper.position.y) <= 1 and absf(paper.end.y-float(root.size.y)) <= 1,"short deduction drawer covers the whole actual height")
+		if dimensions.y < 640: check(paper.position.y >= css_rect(board.flow.steps).end.y and paper.end.y <= css_rect(main.shell_dock).position.y,"short deduction paper stays in its content band")
 		await capture("case-drawer-open-"+str(dimensions.x)+"x"+str(dimensions.y),"case_drawer_open",{"paper_css":rect_array(paper),"short":dimensions.y < 640})
 		board.set_drawer_expanded(false,false)
 	unchanged("all five actual-size views")

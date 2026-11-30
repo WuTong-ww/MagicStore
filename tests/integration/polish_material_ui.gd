@@ -237,6 +237,7 @@ func check_modal_backdrop() -> Dictionary:
 
 func check_case_closed() -> Dictionary:
 	var board: Control = main.screen.case_board
+	board.flow.primary.pressed.emit()
 	board.set_drawer_expanded(false,false)
 	await settle()
 	var speech: Rect2 = css_rect(board.speech_panel)
@@ -261,13 +262,15 @@ func page(id: String, dimensions: Vector2i) -> void:
 	var detail: Dictionary = {"page":id}
 	if id == "case":
 		detail["closed_state"] = await check_case_closed()
+		main.screen.case_board.flow.current = 3
+		main.screen.case_board.flow.reached = 3
 		main.screen.case_board.set_drawer_expanded(true,false)
 		await settle()
 		var book: Control = main.screen.case_board.paper
 		check(book.get_meta("material_role","") == "notebook" and book.is_visible_in_tree() and inside(book),"reasoning presents a real contained notebook")
 		detail["notebook_css"] = safe(css_rect(book))
 		detail["content_rects"] = safe(book.get_meta("material_content_rects",[]))
-		if dimensions.y < 640: check(absf(css_rect(book).position.y) <= 1.0 and absf(css_rect(book).end.y-dimensions.y) <= 1.0,"short CASE notebook covers the actual complete height")
+		if dimensions.y < 640: check(css_rect(book).position.y >= css_rect(main.screen.case_board.flow.steps).end.y and css_rect(book).end.y <= css_rect(main.shell_dock).position.y,"short CASE notebook reserves steps and navigation")
 	elif id in ["front","inventory"]:
 		var drawer: Control = main.screen.get_node_or_null("FrontDrawer" if id == "front" else "SceneControls")
 		check(drawer != null,"production page retains its actual drawer / "+id)
@@ -276,7 +279,7 @@ func page(id: String, dimensions: Vector2i) -> void:
 			await settle()
 			check(inside(drawer.panel),"opened actual page drawer is contained / "+id)
 			detail["notebook_css"] = safe(css_rect(drawer.panel))
-			if dimensions.y < 640: check(absf(css_rect(drawer.panel).position.y) <= 1.0 and absf(css_rect(drawer.panel).end.y-dimensions.y) <= 1.0,"short page drawer covers the actual complete height / "+id)
+			if dimensions.y < 640: check(css_rect(drawer.panel).position.y >= css_rect(main.shell_header).end.y and css_rect(drawer.panel).end.y <= css_rect(main.shell_dock).position.y,"short page drawer reserves chrome / "+id)
 	elif id == "savebook":
 		# Open one real existing modal first. open_saves must dismiss it rather
 		# than leave a hidden-but-interactive panel layered under the notebook.

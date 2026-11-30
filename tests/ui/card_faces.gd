@@ -57,7 +57,7 @@ func run() -> void:
 	await settle()
 	check(board.card_nodes[0].get_node("CardBlankFace").visible,"missing art shows paper")
 	check(board.card_nodes[0].get_node("CardName").text == "星星" and board.card_nodes[0].get_node("CardRank").text == "XVII","fallback includes card name and Roman numeral")
-	check(board.card_nodes[0].get_node("CardClueStrip").visible,"successful flip displays clue strip")
+	check(not board.card_nodes[0].get_node("CardClueStrip").visible,"clue stays in the notebook instead of a narrow strip below the card")
 	board.show_card_zoom(0)
 	await settle()
 	check(is_instance_valid(board.card_zoom) and board.card_zoom.face.size.y >= root.size.y*0.69,"revealed card expands to 70 percent of screen height")

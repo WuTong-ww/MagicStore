@@ -148,13 +148,15 @@ func _layout() -> void:
 		notebook_pages.right_scroll.hide()
 	else:
 		notebook_pages.right_scroll.show()
+		notebook_pages.custom_minimum_size = Vector2.ZERO
 	var width: float = minf(preferred.x,client.x-margin*2.0)
 	var safe_height: float = maxf(1.0,client.y-float(config.top_height)-float(config.dock_height)-margin*2.0)
-	var height: float = client.y if metrics.short else minf(preferred.y,safe_height)
-	var top: float = 0.0 if metrics.short else float(config.top_height)+margin+(safe_height-height)*0.5
+	var height: float = minf(preferred.y,safe_height)
+	var top: float = float(config.top_height)+margin+(safe_height-height)*0.5
 	var left: float = client.x-width-(0.0 if metrics.short else margin) if expanded else client.x
 	var available := Rect2(Vector2(left,top),Vector2(width,height))
-	ResponsiveLayout.apply(panel,ResponsiveLayout.fit_minimum(minimum,available,metrics,Vector2(0.5,0.5),true))
+	# Both notebook pages scroll; keep body text at CSS size in short windows.
+	ResponsiveLayout.apply(panel,ResponsiveLayout.fit_minimum(available.size,available,metrics,Vector2(0.5,0.5),true))
 	if material.is_empty():
 		notebook_pages.left_scroll.position = Vector2.ZERO
 		notebook_pages.left_scroll.size = panel.size
@@ -163,7 +165,8 @@ func _layout() -> void:
 	panel.set_meta("material_effective_css_scale",panel.get_global_transform_with_canvas().get_scale()*metrics.css_per_local_unit)
 	panel.z_index = int(responsive_config.overlay_z)+1
 	panel.visible = expanded
-	ResponsiveLayout.apply(backdrop,ResponsiveLayout.fit_minimum(client,Rect2(Vector2.ZERO,client),metrics))
+	var backdrop_box := Rect2(Vector2(0,float(config.top_height)),Vector2(client.x,maxf(1,client.y-float(config.top_height)-float(config.dock_height))))
+	ResponsiveLayout.apply(backdrop,ResponsiveLayout.fit_minimum(backdrop_box.size,backdrop_box,metrics))
 	backdrop.z_index = int(responsive_config.overlay_z)
 	backdrop.visible = expanded
 	var toggle_size := Vector2(responsive_config.toggle_size[0],responsive_config.toggle_size[1]).max(bookmark.get_combined_minimum_size())
@@ -183,6 +186,7 @@ func consume_drawer_event(event: InputEventMouseButton) -> bool:
 	var metrics: Dictionary = ViewportMetrics.measure(self)
 	if not is_visible_in_tree() or not expanded or not ViewportMetrics.valid(metrics) or not event.pressed: return false
 	var point: Vector2 = event.position*metrics.css_per_local_unit
+	if point.y < float(config.top_height) or point.y >= float(metrics.visible_css.y)-float(config.dock_height): return false
 	if ViewportMetrics.css_rect(panel,metrics).has_point(point) or ViewportMetrics.css_rect(bookmark,metrics).has_point(point): return false
 	if event.button_index == MOUSE_BUTTON_LEFT: set_expanded(false,false)
 	return true

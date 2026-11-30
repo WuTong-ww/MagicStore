@@ -13,6 +13,11 @@ static func config_valid(data: Dictionary) -> bool:
 			return false
 	if not _dimensions_valid(data.get("screen_minimum")):
 		return false
+	var feedback: Variant = data.get("feedback")
+	if not feedback is Dictionary: return false
+	for key: String in ["seconds","fade_seconds","width","header_left_padding"]:
+		if not (feedback.get(key) is int or feedback.get(key) is float) or not is_finite(float(feedback[key])) or feedback[key] <= 0: return false
+	if not feedback.get("saving") is String or feedback.saving.is_empty() or not feedback.get("pressed_color") is String or not Color.html_is_valid(feedback.pressed_color): return false
 	for key: String in ["brand","save_label","settings_label","drawer_open","drawer_close","status_format","energy_format","no_save_status","notice_default","provider_online","provider_offline","cancel_label","title_unavailable"]:
 		if not data.get(key) is String or data[key].is_empty():
 			return false

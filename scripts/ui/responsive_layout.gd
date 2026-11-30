@@ -35,12 +35,15 @@ static func drawer_box(metrics: Dictionary, width: float) -> Rect2:
 	var actual_width := minf(width,float(metrics.visible_css.x))
 	return Rect2(Vector2(float(metrics.visible_css.x)-actual_width,0),Vector2(actual_width,float(metrics.visible_css.y)))
 
-static func fit_window(window: Window, design_minimum: Vector2, metrics: Dictionary, margin: float) -> bool:
+static func fit_window(window: Window, design_minimum: Vector2, metrics: Dictionary, margin: float, top_inset: float = 0.0) -> bool:
 	if not is_instance_valid(window) or not Metrics.valid(metrics) or not Metrics.positive_vector(design_minimum): return false
 	# Current game and Web use embedded windows. Preserve the legacy native-window path.
 	if not window.get_tree().root.gui_embed_subwindows or window.force_native: return false
 	var minimum := design_minimum.max(Vector2(window.min_size)).max(window.get_contents_minimum_size())
 	var available: Rect2 = safe_box(metrics,margin)
+	var bottom := available.end.y
+	available.position.y = maxf(available.position.y,top_inset)
+	available.size.y = maxf(1,bottom-available.position.y)
 	var actual_css: Vector2 = minimum.min(available.size)
 	# This is the child Window's design basis, never the root production basis.
 	# Embedded canvas-items windows render text at the parent's reduced scale.
@@ -52,7 +55,7 @@ static func fit_window(window: Window, design_minimum: Vector2, metrics: Diction
 	window.content_scale_size = Vector2i(actual_css.round())
 	window.size = Vector2i((actual_css/metrics.css_per_local_unit).round())
 	actual_css = Vector2(window.size)*metrics.css_per_local_unit
-	window.position = Vector2i(((Vector2(metrics.visible_css)-actual_css)*0.5/metrics.css_per_local_unit).round())
+	window.position = Vector2i(((available.position+(available.size-actual_css)*0.5)/metrics.css_per_local_unit).round())
 	for child: Node in window.get_children():
 		if not child is Control: continue
 		if window is AcceptDialog and not child.get_meta("material_window_content",false): continue

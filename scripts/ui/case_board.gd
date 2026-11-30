@@ -214,6 +214,7 @@ func _place(node: Control, values: Array) -> void:
 
 func _fill(parent: Control, child: Control, padding: int) -> void:
 	var margin := UI.margin(padding)
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_child(child)
@@ -226,6 +227,7 @@ func _label(text: String, font_size: int) -> Label:
 func _panel(node_name: String, rect: Array) -> Panel:
 	var node := Panel.new()
 	node.name = node_name
+	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	node.add_theme_stylebox_override("panel",_style("paper"))
 	canvas.add_child(node)
 	_place(node,rect)
@@ -264,6 +266,7 @@ func _button(text: String, callback: Callable) -> Button:
 func _button_row(node_name: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.name = node_name
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation",int(config.layout.question_gap))
 	return row
 
@@ -302,6 +305,10 @@ func _build_card(index: int) -> void:
 	ornament.hide()
 	var name_label := _label("",int(config.layout.body_font))
 	name_label.name = "CardName"
+	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var name_paper := _style("paper")
+	name_label.add_theme_stylebox_override("normal",name_paper)
+	name_label.hide()
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.add_child(name_label)
 	name_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -315,7 +322,7 @@ func _build_card(index: int) -> void:
 	strip.name = "CardClueStrip"
 	strip.fit_content = false
 	strip.scroll_active = true
-	strip.mouse_filter = Control.MOUSE_FILTER_PASS
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	strip.add_theme_font_size_override("normal_font_size",int(config.flow.font_size))
 	button.add_child(strip)
 	strip.hide()
@@ -340,6 +347,9 @@ func _queue_table_layout() -> void:
 
 func _layout_cards_on_table() -> void:
 	if not is_inside_tree() or not is_instance_valid(cards_row): return
+	if is_instance_valid(flow):
+		flow.layout()
+		return
 	var metrics := ViewportMetrics.measure(self)
 	if not ViewportMetrics.valid(metrics): return
 	var height: float = maxf(float(config.card_view.minimum_height)*minf(1.0,metrics.visible_css.y/float(config.layout.base_height)),metrics.visible_css.y*float(config.card_view.height_ratio))
@@ -374,6 +384,27 @@ func _layout_cards_on_table() -> void:
 		strip.position = Vector2(0,height+float(config.layout.card_name_height))
 		strip.size = Vector2(width,strip_height)
 	_layout_material_speech()
+
+func layout_card_faces(width: float, height: float) -> void:
+	for button: Button in card_nodes:
+		button.custom_minimum_size = Vector2(width,height+float(config.layout.card_name_height))
+		button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var art: TextureRect = button.get_node("CardArt")
+		art.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		art.position = Vector2.ZERO
+		art.size = Vector2(width,height)
+		var blank: Control = button.get_node("CardBlankFace")
+		blank.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		blank.position = Vector2.ZERO
+		blank.size = art.size
+		var name_text: Label = button.get_node("CardName")
+		name_text.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		name_text.position = Vector2(0,height)
+		name_text.size = Vector2(width,float(config.layout.card_name_height))
+		var rank: Label = button.get_node("CardRank")
+		rank.position = Vector2(0,height*0.35)
+		rank.size = Vector2(width,height*0.3)
+		button.get_node("CardClueStrip").hide()
 
 func refresh() -> void:
 	if config.is_empty() or _pending:
@@ -451,9 +482,10 @@ func _refresh_cards() -> void:
 		var display_name := str(row.get("name",""))
 		if display_name.is_empty(): display_name = str(config.card_view.fallback)
 		button.get_node("CardName").text = display_name if revealed else ""
+		button.get_node("CardName").visible = revealed
 		var strip: RichTextLabel = button.get_node("CardClueStrip")
 		strip.text = str(row.get("text","")) if revealed else ""
-		strip.visible = revealed
+		strip.hide()
 		button.tooltip_text = str(row.get("name",""))+"\n"+str(row.get("text","")) if revealed else config.copy.card_tooltip
 		Materials.apply_tarot_card(button,art,"case_card_"+str(index))
 	_queue_table_layout()
@@ -542,11 +574,11 @@ func _refresh_slots() -> void:
 		_clear(slot)
 		Materials.apply_panel(slot,"plain")
 		var column := VBoxContainer.new()
-		column.mouse_filter = Control.MOUSE_FILTER_PASS
+		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		column.add_theme_constant_override("separation",int(config.layout.slot_gap))
 		slot.add_child(column)
 		var header := HBoxContainer.new()
-		header.mouse_filter = Control.MOUSE_FILTER_PASS
+		header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		column.add_child(header)
 		var title_text: String = String(learning_copy.get("key_label","{title}")).format({"title":row.title}) if row.get("critical_hint",false) else str(row.title)
 		var title := _label(title_text,int(config.layout.body_font))
@@ -588,6 +620,9 @@ func _refresh_slots() -> void:
 					# Adopt the single material-owned stamp; keep the historical lookup API.
 					stamp.name = "CaseWaxSeal"
 					stamp.tooltip_text = config.copy.sealed
+					for state: String in ["normal","hover","pressed","disabled"]:
+						var safe_style := button.get_theme_stylebox(state)
+						if safe_style != null: safe_style.content_margin_right = maxf(safe_style.content_margin_right,stamp.size.x+float(config.flow.gap))
 		if row.get("attached_ids",[]).is_empty(): _make_empty_drop_outline(slot)
 	_queue_material_pages()
 
@@ -810,6 +845,11 @@ func _build_short_drawer() -> void:
 
 func _layout_short_drawer() -> void:
 	if responsive_config.is_empty() or not is_instance_valid(drawer_toggle): return
+	if is_instance_valid(flow):
+		drawer_toggle.text = str(responsive_config.copy.case_close if drawer_open else responsive_config.copy.case_open)
+		flow.refresh()
+		input_overlay_changed.emit()
+		return
 	var metrics: Dictionary = ViewportMetrics.measure(self)
 	if not ViewportMetrics.valid(metrics): return
 	var material: Dictionary = Materials.load_config()
@@ -850,6 +890,8 @@ func set_drawer_expanded(value: bool, _animate: bool = false) -> void:
 	if value and is_instance_valid(drawer_toggle): drawer_toggle.grab_focus()
 
 func consume_drawer_event(event: InputEventMouseButton) -> bool:
+	# The case notebook is an inline content panel, never a modal shield.
+	if is_instance_valid(flow): return false
 	var metrics: Dictionary = ViewportMetrics.measure(self)
 	if not is_visible_in_tree() or not drawer_open or not ViewportMetrics.valid(metrics) or (not metrics.short and Materials.load_config().is_empty()) or not event.pressed: return false
 	var point: Vector2 = event.position*metrics.css_per_local_unit
@@ -964,6 +1006,9 @@ func _refresh_material_name() -> void:
 
 func _layout_material_speech() -> void:
 	if not is_inside_tree() or not is_instance_valid(speech_panel) or Materials.load_config().is_empty(): return
+	if is_instance_valid(flow):
+		flow.layout()
+		return
 	var metrics: Dictionary = ViewportMetrics.measure(self)
 	if not ViewportMetrics.valid(metrics): return
 	var client: Vector2 = metrics.visible_css

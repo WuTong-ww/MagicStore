@@ -56,7 +56,7 @@ func measure(dimensions: Vector2i) -> void:
 
 func check_full_height(panel: Control, label: String) -> void:
 	var rectangle := css_rect(panel)
-	check(fits(panel) and absf(rectangle.position.y) <= 1 and absf(rectangle.end.y-float(root.size.y)) <= 1,label+" covers the complete actual client height")
+	check(fits(panel) and rectangle.position.y >= css_rect(main.shell_header).end.y and rectangle.end.y <= css_rect(main.shell_dock).position.y,label+" stays below chrome and above navigation")
 
 func run() -> void:
 	game = root.get_node("GameState")
@@ -94,6 +94,8 @@ func run() -> void:
 	if board == null:
 		await finish()
 		return
+	board.flow.primary.pressed.emit()
+	await settle()
 	var before: Dictionary = game.snapshot()
 	var save_path: String = saves._path(str(before.save_id))
 	var disk_hash: String = FileAccess.get_sha256(save_path)
@@ -104,14 +106,19 @@ func run() -> void:
 		if dimensions.y < 640:
 			check(board.has_method("set_drawer_expanded"),"default CASE has a reversible short tools drawer")
 			if board.has_method("set_drawer_expanded"):
+				# Preview only navigation geometry; the real click fixture owns playthrough.
+				board.flow.current = 3
+				board.flow.reached = 3
 				board.call("set_drawer_expanded",true,false)
 				await settle()
 				check_full_height(board.get("paper") as Control,"default CASE short paper")
+				check(css_rect(board.paper).position.y >= css_rect(board.flow.steps).end.y,"CASE paper starts below its step bar")
 				board.call("set_drawer_expanded",false,false)
 				await settle()
 				var toggle: Control = board.get("drawer_toggle")
 				check(toggle != null and toggle.is_visible_in_tree() and fits(toggle),"default CASE drawer can be reopened from visible control")
 				if toggle != null: check(not css_rect(toggle).intersects(css_rect(main.shell_header)),"closed CASE bookmark does not cover header actions")
+				board.flow.navigate(1)
 	check(game.snapshot() == before and FileAccess.get_sha256(save_path) == disk_hash,"CASE resize and drawer toggles preserve complete save and disk bytes")
 	check((await main.run_action("set_free_question",{"enabled":true})).get("success",false),"enable real saved optional conversation")
 	await measure(Vector2i(1280,529))

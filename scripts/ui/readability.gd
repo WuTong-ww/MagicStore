@@ -13,7 +13,7 @@ static func valid(value: Variant) -> bool:
 	if not value.get("header_icons") is Dictionary or not value.get("capture_sizes") is Array: return false
 	for role: String in ["save","settings","notes"]:
 		if not value.header_icons.get(role) is String or value.header_icons[role].is_empty(): return false
-	return value.capture_sizes.size() == 4 and value.capture_sizes.all(func(s: Variant) -> bool: return s is Array and s.size() == 2 and s.all(func(n: Variant) -> bool: return (n is int or n is float) and is_finite(float(n)) and n > 0))
+	return value.capture_sizes.size() >= 4 and value.capture_sizes.all(func(s: Variant) -> bool: return s is Array and s.size() == 2 and s.all(func(n: Variant) -> bool: return (n is int or n is float) and is_finite(float(n)) and n > 0))
 static func load_config() -> Dictionary:
 	return preload("res://scripts/ui/packed_ui_data.gd").load_web(PATH,valid)
 static func css_scale(control: Control) -> Vector2:
@@ -81,6 +81,13 @@ func fit(button: Button) -> void:
 	if not button.is_visible_in_tree(): return
 	button.clip_text = false
 	button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	for state: String in ["normal","hover","pressed","disabled"]:
+		var padding_style := button.get_theme_stylebox(state)
+		if padding_style != null:
+			padding_style.content_margin_left = maxf(padding_style.content_margin_left,float(config.horizontal_padding))
+			padding_style.content_margin_right = maxf(padding_style.content_margin_right,float(config.horizontal_padding))
+			padding_style.content_margin_top = maxf(padding_style.content_margin_top,float(config.vertical_padding))
+			padding_style.content_margin_bottom = maxf(padding_style.content_margin_bottom,float(config.vertical_padding))
 	if not button.has_meta("r4_requested_font"):
 		button.set_meta("r4_requested_font",button.get_theme_font_size("font_size"))
 		button.set_meta("r4_requested_minimum",button.custom_minimum_size)

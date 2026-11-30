@@ -230,6 +230,11 @@ func test_real_history(authored_report: Dictionary) -> void:
 	root.content_scale_size = root.size
 	main = packed.instantiate() as Control
 	root.add_child(main)
+	if DisplayServer.get_name() == "headless":
+		# Disabling root stretch can reset the dummy display extent. Establish
+		# the configured client after Main is ready, before the first popup.
+		root.size = Vector2i(ProjectSettings.get_setting("display/window/size/window_width_override"),ProjectSettings.get_setting("display/window/size/window_height_override"))
+		root.content_scale_size = root.size
 	main.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await settle()
 	# Main deliberately starts at its exclusive save chooser. Follow its real
@@ -237,6 +242,7 @@ func test_real_history(authored_report: Dictionary) -> void:
 	var reopened: Dictionary = await main.run_action("load_game",{"save_id":committed.save_id})
 	if not check(reopened.get("success",false) and not main.save_window.visible and game.snapshot() == committed,"real Main load entry closes the initial modal without changing the committed source"):
 		return
+	print("STYLE INITIAL WINDOW: root=%s visible=%s Main=%s header=%s people=%s pos=%s" % [root.size,root.get_visible_rect(),main.size,main.shell_header.get_global_rect(),main.people_window.size,main.people_window.position])
 	main.open_people()
 	var host: Control = main.people_panel
 	if not check(host.has_method("open_style_report") and host.open_style_report(),"real public report page opens in Main"):

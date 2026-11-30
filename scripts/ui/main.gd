@@ -79,6 +79,10 @@ var _opening_story_notes := false
 var provider_badge: Label
 
 var busy := false
+var notice_paper: PanelContainer
+var _notice_tween: Tween
+var _busy_feedback_buttons: Array[BaseButton] = []
+var _readability_fitter: Node
 var current_screen := "front"
 var screen: Control
 var scene_holder: Control
@@ -124,6 +128,7 @@ func _ready() -> void:
 	shell_config = Shell.load_config()
 	readability_config = Readability.load_config()
 	var readable := Readability.new()
+	_readability_fitter = readable
 	readable.host = self
 	add_child(readable)
 	motion_settings = MotionConfig.load_settings()
@@ -286,24 +291,30 @@ func _build_shell() -> void:
 		navigation.add_child(nav)
 	# Keep the material on the physical strip; its labels remain live controls.
 	PanelMaterials.apply_panel(shell_header,"wood")
+	shell_header.get_theme_stylebox("panel").content_margin_left = float(shell_config.feedback.header_left_padding)
 	PanelMaterials.apply_panel(dock,"wood")
 	var responsive: Dictionary = ResponsiveConfig.load_config()
 	if not responsive.is_empty():
-		shell_header.z_index = int(responsive.overlay_z)-1
+		shell_header.z_index = int(responsive.title_z)-1
 		dock.z_index = shell_header.z_index
 	shell_header.set_meta("material_fixed_layout",true)
 	dock.set_meta("material_fixed_layout",true)
 	var place_dock := func(): _queue_presentation_chrome()
 	navigation.minimum_size_changed.connect(place_dock)
 	place_dock.call_deferred()
-	notice = UI.label(shell_config.notice_default,int(shell_config.layout.compact_status_size),Color("f3e9d6"))
-	add_child(notice)
-	notice.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	notice.offset_left = shell_config.layout.margin
-	notice.offset_right = -float(shell_config.layout.margin)
-	notice.offset_top = -float(shell_config.layout.notice_bottom)
-	notice.offset_bottom = notice.offset_top+float(shell_config.layout.notice_height)
-	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notice_paper = UI.panel("smalltag","cream")
+	notice_paper.name = "OperationFeedbackPaper"
+	notice_paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notice_paper.z_index = int(responsive.title_z)-2
+	add_child(notice_paper)
+	var notice_margin := UI.margin(int(readability_config.horizontal_padding))
+	notice_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notice_paper.add_child(notice_margin)
+	notice = UI.label("",int(readability_config.button_font))
+	notice.name = "OperationFeedbackText"
+	notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	notice_margin.add_child(notice)
+	notice_paper.hide()
 	cancel_button = UI.button(shell_config.cancel_label,func(): GameState.cancel_dialogue())
 	cancel_button.name = "CancelDialogue"
 	add_child(cancel_button)
@@ -477,6 +488,7 @@ func run_action(action_type: String, extra: Dictionary = {}, command_id: String 
 			_prewarm_next_guest_portrait()
 	if is_instance_valid(performance_probe): performance_probe.presented("button",action_type,perf_started,result.get("success",false),perf_input)
 	busy = false
+	_clear_busy_feedback()
 	cancel_button.hide()
 	open_button.disabled = false
 	show_notice(str(result.get("message", "操作完成")))
@@ -862,7 +874,8 @@ func _fit_window(window: Window, desired: Vector2i) -> void:
 	var design: Vector2i = desired
 	if design == Vector2i.ZERO:
 		design = window.get_meta("responsive_design_size",window.size)
-	if not responsive.is_empty() and ResponsiveLayout.fit_window(window,Vector2(design),metrics,float(responsive.safe_margin)):
+	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+float(readability_config.window_padding) if window == people_window and is_instance_valid(shell_header) else 0.0
+	if not responsive.is_empty() and ResponsiveLayout.fit_window(window,Vector2(design),metrics,float(responsive.safe_margin),top):
 		window.set_meta("responsive_design_size",design)
 		window.set_meta("responsive_last_size",window.size)
 		return
@@ -1061,8 +1074,58 @@ func _add_free_question_setting(box: VBoxContainer) -> void:
 		show_notice(config.copy.free_question_saved if result.get("success",false) else config.copy.free_question_failed))
 
 func show_notice(message: String) -> void:
-	if is_instance_valid(notice):
-		notice.text = message
+	if not is_instance_valid(notice_paper) or message.is_empty(): return
+	if is_instance_valid(_notice_tween): _notice_tween.kill()
+	notice.text = message
+	var metrics := presentation_metrics()
+	if not ViewportMetrics.valid(metrics): return
+	var gap := float(shell_config.layout.gap)
+	var width := minf(float(shell_config.feedback.width),metrics.visible_css.x-gap*2)
+	var padding := float(readability_config.horizontal_padding)*2
+	notice.custom_minimum_size.x = width-padding
+	var text_size := notice.get_theme_font("font").get_multiline_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,width-padding,notice.get_theme_font_size("font_size"))
+	var extent := Vector2(width,text_size.y+padding)
+	var point: Vector2 = get_viewport().get_mouse_position()*metrics.css_per_local_unit
+	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+gap
+	if is_instance_valid(screen):
+		var case_ui: Control = screen.get("case_board")
+		if is_instance_valid(case_ui) and case_ui.is_visible_in_tree() and is_instance_valid(case_ui.flow):
+			top = maxf(top,ViewportMetrics.css_rect(case_ui.flow.steps,metrics).end.y+gap)
+	var position := point+Vector2.ONE*gap
+	if position.y+extent.y > metrics.visible_css.y-gap: position.y = point.y-extent.y-gap
+	position.x = clampf(position.x,gap,maxf(gap,metrics.visible_css.x-extent.x-gap))
+	position.y = clampf(position.y,top,maxf(top,metrics.visible_css.y-extent.y-gap))
+	ResponsiveLayout.apply(notice_paper,ResponsiveLayout.fit_minimum(extent,Rect2(position,extent),metrics))
+	notice_paper.modulate.a = 1
+	notice_paper.show()
+	_notice_tween = create_tween()
+	_notice_tween.tween_interval(float(shell_config.feedback.seconds))
+	_notice_tween.tween_property(notice_paper,"modulate:a",0.0,float(shell_config.feedback.fade_seconds))
+	_notice_tween.tween_callback(notice_paper.hide)
+
+func _show_busy_feedback(event: InputEvent) -> void:
+	if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT: return
+	var pending := busy
+	if is_instance_valid(screen):
+		var case_ui: Control = screen.get("case_board")
+		if is_instance_valid(case_ui): pending = pending or case_ui._pending
+	if not pending: return
+	var target := get_viewport().gui_get_hovered_control()
+	while target != null and not target is BaseButton: target = target.get_parent_control()
+	if not target is BaseButton: return
+	if target not in _busy_feedback_buttons:
+		_busy_feedback_buttons.append(target)
+		target.set_meta("hotfix_disabled_style",target.get_theme_stylebox("disabled"))
+		target.add_theme_stylebox_override("disabled",target.get_theme_stylebox("pressed"))
+		target.modulate = Color(shell_config.feedback.pressed_color)
+	show_notice(str(shell_config.feedback.saving))
+
+func _clear_busy_feedback() -> void:
+	for button: BaseButton in _busy_feedback_buttons:
+		if not is_instance_valid(button): continue
+		button.add_theme_stylebox_override("disabled",button.get_meta("hotfix_disabled_style"))
+		button.modulate = Color.WHITE
+	_busy_feedback_buttons.clear()
 
 func open_craft(target_id: String = "") -> bool:
 	if is_instance_valid(craft_window) and craft_window.visible: return false
@@ -1533,6 +1596,7 @@ func presentation_metrics() -> Dictionary:
 	return ViewportMetrics.measure(self)
 
 func _input(event: InputEvent) -> void:
+	_show_busy_feedback(event)
 	if _title_blocking or busy or not is_instance_valid(screen): return
 	if not event is InputEventMouseButton: return
 	if not event.pressed: return
@@ -1573,6 +1637,9 @@ func _responsive_window_shown(window: Window) -> void:
 	if not is_instance_valid(window) or not window.visible: return
 	var design: Vector2i = window.get_meta("responsive_design_size",window.size)
 	_fit_window(window,design)
+	# popup_centered sets its position after visibility_changed. Fit synchronously
+	# for valid child transforms, then restore the reserved header space afterward.
+	_fit_window.call_deferred(window,design)
 
 func _responsive_client_resized() -> void:
 	_responsive_fit_visible.call_deferred()
@@ -1619,12 +1686,17 @@ func _layout_presentation_chrome() -> void:
 			button.set_meta("r4_chrome",true)
 			button.autowrap_mode = TextServer.AUTOWRAP_OFF
 			button.icon = Icons.texture(str(readability_config.header_icons.get(button.get_meta("chrome_role",""),"nav_archive"))) if compact else null
-			button.custom_minimum_size.x = float(readability_config.header_icon_size)+float(readability_config.horizontal_padding)*2 if compact else button.get_theme_font("font").get_string_size(full,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x+float(readability_config.horizontal_padding)*2
-			button.custom_minimum_size.y = float(readability_config.button_height)
+			button.custom_minimum_size.x = float(readability_config.header_icon_size)+float(readability_config.horizontal_padding)*2+float(button.get_theme_constant("h_separation")) if compact else button.get_theme_font("font").get_string_size(full,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x+float(readability_config.horizontal_padding)*2
+			button.custom_minimum_size.y = maxf(button.custom_minimum_size.y,float(readability_config.button_height))
 	var header_box := Rect2(Vector2.ZERO,Vector2(client_size.x,float(shell_config.top_height)))
 	var header_minimum := shell_header.get_combined_minimum_size().max(Vector2(1,float(shell_config.top_height)))
 	shell_header.set_anchors_preset(Control.PRESET_TOP_LEFT,true)
 	ResponsiveLayout.apply(shell_header,ResponsiveLayout.fit_minimum(header_minimum,header_box,metrics,Vector2(0.5,0),true))
+	var chrome_scale := Readability.css_scale(shell_header)
+	var previous_scale: Vector2 = shell_header.get_meta("readability_css_scale",Vector2.ZERO)
+	if not chrome_scale.is_equal_approx(previous_scale):
+		shell_header.set_meta("readability_css_scale",chrome_scale)
+		if is_instance_valid(_readability_fitter): _readability_fitter.refit()
 	var dock_minimum := shell_dock.get_combined_minimum_size().max(Vector2(1,float(shell_config.dock_height)))
 	var margin := float(shell_config.layout.margin)
 	var dock_box := Rect2(Vector2(margin,client_size.y-float(shell_config.dock_height)),Vector2(client_size.x-margin*2.0,float(shell_config.dock_height)))

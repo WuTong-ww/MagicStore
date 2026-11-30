@@ -54,7 +54,7 @@ func _ready() -> void:
 	ending_label.fit_content = true
 	ending_label.custom_minimum_size.y = float(config.layout.ending_minimum_height)
 	ending_label.size_flags_vertical = Control.SIZE_FILL
-	ending_label.add_theme_font_size_override("normal_font_size",int(config.layout.small_font))
+	ending_label.add_theme_font_size_override("normal_font_size",int(config.layout.body_font))
 	add_child(ending_label)
 	close_button = UI.button(config.copy.close,func(): close_requested.emit())
 	close_button.name = "CloseStoryNotes"

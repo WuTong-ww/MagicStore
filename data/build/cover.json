@@ -21,6 +21,7 @@
     "track_color": "#eadbc0",
     "fill_color": "#a47851",
     "background_color": "#364943",
-    "object_position": "left center"
+    "object_position": "left center",
+    "paper_opacity_percent": 78
   }
 }

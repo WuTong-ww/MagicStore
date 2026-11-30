@@ -88,5 +88,13 @@
       880,
       540
     ]
+  },
+  "feedback": {
+    "saving": "正在记下…",
+    "seconds": 2.5,
+    "fade_seconds": 0.2,
+    "width": 460,
+    "pressed_color": "#D2BD9D",
+    "header_left_padding": 16
   }
 }

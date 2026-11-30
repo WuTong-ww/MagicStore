@@ -31,7 +31,8 @@ func run() -> void:
 	var driver := preload("res://tests/fixtures/case_flow_driver.gd").new(self,main,check)
 	await driver.exercise(true,true)
 	board = driver.board
-	for dimensions: Vector2i in [Vector2i(1280,720),Vector2i(1920,1080)]:
+	for supplied: Array in preload("res://scripts/ui/readability.gd").load_config().capture_sizes:
+		var dimensions := Vector2i(supplied[0],supplied[1])
 		root.size = dimensions
 		await settle()
 		driver.clarity()

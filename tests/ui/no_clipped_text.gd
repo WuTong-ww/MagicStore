@@ -183,6 +183,11 @@ func run() -> void:
 			if page in ["front","consultation","inventory"]: await capture("case" if page == "consultation" else page,dimensions)
 		main.open_story_notes()
 		await settle()
+		var metrics: Dictionary = main.presentation_metrics()
+		var notes_bounds := Rect2(Vector2(main.people_window.position)*metrics.css_per_local_unit,Vector2(main.people_window.size)*metrics.css_per_local_unit)
+		check(notes_bounds.position.y >= preload("res://scripts/ui/viewport_metrics.gd").css_rect(main.shell_header,metrics).end.y,"notes reserve the visible resource header / "+str(dimensions))
+		var notes: Control = main.people_panel.story_notes
+		check(notes.body.get_theme_font_size("normal_font_size")*Readability.css_scale(notes.body).y >= float(settings.button_font)-1,"notes retain body CSS font size / "+str(dimensions))
 		audit(main,"notes / "+str(dimensions))
 		await capture("notes",dimensions)
 		main.people_window.hide()

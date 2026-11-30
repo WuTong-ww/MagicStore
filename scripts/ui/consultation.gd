@@ -342,6 +342,10 @@ func _layout_consultation() -> void:
 		available.size.y = minf(available.size.y,maximum_height)
 		var speech: Array = case_board.config.layout.speech_rect
 		minimum = Vector2(speech[2],speech[3]).max(dialogue_panel.get_combined_minimum_size())
+		if GameState.free_question_enabled() and is_instance_valid(case_board.flow):
+			# Keep the live editor beside questions/cards at CSS size. Its scroll
+			# body absorbs height pressure instead of borrowing their click area.
+			minimum = available.size
 	else:
 		var dialogue_width := minf(float(layout_config.dialogue_max_width),client_size.x-float(responsive.safe_margin)*2.0)
 		var desired_height := maxf(float(layout_config.dialogue_minimum_height),client_size.y*float(layout_config.dialogue_ratio))
@@ -369,6 +373,9 @@ func _fit_portrait_occlusion(occlusion: CanvasItem) -> void:
 		occlusion.z_index = clampi(occlusion.z_index,guest_portrait.z_index+1,mini(int(layout_config.dialogue_z),int(layout_config.drawer_z))-1)
 
 func _layout_portrait() -> void:
+	if _case_board_enabled() and is_instance_valid(case_board.flow):
+		case_board.flow.layout()
+		return
 	# Short windows reserve more than a third for readable dialogue. A separate
 	# source-space pose keeps the guest's face above that paper without moving
 	# the room or changing the shared cover transform.
@@ -548,6 +555,7 @@ func _refresh_case_board() -> void:
 		input.custom_minimum_size.y = float(layout_config.input_height)
 		case_board.speech_panel.visible = not free_questions and not case_board.public_view.get("closed",false)
 		case_board.reaction_panel.visible = not free_questions and case_board.public_view.get("closed",false)
+		if is_instance_valid(case_board.flow): case_board.flow.refresh()
 	else:
 		transcript.custom_minimum_size.y = float(layout_config.transcript_minimum_height)+float(layout_config.bubble_avatar_size[1])+float(layout_config.bubble_padding[1])+float(layout_config.bubble_padding[3])
 		transcript.add_theme_font_size_override("normal_font_size",int(layout_config.body_font_size))

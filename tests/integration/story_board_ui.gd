@@ -121,6 +121,7 @@ func exercise_case_two() -> void:
 		check(shown.unlocked,"actual drag unlocks case-two candidates / "+slot.id)
 		check(board.slot_nodes[slot.id].find_children("CaseAnswer_*","Button",true,false).size() == shown.candidates.size(),"all public authored candidates are rendered / "+slot.id)
 	check(game.case_board_view().slots.any(func(row: Dictionary) -> bool: return row.candidates.size() == 4),"case two really exercises a four-candidate slot")
+	check((await main.run_action("set_free_question",{"enabled":true})).get("success",false),"open the saved free editor beside the real deduction book")
 	await capture_sizes("case2-deduction")
 
 func exercise_prelude() -> void:
@@ -164,6 +165,11 @@ func exercise_prelude() -> void:
 				if not card.is_visible_in_tree(): continue
 				check(not input_bounds.intersects(card.get_global_rect()),"restored free editor never covers a card / "+str(dimensions))
 			check(not input_bounds.intersects(main.screen.case_board.question_buttons.get_global_rect()),"restored free editor never covers question/advice area / "+str(dimensions))
+			for surface: Control in [main.screen.case_board.paper,main.screen.case_board.flow.page]:
+				if surface.is_visible_in_tree(): check(not input_bounds.intersects(surface.get_global_rect()),"free editor never covers another case paper / "+str(dimensions))
+			await click(main.screen.case_board.flow.steps.get_child(0))
+			check(main.screen.case_board.flow.page.is_visible_in_tree() and not main.screen.dialogue_panel.get_global_rect().intersects(main.screen.case_board.flow.page.get_global_rect()),"free editor remains beside the opening paper / "+str(dimensions))
+			await click(main.screen.case_board.flow.steps.get_child(1))
 	var source_text := "\n".join(game.case_board_view().story_lines.map(func(row: Dictionary) -> String: return row.text))
 	check(not source_text.contains("照晚沿着旧装订线"),"self route never displays a claim that Lin repaired the pages")
 
@@ -216,11 +222,14 @@ func capture_sizes(label: String) -> void:
 					check(inner.encloses(control.get_global_rect()),"notebook control fits its real window / "+label+" / "+str(dimensions))
 		else:
 			var board: Control = main.screen.case_board
+			if main.screen.dialogue_panel.is_visible_in_tree():
+				for surface: Control in [board.paper,board.flow.page,board.question_buttons,board.cards_row]:
+					if surface.is_visible_in_tree(): check(not main.screen.dialogue_panel.get_global_rect().intersects(surface.get_global_rect()),"free editor reserves a separate column / "+label+" / "+str(dimensions))
 			if board.advice_buttons.is_visible_in_tree() and board.utility_buttons.is_visible_in_tree():
 				for advice: Node in board.advice_buttons.get_children():
 					check(advice.get_global_rect().end.y <= board.utility_buttons.get_global_rect().position.y,"long advice never overlaps the utility row / "+str(dimensions))
 			for control: Node in board.find_children("*","Control",true,false):
-				if not control.is_visible_in_tree() or board.evidence_scroll.is_ancestor_of(control): continue
+				if not control.is_visible_in_tree() or board.evidence_scroll.is_ancestor_of(control) or (is_instance_valid(board.book_slot_scroll) and board.book_slot_scroll.is_ancestor_of(control)): continue
 				if control is Button or control.name.begins_with("CaseSlot") or control.name == "CaseBoardPaper":
 					check(bounds.encloses(control.get_global_rect()),"board control fits viewport / "+label+" / "+str(dimensions)+" / "+control.name)
 			for slot: Control in board.slot_nodes.values():
