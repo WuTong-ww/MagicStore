@@ -21,7 +21,9 @@ def export_loading_font(copy,output):
     font=TTFont(str(ROOT/'assets/fonts/LXGWWenKai-Regular.ttf'))
     font.recalcTimestamp=False
     options=subset.Options(); options.flavor='woff2'; options.name_IDs=['*']; options.name_legacy=True
-    subsetter=subset.Subsetter(options=options); subsetter.populate(text=''.join(copy['copy'].values())); subsetter.subset(font)
+    subsetter=subset.Subsetter(options=options)
+    subsetter.populate(text=''.join(copy['copy'].values()), unicodes=range(32,127))
+    subsetter.subset(font)
     names={1:'Midnight Loading',3:'MidnightLoading-Regular-1',4:'Midnight Loading',6:'MidnightLoading',16:'Midnight Loading',25:'MidnightLoading'}
     for record in font['name'].names:
         if record.nameID in names: record.string=names[record.nameID].encode(record.getEncoding(),errors='replace')

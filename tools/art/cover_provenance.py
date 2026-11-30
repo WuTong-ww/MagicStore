@@ -27,6 +27,31 @@ def checked_file(root, name):
     return path
 
 
+def runtime_font_matches(source, runtime, required_text):
+    if digest(source) == digest(runtime):
+        return True
+    from fontTools.pens.recordingPen import DecomposingRecordingPen
+    from fontTools.ttLib import TTFont
+
+    with TTFont(source) as original, TTFont(runtime) as subset:
+        source_cmap = original.getBestCmap()
+        subset_cmap = subset.getBestCmap()
+        required = set(range(32, 127)) | {ord(char) for char in required_text if not char.isspace()}
+        if not required <= subset_cmap.keys() <= source_cmap.keys():
+            return False
+        source_glyphs, subset_glyphs = original.getGlyphSet(), subset.getGlyphSet()
+        for cp, name in subset_cmap.items():
+            source_glyph = source_glyphs[source_cmap[cp]]
+            subset_glyph = subset_glyphs[name]
+            original_pen = DecomposingRecordingPen(source_glyphs)
+            subset_pen = DecomposingRecordingPen(subset_glyphs)
+            source_glyph.draw(original_pen)
+            subset_glyph.draw(subset_pen)
+            if source_glyph.width != subset_glyph.width or original_pen.value != subset_pen.value:
+                return False
+    return True
+
+
 def validate(root, manifest):
     """Return full registered rows after checking the catalog's SHA binding."""
     mounts = [row for row in manifest.get("assets", []) if isinstance(row, dict) and row.get("path") == RUNTIME]
@@ -62,8 +87,12 @@ def validate(root, manifest):
         need(composition["typography"] == "data/ui/cover_typography.json" and composition["processor"] == "tools/cover/staggered_title.py", "unexpected typography source")
         typography = json.loads(checked_file(root, composition["typography"]).read_text(encoding="utf-8"))
         need(isinstance(typography,dict) and all(key in typography for key in ("font","runtime_font","subtitle_font","runtime_subtitle_font")), "invalid typography font mapping")
-        for source, runtime in (("font","runtime_font"),("subtitle_font","runtime_subtitle_font")):
-            need(digest(checked_file(root, typography[source])) == digest(checked_file(root, typography[runtime])), "runtime cover font differs from supplied face")
+        title = json.loads(checked_file(root, "data/ui/title.json").read_text(encoding="utf-8"))["copy"]
+        for source, runtime, text in (("font", "runtime_font", title["title"]),
+                                      ("subtitle_font", "runtime_subtitle_font", typography["subtitle"])):
+            need(runtime_font_matches(checked_file(root, typography[source]),
+                                      checked_file(root, typography[runtime]), text),
+                 "runtime cover font differs from supplied face")
     need(composition["favicon_source"] == ("assets/cover/favicon_master.png" if value["version"] == 2 else "assets/cover/square_1024.png") and
          digest(checked_file(root, composition["favicon_source"])) == composition["favicon_source_sha256"] and
          composition["favicon_filter"] == "Lanczos" and composition["favicon_processor"] == "Pillow 11.3.0",

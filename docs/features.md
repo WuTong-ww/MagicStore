@@ -8,6 +8,8 @@
 
 正文霞鹜文楷与 Midnight Numeric 启用 MSDF。文字和包含文字的节点按实际尺寸排版，`ui_scale = clamp(可见 CSS 高度 / 720, 1.0, 1.5)`，字号四舍五入并保留 14 CSS px 正文下限。两组全屏尺寸手账宽度均为 75%，案件主区高度分别为 66.67% 和 67.78%。七种视口的可读性检查 15,064 项零失败，改前后各 12 张真实 Chrome 截图、首屏性能与局部对照见 `docs/codex/review/R4-CRISP.md`。
 
+运行正文使用 Midnight Body 和既有 Midnight Numeric，各自保持 MSDF 设置。正文子集涵盖 8,105 个规范汉字、现有文案、标点和 ASCII。原生保留同覆盖范围的 Midnight Sans，标题、副标题和制作名单标题的书法字体按实际文案取字，网页加载字体也包含 ASCII。四套运行 TTF 从 50.48 MiB 减至 8.44 MiB。 [字体覆盖和构建记录](codex/review/R4-FIX-CARDS.md)
+
 ## 标题制作名单
 
 制作名单由 `data/ui/title.json` 的有序 `credits_sections` 分段显示，保留旧 `credits_body` 配置回退。团队四个名字按指定顺序居中放大；段落标题用志莽行书，正文用霞鹜文楷。现有纸面内支持滚轮、拖动和上下键，返回按钮固定在底部，Esc 可关闭。素材许可按实际随包资源显示，省略未分发字体或音乐。专项 182／0、三尺寸图形 179／0、shop_ui 1743／0；Quick 的旧卡牌断言仍失败，Standard／Full 按用户指令不跑。内容来源、文件清单与完整验证状态见 `docs/codex/review/TITLE-CREDITS.md`。

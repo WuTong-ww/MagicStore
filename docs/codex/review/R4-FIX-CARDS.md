@@ -38,6 +38,42 @@ Standard／Full 留给合并。并行分支的 Quick 和定向测试逐个启动
 - [1280×529 首案五选三](../../screenshots/round4/cards-fix/cards-1280x529.jpg)
 - [1024×528 首案五选三](../../screenshots/round4/cards-fix/cards-1024x528.jpg)
 
+## 字体子集化
+
+正文和 Noto 资源各保留 8,262 个字符，包括规范字表 8,105 字、95 个可打印 ASCII、中文标点、游戏文案，以及仓库已有字覆盖检查使用的测试和封面源文案用字。正文中文只需要 Midnight Body。原生资源和工具仍引用 Noto，保留同覆盖范围的 Midnight Sans。优化网页版沿用排除 Noto 的配置。
+
+书法文字按实际渲染角色取字。Midnight Brush 用于游戏标题和制作名单标题，Midnight Subtitle 用于副标题，Midnight Loading 由网页构建从文字里提取。三套都含可打印 ASCII。制作名单正文继续用文楷，数字继续用 Midnight Numeric。OFL 原版权与许可、源与派生 SHA256 见 [第三方资料](../../third-party.md)。
+
+| 资源 | 子集字符数 | 原版字节数 | 子集字节数 |
+| --- | ---: | ---: | ---: |
+| Midnight Body | 8,262 | 25,928,940 | 4,226,044 |
+| Midnight Sans | 8,262 | 17,772,300 | 4,566,672 |
+| Midnight Brush | 118 | 4,063,532 | 32,236 |
+| Midnight Subtitle | 110 | 5,162,508 | 25,968 |
+| 四套 TTF 合计 |  | 52,927,280 | 8,850,920 |
+
+四套 TTF 共减少 83.3%。Midnight Loading 构建产物从 81 字符、19,272 B 增至 169 字符、28,272 B。原版封面字体保留固定哈希，核验运行子集中每个已编码字形与原版的轮廓和字宽。字体 `.import` 文件沿用清晰度提交的设置。
+
+复现命令使用 fontTools 4.25.0。
+
+~~~powershell
+python -B tools/fonts/subset_runtime.py --extract-tgh .tools/unihan-17.0.0.zip
+python -B tools/fonts/subset_runtime.py --build --specimens .tools/font-specimens
+~~~
+
+工具从 Git `f22f935` 读取原字体，分别运行等价于下列 `pyftsubset` 命令，再改写派生字体的内部名称。第一条命令用于从已下载的官方数据重新生成已入库字表。
+
+~~~text
+python -m fontTools.subset SOURCE --unicodes-file=unicodes.txt --output-file=subset.ttf --no-ignore-missing-unicodes --layout-features=* --name-IDs=* --name-languages=* --name-legacy
+~~~
+
+样张位于本工作区的 `.tools/font-specimens/`。对正文、Noto、标题书法、副标题和实际生成的 Midnight Loading 进行了渲染，字符映射检查拒绝缺字和零号字形。
+
+字体专项 Python 18／0，Godot MSDF 11／0，仓库原有 CJK 覆盖 2,027 字无缺失。再次生成四套 TTF，逐字节与提交文件一致。
+
 ## 并行分支说明
 
-本分支修改牌桌脚本、配置、牌面测试与选测映射，新增两张首案截图。网页瘦身与结局分支合并时需核对同一文件的修改。
+- 牌面文件包括 `data/ui/case_board.json`、`scripts/ui/case_board.gd`、`scripts/ui/case_board_config.gd`、`scripts/ui/case_flow.gd`、`tests/ui/card_faces.gd`、`tests/ui/short_case_clicks.gd`、`tests/suites/map.json` 和两张牌面 JPG。
+- 字体文件包括 `assets/fonts/` 下的文楷、Noto、志莽行书、龙藏体四个 TTF，`tools/fonts/` 下的构建脚本、规范字表与 Unicode 许可，`tests/art/test_runtime_font_subsets.py`、`tests/art/test_cover_integration.py`、`tests/web/font_artifact.py`，以及经确认允许的 `tools/art/cover_provenance.py`、`tools/web_build.py`。说明见 `docs/features.md`、`docs/third-party.md` 和本文件。
+- 网页瘦身已改 `tools/web_build.py`、`docs/features.md`、`docs/third-party.md`。合并时核对加载字体 ASCII、子集来源和导出许可列表。贴图和字体 `.import`、导出预设、`web/` 及工作流均沿用基线。
+- 结局若修改案件页，合并时核对共用的 `scripts/ui/case_flow.gd`、`data/ui/case_board.json` 和功能文档。本分支的案件脚本改动集中在牌桌布局。

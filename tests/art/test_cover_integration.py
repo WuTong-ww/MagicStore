@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageChops
 
@@ -23,6 +24,7 @@ class CoverIntegrationTests(unittest.TestCase):
         self.manifest = json.loads((ROOT / "assets/ART_ASSET_MANIFEST.json").read_text("utf-8"))
         self.catalog = json.loads((ROOT / cover.CATALOG).read_text("utf-8"))
         self.typography = json.loads((ROOT / "data/ui/cover_typography.json").read_text("utf-8"))
+        self.title = json.loads((ROOT / "data/ui/title.json").read_text("utf-8"))
 
     def test_complete_source_catalog_and_runtime_copy(self):
         rows = cover.validate(ROOT, self.manifest)
@@ -53,17 +55,31 @@ class CoverIntegrationTests(unittest.TestCase):
                 value["assets"][0]["recipe"] = "unregistered"
             else:
                 value["generation"]["b"]["prompt"] += " changed"
-            with self.subTest(mutation=mutation), patch.object(cover.json, "loads", side_effect=[value,self.typography]), self.assertRaises(ValueError):
+            with self.subTest(mutation=mutation), patch.object(cover.json, "loads", side_effect=[value,self.typography,self.title]), self.assertRaises(ValueError):
                 cover.validate(ROOT, self.manifest)
 
-    def test_font_is_the_supplied_face_and_covers_the_dynamic_title(self):
-        source = ROOT / "assets/cover/fonts/ZhiMangXing-Regular.ttf"
-        runtime = ROOT / "assets/fonts/ZhiMangXing-Regular.ttf"
-        self.assertEqual(source.read_bytes(), runtime.read_bytes())
-        self.assertEqual(hashlib.sha256(runtime.read_bytes()).hexdigest(), "644e0cae9b40f0b10ab729a01bd32032e3973bac22be3dccae01bf6ae7fde969")
-        title = json.loads((ROOT / "data/ui/title.json").read_text("utf-8"))["copy"]["title"]
-        with TTFont(runtime) as font:
-            self.assertTrue(all(ord(char) in font.getBestCmap() for char in title))
+    def test_runtime_calligraphy_preserves_the_supplied_outlines(self):
+        copy = self.title["copy"]
+        faces = [
+            ("ZhiMangXing-Regular.ttf", copy["title"], "644e0cae9b40f0b10ab729a01bd32032e3973bac22be3dccae01bf6ae7fde969"),
+            ("LongCang-Regular.ttf", copy["subtitle"], "e5bf2c3f24ef2327c6f136d8f73e2f9dfdf44896fdbeb35a9515f44777bb91bc"),
+        ]
+        for name, text, original_sha in faces:
+            source = ROOT / "assets/cover/fonts" / name
+            self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), original_sha, name)
+            with self.subTest(font=name), TTFont(source) as original, \
+                    TTFont(ROOT / "assets/fonts" / name) as runtime:
+                source_glyphs = original.getGlyphSet()
+                runtime_glyphs = runtime.getGlyphSet()
+                for char in set(text):
+                    original_name = original.getBestCmap()[ord(char)]
+                    runtime_name = runtime.getBestCmap()[ord(char)]
+                    original_pen = DecomposingRecordingPen(source_glyphs)
+                    runtime_pen = DecomposingRecordingPen(runtime_glyphs)
+                    source_glyphs[original_name].draw(original_pen)
+                    runtime_glyphs[runtime_name].draw(runtime_pen)
+                    self.assertEqual(runtime_pen.value, original_pen.value, char)
+                    self.assertEqual(runtime_glyphs[runtime_name].width, source_glyphs[original_name].width, char)
 
     def test_composition_checksums_survive_git_lf_normalization(self):
         for field in ("script", "layout", "typography", "processor"):
@@ -80,7 +96,6 @@ class CoverIntegrationTests(unittest.TestCase):
                     self.assertEqual(list(image.size), dimensions)
                     expected = source.resize(tuple(dimensions), Image.Resampling.LANCZOS)
                     self.assertIsNone(ImageChops.difference(image, expected).getbbox())
-        self.assertEqual((ROOT / "assets/fonts/LongCang-Regular.ttf").read_bytes(), (ROOT / "assets/cover/fonts/LongCang-Regular.ttf").read_bytes())
 
     def test_loading_config_rejects_unknown_or_unsafe_values(self):
         config = web_cover.load_config()
