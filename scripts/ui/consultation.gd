@@ -370,6 +370,8 @@ func _layout_consultation() -> void:
 			minimum = available.size
 	elif _case_board_enabled():
 		case_board.call("_layout_material_speech")
+		if metrics.get("compact",false) and is_instance_valid(case_board.flow) and case_board.flow.compact_layout.active:
+			return
 		available = ViewportMetrics.css_rect(case_board.speech_panel,metrics)
 		available.size.y = minf(available.size.y,maximum_height)
 		var speech: Array = case_board.config.layout.speech_rect

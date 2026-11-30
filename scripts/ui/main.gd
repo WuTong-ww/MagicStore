@@ -17,6 +17,20 @@ var _motion_seen_events: Dictionary = {}
 const UI = preload("res://scripts/ui/ui_kit.gd")
 const NotebookPages = preload("res://scripts/ui/notebook_pages.gd")
 const ScreenDrawer = preload("res://scripts/ui/paper_drawer.gd")
+const MobileTouch = preload("res://scripts/ui/mobile_touch.gd")
+var _compact_config: Dictionary = ResponsiveConfig.load_config().get("compact",{})
+var _compact_chrome := false
+var _header_brand: Label
+var _header_settings: Button
+var _header_notes: Button
+var _header_menu: Button
+var _navigation: HBoxContainer
+var _nav_buttons: Array[Button] = []
+var _nav_menu: Button
+var _menu_backdrop: ColorRect
+var _compact_menu: PanelContainer
+var _menu_kind := ""
+var _save_next_name: Button
 const EchoPage = preload("res://scripts/ui/case_echo_page.gd")
 const PanelMaterials = preload("res://scripts/ui/panel_materials.gd")
 const StatusStrip = preload("res://scripts/ui/status_strip.gd")
@@ -256,6 +270,7 @@ func _build_shell() -> void:
 	var brand := UI.label(shell_config.brand,int(shell_config.layout.brand_size),Color("f3e9d6"))
 	brand.autowrap_mode = TextServer.AUTOWRAP_OFF
 	header.add_child(brand)
+	_header_brand = brand
 	location = UI.label("",int(shell_config.layout.status_size),Color("f3e9d6"))
 	location.visible = false
 	header.add_child(location)
@@ -300,25 +315,29 @@ func _build_shell() -> void:
 	settings_button.set_meta("chrome_role","settings")
 	Units.font(settings_button,"font_size",int(shell_config.layout.status_size))
 	header.add_child(settings_button)
+	_header_settings = settings_button
+	_header_menu = _compact_button(str(_compact_config.copy.menu),"CompactHeaderMenu",func(): _toggle_compact_menu("header"))
+	_header_menu.tooltip_text = str(_compact_config.copy.menu_hint)
+	header.add_child(_header_menu)
 	var dock := PanelContainer.new()
 	shell_dock = dock
 	dock.theme = shell_header.theme
 	add_child(dock)
 	dock.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	var navigation := HBoxContainer.new()
+	_navigation = navigation
 	dock.add_child(navigation)
 	for row: Dictionary in shell_config.navigation:
 		var destination: String = row.page
-		var nav := UI.button(str(row.label),func():
-			if destination == "people":
-				open_people()
-			else:
-				show_screen(destination))
+		var nav := UI.button(str(row.label),_navigate_from_chrome.bind(destination))
 		nav.name = "Navigate_"+destination
 		nav.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		nav.icon = Icons.texture(str(row.icon))
 		Units.font(nav,"font_size",int(shell_config.layout.status_size))
 		navigation.add_child(nav)
+		_nav_buttons.append(nav)
+	_nav_menu = _compact_button(str(_compact_config.copy.shop),"CompactShopMenu",func(): _toggle_compact_menu("navigation"))
+	navigation.add_child(_nav_menu)
 	# Keep the material on the physical strip; its labels remain live controls.
 	PanelMaterials.apply_panel(shell_header,"wood")
 	shell_header.get_theme_stylebox("panel").content_margin_left = float(shell_config.feedback.header_left_padding)
@@ -333,6 +352,14 @@ func _build_shell() -> void:
 		dock.z_index = shell_header.z_index
 	shell_header.set_meta("material_fixed_layout",true)
 	dock.set_meta("material_fixed_layout",true)
+	_menu_backdrop = ColorRect.new()
+	_menu_backdrop.color = Color(responsive.overlay_color)
+	_menu_backdrop.z_index = shell_header.z_index
+	_menu_backdrop.hide()
+	add_child(_menu_backdrop)
+	_menu_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_menu_backdrop.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and not event.pressed: _close_compact_menu())
 	var place_dock := func(): _queue_presentation_chrome()
 	navigation.minimum_size_changed.connect(place_dock)
 	place_dock.call_deferred()
@@ -350,10 +377,10 @@ func _build_shell() -> void:
 	notice_margin.add_child(notice)
 	notice_paper.hide()
 	notice_paper.visibility_changed.connect(func():
-		if is_inside_tree(): get_tree().root.size_changed.emit())
+		if is_inside_tree() and not _compact_case_notice(): get_tree().root.size_changed.emit())
 	notice_paper.minimum_size_changed.connect(_queue_notice_layout)
 	notice_paper.resized.connect(func():
-		if notice_paper.visible and is_inside_tree(): get_tree().root.size_changed.emit())
+		if notice_paper.visible and is_inside_tree() and not _compact_case_notice(): get_tree().root.size_changed.emit())
 	get_tree().root.size_changed.connect(_queue_notice_layout)
 	cancel_button = UI.button(shell_config.cancel_label,func(): GameState.cancel_dialogue())
 	cancel_button.name = "CancelDialogue"
@@ -367,6 +394,69 @@ func _build_shell() -> void:
 	provider_badge = UI.label("",int(shell_config.layout.compact_status_size),Color("f3e9d6"))
 	provider_badge.visible = false
 	add_child(provider_badge)
+
+func _compact_button(text: String, node_name: String, callback: Callable) -> Button:
+	var button := UI.button(text,callback)
+	button.name = node_name
+	button.set_meta("r4_chrome",true)
+	button.hide()
+	return button
+
+func _navigate_from_chrome(destination: String) -> void:
+	_close_compact_menu()
+	if destination == "people": open_people()
+	else: show_screen(destination)
+
+func _close_compact_menu() -> void:
+	_menu_kind = ""
+	if is_instance_valid(_menu_backdrop): _menu_backdrop.hide()
+	if is_instance_valid(_compact_menu):
+		_compact_menu.hide()
+		_compact_menu.queue_free()
+		_compact_menu = null
+
+func _toggle_compact_menu(kind: String) -> void:
+	var was_open := _menu_kind == kind
+	_close_compact_menu()
+	if was_open: return
+	_menu_kind = kind
+	_menu_backdrop.show()
+	_compact_menu = UI.panel("letter")
+	_compact_menu.name = "CompactMenuOptions"
+	_compact_menu.z_index = shell_header.z_index
+	add_child(_compact_menu)
+	var margin := UI.margin(int(_compact_config.gap))
+	_compact_menu.add_child(margin)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	margin.add_child(scroll)
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(column)
+	var options: Array = []
+	if kind == "header":
+		options = [[shell_config.save_label,open_saves],[shell_config.settings_label,open_network_settings],[_compact_config.copy.notes,open_story_notes]]
+	else:
+		for row: Dictionary in shell_config.navigation:
+			options.append([row.label,_navigate_from_chrome.bind(str(row.page))])
+	for option: Array in options:
+		var callback: Callable = option[1]
+		column.add_child(UI.button(str(option[0]),func():
+			_close_compact_menu()
+			callback.call()))
+	_layout_compact_popup(presentation_metrics())
+
+func _layout_compact_popup(metrics: Dictionary) -> void:
+	if not is_instance_valid(_compact_menu) or not ViewportMetrics.valid(metrics): return
+	var gap := float(_compact_config.gap)
+	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+gap
+	var bottom := ViewportMetrics.css_rect(shell_dock,metrics).position.y-gap
+	var width := minf(float(_compact_config.menu_width),metrics.visible_css.x-gap*2)
+	var count := 3 if _menu_kind == "header" else _nav_buttons.size()
+	var height := maxf(1,minf(float(_compact_config.tap_target)*count+gap*4,bottom-top))
+	var point := Vector2(metrics.visible_css.x-width-gap,top) if _menu_kind == "header" else Vector2((metrics.visible_css.x-width)*0.5,bottom-height)
+	var bounds := Rect2(point,Vector2(width,height))
+	ResponsiveLayout.apply(_compact_menu,ResponsiveLayout.fit_minimum(bounds.size,bounds,metrics,Vector2.ZERO,true))
 
 func _web_ui(flag: String) -> bool:
 	return web_ui_enabled and bool(_performance_ui.get(flag,false))
@@ -478,7 +568,8 @@ func _refresh() -> void:
 			resources.text = shell_config.status_format % [int(player.get("coins",0)),int(shop.get("reputation",0)),GameState.clock_text(),people.get("queue",[]).size()]
 		energy_bar.max_value = int(GameState.content.rules.max_energy)
 		energy_bar.value = int(player.get("energy",0))
-		energy_label.text = shell_config.energy_format % [int(player.get("energy",0)),int(GameState.content.rules.max_energy)]
+		if not is_instance_valid(status_strip) or not _compact_chrome:
+			energy_label.text = shell_config.energy_format % [int(player.get("energy",0)),int(GameState.content.rules.max_energy)]
 		energy_bar.tooltip_text = energy_label.text
 		_refresh_energy_presentation()
 
@@ -610,6 +701,8 @@ func _build_title() -> void:
 	Units.font(notebook,"font_size",int(shell_config.layout.status_size))
 	notebook.name = "OpenStoryNotes"
 	notebook.set_meta("chrome_role","notes")
+	_header_notes = notebook
+	_header_notes.visible = not _compact_chrome
 	shell_header.get_child(0).add_child(notebook)
 
 func _build_title_unavailable() -> void:
@@ -916,19 +1009,51 @@ func _open_web_story_notes(started: int, input_started: int, save_id: String) ->
 	_opening_story_notes = false
 
 func _fit_window(window: Window, desired: Vector2i) -> void:
+	if not is_instance_valid(window) or not window.is_inside_tree(): return
 	var metrics: Dictionary = presentation_metrics()
+	var parent_window: Window = window.get_parent().get_window()
+	var compact: bool = metrics.get("compact",false) and window != ending_window and parent_window.gui_embed_subwindows and not window.force_native
+	if parent_window != get_tree().root:
+		if not compact and not window.has_meta("responsive_borderless"): return
+		metrics = ViewportMetrics.measure(parent_window)
+	var close := _compact_window_close(window,compact)
+	var settings_scroll := window.find_child("SettingsLetterScroll",true,false) as ScrollContainer
+	if settings_scroll != null:
+		if not settings_scroll.has_meta("desktop_minimum"):
+			settings_scroll.set_meta("desktop_minimum",settings_scroll.get_meta(Units.MINIMUM_SOURCE,settings_scroll.custom_minimum_size))
+		Units.minimum(settings_scroll,Vector2.ZERO if compact else Vector2(settings_scroll.get_meta("desktop_minimum")))
 	var responsive: Dictionary = ResponsiveConfig.load_config()
 	var design: Vector2i = desired
 	if design == Vector2i.ZERO:
 		design = window.get_meta("responsive_design_size",window.size)
 	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+notice_band_height()+Units.css(self,float(shell_config.layout.gap)) if window in [people_window,echo_window,ending_window] and is_instance_valid(shell_header) else 0.0
-	if not responsive.is_empty() and ResponsiveLayout.fit_window(window,Units.css_vector(self,Vector2(design)),metrics,Units.css(self,float(responsive.safe_margin)),top):
+	if not responsive.is_empty() and ResponsiveLayout.fit_window(window,Units.css_vector(self,Vector2(design)),metrics,Units.css(self,float(responsive.safe_margin)),top,compact):
 		window.set_meta("responsive_design_size",design)
 		window.set_meta("responsive_last_size",window.size)
 		Units.ensure_tree(window)
+		if compact and close != null:
+			close.reset_size()
+			var gap := Units.vector(close,Vector2.ONE*float(_compact_config.gap))
+			close.position = Vector2(window.content_scale_size.x-close.size.x-gap.x,gap.y)
 		return
 	var inset := int(shell_config.layout.margin)*2
 	window.size = design.min(Vector2i(size)-Vector2i(inset,inset))
+
+func _compact_window_close(window: Window, compact: bool) -> Button:
+	var close := window.get_node_or_null("CompactWindowClose") as Button
+	if compact and close == null:
+		close = UI.button(str(_compact_config.copy.close),func():
+			if window is AcceptDialog:
+				window.hide()
+				window.canceled.emit()
+			else:
+				window.close_requested.emit())
+		close.name = "CompactWindowClose"
+		close.set_meta("compact_window_close",true)
+		close.set_as_top_level(true)
+		window.add_child(close)
+	if close != null: close.visible = compact
+	return close
 
 func confirm_return_visit() -> void:
 	var at := GameState.next_return_time()
@@ -1038,6 +1163,7 @@ func open_network_settings() -> void:
 	if is_instance_valid(presentation_audio):
 		presentation_audio.add_settings_controls(box)
 	_add_motion_settings(box)
+	_add_iphone_audio_note(box)
 	_add_free_question_setting(box)
 	dialog.confirmed.connect(func():
 		if not check_url.call():
@@ -1094,10 +1220,16 @@ func _open_public_settings() -> void:
 	box.add_child(UI.label(config.copy.offline))
 	if is_instance_valid(presentation_audio): presentation_audio.add_settings_controls(box)
 	_add_motion_settings(box)
+	_add_iphone_audio_note(box)
 	_add_free_question_setting(box)
 	box.add_child(UI.button(config.copy.close,dialog.queue_free))
 	_fit_window(dialog,Vector2i(config.window_size[0],config.window_size[1]))
 	dialog.popup_centered(dialog.size)
+
+func _add_iphone_audio_note(box: VBoxContainer) -> void:
+	var hint := UI.label(str(_compact_config.copy.ios_mute),int(ResponsiveConfig.load_config().ui_scale.minimum_text_css),UI.MUTED)
+	hint.name = "IPhoneMuteHint"
+	box.add_child(hint)
 
 func _add_free_question_setting(box: VBoxContainer) -> void:
 	var config: Dictionary = CaseBoardConfig.load_config()
@@ -1152,6 +1284,17 @@ func _reflow_notice() -> void:
 	Units.ensure_tree(notice_paper)
 	var gap := Units.css(self,float(shell_config.layout.gap))
 	var width := minf(Units.css(self,float(shell_config.feedback.width)),metrics.visible_css.x-gap*2)
+	var left := Rect2()
+	if _compact_case_notice():
+		var board: Control = screen.case_board
+		if is_instance_valid(board.flow) and board.flow.compact_layout.active:
+			left = ViewportMetrics.css_rect(board.flow.compact_layout.left_view,metrics)
+	elif _compact_chrome and current_screen == "consultation" and is_instance_valid(screen):
+		var commission: Control = screen.get("commission_panel")
+		if is_instance_valid(commission) and commission.is_visible_in_tree():
+			var paper := ViewportMetrics.css_rect(commission.paper,metrics)
+			left = Rect2(Vector2(gap,paper.position.y-gap),Vector2(maxf(0.0,paper.position.x-gap*2),paper.size.y))
+	if left.has_area(): width = minf(width,left.size.x)
 	var margin := notice.get_parent() as MarginContainer
 	var inset := notice_paper.get_theme_stylebox("panel").get_minimum_size()+Vector2(margin.get_theme_constant("margin_left")+margin.get_theme_constant("margin_right"),margin.get_theme_constant("margin_top")+margin.get_theme_constant("margin_bottom"))
 	notice.custom_minimum_size = Vector2.ZERO
@@ -1162,6 +1305,7 @@ func _reflow_notice() -> void:
 	var extent := Vector2(width,(text_size.y+inset.y)*metrics.css_per_local_unit.y)
 	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+gap
 	var position := Vector2((metrics.visible_css.x-extent.x)/2.0,top)
+	if left.has_area(): position = Vector2(left.position.x,left.position.y+gap)
 	ResponsiveLayout.apply(notice_paper,ResponsiveLayout.fit_minimum(extent,Rect2(position,extent),metrics))
 
 func _visible_drawer_notice() -> Control:
@@ -1377,6 +1521,10 @@ func _build_save_window() -> void:
 		save_name.editable = false
 	save_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	create_row.add_child(save_name)
+	save_name.virtual_keyboard_enabled = true
+	_save_next_name = _compact_button(str(_compact_config.copy.next_name),"SaveNextName",func():
+		if save_name.editable: save_name.text = ResponsiveConfig.next_shop_name(save_name.text,_compact_config))
+	create_row.add_child(_save_next_name)
 	save_create_button = UI.button("新建独立存档", _ui_create_from_saves)
 	save_create_button.name = "SaveCreate"
 	save_create_button.disabled = title_data.is_empty()
@@ -1696,6 +1844,10 @@ func _input(event: InputEvent) -> void:
 	for child: Node in get_children():
 		if child is Window and child.visible: return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE and not _menu_kind.is_empty():
+			_close_compact_menu()
+			get_viewport().set_input_as_handled()
+			return
 		var focused := get_viewport().gui_get_focus_owner()
 		if focused is TextEdit or focused is LineEdit: return
 		if event.keycode in [KEY_TAB,KEY_N,KEY_ESCAPE]:
@@ -1715,6 +1867,7 @@ func _input(event: InputEvent) -> void:
 			return
 
 func _prepare_responsive_windows() -> void:
+	add_child(MobileTouch.new())
 	var layer := CanvasLayer.new()
 	layer.name = "PanelMaterialBackdropLayer"
 	add_child(layer)
@@ -1732,10 +1885,16 @@ func _prepare_responsive_windows() -> void:
 
 func _responsive_child_entered(child: Node) -> void:
 	if not child is Window: return
+	_attach_window_touch.call_deferred(child)
+	child.child_entered_tree.connect(_responsive_child_entered)
+	for nested: Node in child.get_children(): _responsive_child_entered(nested)
 	var callback: Callable = _responsive_window_shown.bind(child)
 	if not child.visibility_changed.is_connected(callback): child.visibility_changed.connect(callback)
 	if not child.tree_exited.is_connected(_sync_material_backdrop): child.tree_exited.connect(_sync_material_backdrop,CONNECT_DEFERRED)
 	_responsive_window_shown.call_deferred(child)
+
+func _attach_window_touch(window: Window) -> void:
+	if is_instance_valid(window): window.add_child(MobileTouch.new())
 
 func _responsive_window_shown(window: Window) -> void:
 	_sync_material_backdrop()
@@ -1750,9 +1909,13 @@ func _responsive_client_resized() -> void:
 	_responsive_fit_visible.call_deferred()
 
 func _responsive_fit_visible() -> void:
-	for child: Node in get_children():
+	_fit_visible_children(self)
+
+func _fit_visible_children(parent: Node) -> void:
+	for child: Node in parent.get_children():
 		if child is Window and child.visible:
 			_fit_window(child,child.get_meta("responsive_design_size",child.size))
+			_fit_visible_children(child)
 
 func _prepare_presentation_chrome() -> void:
 	get_tree().root.size_changed.connect(_queue_presentation_chrome)
@@ -1767,13 +1930,18 @@ func _layout_presentation_chrome() -> void:
 	if _closing or not is_instance_valid(shell_header) or not is_instance_valid(shell_dock): return
 	var metrics := presentation_metrics()
 	if not ViewportMetrics.valid(metrics): return
+	_set_compact_chrome(bool(metrics.compact))
 	Units.ensure_tree(shell_header)
 	Units.ensure_tree(shell_dock)
+	if _compact_chrome:
+		_layout_compact_chrome(metrics)
+		return
 	var client: Vector2 = metrics.visible_css
 	var pad := Units.local(self,float(readability_config.horizontal_padding))
 	var actions: Array[Button] = []
 	var needed := 0.0
 	for child: Control in shell_header.get_child(0).get_children():
+		if child == _header_menu: continue
 		if child is Button:
 			child.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			actions.append(child)
@@ -1803,6 +1971,54 @@ func _layout_presentation_chrome() -> void:
 	var dock_box := Rect2(Vector2(margin,client.y-dock_height),Vector2(client.x-margin*2.0,dock_height))
 	shell_dock.set_anchors_preset(Control.PRESET_TOP_LEFT,true)
 	ResponsiveLayout.apply(shell_dock,ResponsiveLayout.fit_minimum(dock_box.size,dock_box,metrics,Vector2(0.5,1),true))
+
+func _set_compact_chrome(compact: bool) -> void:
+	if compact == _compact_chrome: return
+	_compact_chrome = compact
+	if not compact: _close_compact_menu()
+	_header_brand.visible = not compact
+	_header_settings.visible = not compact
+	if is_instance_valid(_header_notes): _header_notes.visible = not compact
+	open_button.visible = not compact
+	_header_menu.visible = compact
+	if is_instance_valid(_save_next_name): _save_next_name.visible = compact
+	_nav_menu.hide()
+	if is_instance_valid(status_strip): status_strip.set_compact(compact)
+	for nav: Button in _nav_buttons:
+		nav.show()
+		nav.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP if compact else VERTICAL_ALIGNMENT_CENTER
+		nav.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER if compact else HORIZONTAL_ALIGNMENT_LEFT
+		nav.set_meta("r4_chrome",compact)
+		if compact:
+			Units.constant(nav,"icon_max_width",float(_compact_config.icon_size),0)
+			nav.autowrap_mode = TextServer.AUTOWRAP_OFF
+		else:
+			var constants: Dictionary = nav.get_meta(Units.CONSTANT_SOURCES,{})
+			constants.erase("icon_max_width")
+			nav.remove_theme_constant_override("icon_max_width")
+			if is_instance_valid(_readability_fitter): _readability_fitter.fit(nav)
+	_sync_drawer_input_order.call_deferred()
+
+func _layout_compact_chrome(metrics: Dictionary) -> void:
+	var client: Vector2 = metrics.visible_css
+	var gap := float(_compact_config.gap)
+	var header_height := maxf(float(_compact_config.tap_target),shell_header.get_combined_minimum_size().y*metrics.css_per_local_unit.y)
+	var header_box := Rect2(Vector2.ZERO,Vector2(client.x,header_height))
+	shell_header.set_anchors_preset(Control.PRESET_TOP_LEFT,true)
+	ResponsiveLayout.apply(shell_header,ResponsiveLayout.fit_minimum(header_box.size,header_box,metrics,Vector2.ZERO,true))
+	var width := 0.0
+	for button: Button in _nav_buttons:
+		width += button.get_combined_minimum_size().x
+	width += _navigation.get_theme_constant("separation")*(_nav_buttons.size()-1)+shell_dock.get_theme_stylebox("panel").get_minimum_size().x
+	var use_drawer: bool = width*metrics.css_per_local_unit.x > client.x-gap*2
+	for button: Button in _nav_buttons: button.visible = not use_drawer
+	_nav_menu.visible = use_drawer
+	if not use_drawer and _menu_kind == "navigation": _close_compact_menu()
+	var dock_minimum: Vector2 = shell_dock.get_combined_minimum_size()*metrics.css_per_local_unit
+	var dock_box := Rect2(Vector2((client.x-dock_minimum.x)*0.5,client.y-dock_minimum.y),dock_minimum)
+	shell_dock.set_anchors_preset(Control.PRESET_TOP_LEFT,true)
+	ResponsiveLayout.apply(shell_dock,ResponsiveLayout.fit_minimum(dock_box.size,dock_box,metrics,Vector2(0.5,1),true))
+	_layout_compact_popup(metrics)
 
 func _sync_material_backdrop() -> void:
 	if not is_instance_valid(_material_backdrop): return
@@ -1844,12 +2060,20 @@ func _sync_drawer_input_order() -> void:
 	if not is_instance_valid(screen) or not is_instance_valid(scene_holder): return
 	var controls: Array[Node] = [screen]
 	controls.append_array(screen.find_children("*","Control",true,false))
-	# Header and dock keep GUI priority. Every paper reserves those two bands,
-	# including the open drawer, so chrome never masks a paper's own buttons.
-	if scene_holder.get_index() != _scene_holder_input_index:
+	var drawer_visible := _compact_chrome and controls.any(func(node: Node) -> bool: return node is ScreenDrawer and node.input_overlay_open())
+	if drawer_visible and scene_holder.get_index() < shell_dock.get_index():
+		_close_compact_menu()
+		move_child(scene_holder,shell_dock.get_index())
+	elif not drawer_visible and scene_holder.get_index() != _scene_holder_input_index:
 		move_child(scene_holder,_scene_holder_input_index)
 
+func _compact_case_notice() -> bool:
+	if not _compact_chrome or current_screen != "consultation" or not is_instance_valid(screen): return false
+	var case_board := screen.get("case_board") as Control
+	return is_instance_valid(case_board) and case_board.is_visible_in_tree()
+
 func notice_band_height() -> float:
+	if _compact_case_notice(): return 0.0
 	if not is_instance_valid(notice_paper) or not notice_paper.is_visible_in_tree(): return 0.0
 	var metrics := presentation_metrics()
 	return ViewportMetrics.css_rect(notice_paper,metrics).size.y+Units.css(self,float(shell_config.layout.gap)) if ViewportMetrics.valid(metrics) else 0.0

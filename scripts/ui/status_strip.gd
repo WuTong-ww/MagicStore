@@ -13,6 +13,8 @@ var energy_label: Label
 var energy_bar: ProgressBar
 var cells: Dictionary = {}
 var labels: Dictionary = {}
+var _compact := false
+var _view: Dictionary = {}
 
 static func _keys(value: Variant, keys: Array) -> bool:
 	return value is Dictionary and value.size() == keys.size() and keys.all(func(key: String) -> bool: return value.has(key))
@@ -150,10 +152,17 @@ func setup(font_size: int = 0) -> bool:
 	render({})
 	return true
 
+func set_compact(enabled: bool) -> void:
+	if _compact == enabled: return
+	_compact = enabled
+	render(_view)
+
 func render(view: Dictionary) -> bool:
 	if config.is_empty(): return false
 	if view.is_empty():
+		_view = {}
 		for cell: Control in cells.values(): cell.hide()
+		resources.show()
 		resources.text = config.copy.no_save
 		return true
 	if not _keys(view,["coins","energy","maximum_energy","reputation","time","daily","completed","total","queue"]): return false
@@ -164,10 +173,13 @@ func render(view: Dictionary) -> bool:
 	var pattern := RegEx.new()
 	if pattern.compile(config.clock_pattern,false) != OK or pattern.search(view.time) == null: return false
 	for cell: Control in cells.values(): cell.show()
-	labels.money.text = str(config.copy.money) % view.coins
-	labels.energy.text = str(config.copy.energy) % [view.energy,view.maximum_energy]
+	_view = view.duplicate()
+	labels.money.text = str(view.coins) if _compact else str(config.copy.money) % view.coins
+	labels.energy.text = str(view.energy)+"/"+str(view.maximum_energy) if _compact else str(config.copy.energy) % [view.energy,view.maximum_energy]
 	labels.time.text = view.time
-	labels.reputation.text = str(config.copy.reputation) % view.reputation
+	labels.reputation.text = str(view.reputation) if _compact else str(config.copy.reputation) % view.reputation
+	energy_bar.visible = not _compact
+	resources.visible = not _compact
 	energy_bar.max_value = view.maximum_energy
 	energy_bar.value = view.energy
 	energy_bar.tooltip_text = labels.energy.text

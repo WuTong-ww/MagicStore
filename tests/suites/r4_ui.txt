@@ -17,3 +17,7 @@ res://tests/integration/crisp_cases.gd
 res://tests/integration/crisp_fonts.gd
 res://tests/integration/crisp_textures.gd
 res://tests/integration/crisp_title_shelf.gd
+headless|res://tests/ui/mobile_case_taps.gd|1276|441
+headless|res://tests/ui/mobile_case_taps.gd|844|390
+headless|res://tests/ui/mobile_case_taps.gd|915|412
+headless|res://tests/ui/mobile_case_taps.gd|800|360

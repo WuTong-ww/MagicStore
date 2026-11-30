@@ -44,9 +44,11 @@ var new_panel: PanelContainer
 var new_name: LineEdit
 var new_submit: Button
 var new_cancel: Button
+var new_next_name: Button
 var credits_panel: PanelContainer
 var notes_panel: PanelContainer
 var opening_notes: Control
+var _opening_notes_layout: VBoxContainer
 var title_visual: Control
 var title_secondary: Label
 var title_subtitle: Label
@@ -243,7 +245,13 @@ func _build() -> void:
 	credits_panel.hide()
 	notes_panel = _panel(config.layout.notes_rect)
 	opening_notes = Notes.new()
-	_box(notes_panel).add_child(opening_notes)
+	_opening_notes_layout = _box(notes_panel)
+	var note_scroll := ScrollContainer.new()
+	note_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	note_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	note_scroll.follow_focus = true
+	_opening_notes_layout.add_child(note_scroll)
+	note_scroll.add_child(opening_notes)
 	# Keyboard reading has a harmless focus anchor during the opening modal.
 	opening_notes.body.focus_mode = Control.FOCUS_ALL
 	opening_notes.close_requested.connect(_close_opening)
@@ -306,6 +314,15 @@ func _box(parent: Control) -> VBoxContainer:
 func _build_new_panel() -> void:
 	new_panel = _panel(config.layout.new_panel_rect)
 	var box := _box(new_panel)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(scroll)
+	var form := VBoxContainer.new()
+	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	Units.constant(form,"separation",float(config.layout.gap))
+	scroll.add_child(form)
+	box = form
 	var prompt := UI.label(str(config.copy.name_prompt),int(config.layout.body_font))
 	box.add_child(prompt)
 	Units.font(prompt,"font_size",float(config.layout.body_font))
@@ -316,6 +333,12 @@ func _build_new_panel() -> void:
 	box.add_child(new_name)
 	Units.minimum(new_name,Vector2(0,float(config.layout.button_height)))
 	Units.font(new_name,"font_size",float(config.layout.body_font))
+	new_name.virtual_keyboard_enabled = true
+	new_next_name = UI.button(str(responsive_config.compact.copy.next_name),func():
+		new_name.text = ResponsiveConfig.next_shop_name(new_name.text,responsive_config.compact))
+	new_next_name.name = "TitleNextName"
+	new_next_name.hide()
+	box.add_child(new_next_name)
 	new_submit = UI.button(str(config.copy.create),func():
 		if not request_pending: new_requested.emit(new_name.text))
 	new_submit.name = "TitleCreate"
@@ -339,7 +362,8 @@ func _activate(id: String) -> void:
 			new_submit.text = str(config.copy.create if pending.is_empty() else config.copy.retry)
 			new_panel.show()
 			refresh_continue()
-			if not pending.is_empty(): new_submit.grab_focus()
+			new_next_name.disabled = not pending.is_empty()
+			if not pending.is_empty() or ViewportMetrics.measure(self).get("compact",false): new_submit.grab_focus()
 			else: new_name.grab_focus()
 		"settings": settings_requested.emit()
 		"credits":
@@ -364,6 +388,7 @@ func set_request_pending(value: bool, message: String = "") -> void:
 	new_name.editable = false if value or not host.ui_new_game_intent().is_empty() else true
 	new_submit.disabled = value
 	new_cancel.disabled = value
+	new_next_name.disabled = value or not host.ui_new_game_intent().is_empty()
 	for button: Button in buttons.values(): button.disabled = value
 	status.text = str(config.copy.saving) if value else message
 	if not value:
@@ -466,14 +491,53 @@ func _layout() -> void:
 		button.pivot_offset = button.size*0.5
 	Units.font_css(status,"font_size",float(config.layout.notice_font)*reference_scale)
 	if is_instance_valid(title_seal): title_seal.pivot_offset = title_seal.size*0.5
+	var compact: bool = bool(metrics.compact)
+	if is_instance_valid(opening_notes) and is_instance_valid(opening_notes.close_button):
+		var close_parent: Control = _opening_notes_layout if compact else opening_notes
+		if opening_notes.close_button.get_parent() != close_parent:
+			opening_notes.close_button.reparent(close_parent,false)
+	new_next_name.visible = compact
+	if is_instance_valid(title_seal): title_seal.visible = not compact
+	if compact: _layout_compact_menu(available,metrics)
+	var modal_area := Rect2(Vector2.ZERO,metrics.visible_css) if compact else available
 	for descriptor: Array in [[new_panel,config.layout.new_panel_rect],[notes_panel,config.layout.notes_rect]]:
 		var panel: PanelContainer = descriptor[0]
 		var rectangle: Array = descriptor[1]
 		var minimum := Units.css_vector(self,Vector2(rectangle[2],rectangle[3])).max(panel.get_combined_minimum_size()*metrics.css_per_local_unit)
-		ResponsiveLayout.apply(panel,ResponsiveLayout.fit_minimum(minimum,available,metrics))
+		ResponsiveLayout.apply(panel,ResponsiveLayout.fit_minimum(minimum,modal_area,metrics,Vector2(0.5,0.5),compact))
 	# Credits keep CSS body size; overflow belongs to their inner scroll view.
 	var credits_size := Units.css_vector(self,Vector2(config.layout.credits_rect[2],config.layout.credits_rect[3])).min(available.size)
-	ResponsiveLayout.apply(credits_panel,ResponsiveLayout.fit_minimum(credits_size,available,metrics))
+	ResponsiveLayout.apply(credits_panel,ResponsiveLayout.fit_minimum(credits_size,modal_area,metrics,Vector2(0.5,0.5),compact))
+
+func _layout_compact_menu(available: Rect2, metrics: Dictionary) -> void:
+	var compact: Dictionary = responsive_config.compact
+	var units: Vector2 = metrics.css_per_local_unit
+	var gap := float(compact.gap)
+	var menu_width := minf(float(compact.menu_width),available.size.x*float(compact.case_left_ratio))
+	var title_width := minf(float(compact.title_width),available.size.x-menu_width-gap)
+	safe_ui_root.position = available.position/units
+	safe_ui_root.size = available.size/units
+	var top := 0.0
+	for line: Control in [title_visual,title_secondary,title_subtitle]:
+		if not is_instance_valid(line): continue
+		var font := float(compact.title_font) if line != title_subtitle else float(config.layout.body_font)
+		if line is Label:
+			Units.font_css(line,"font_size",font)
+		var height := maxf(font,line.get_combined_minimum_size().y*units.y)
+		line.position = Vector2(0,top)/units
+		line.size = Vector2(title_width,height)/units
+		if line is Label: CoverTypography.project_line_layers(safe_ui_root,line,font,units)
+		top += height+gap
+	top = 0.0
+	for button: Button in buttons.values():
+		var height := maxf(float(compact.tap_target),button.get_combined_minimum_size().y*units.y)
+		button.position = Vector2(available.size.x-menu_width,top)/units
+		button.size = Vector2(menu_width,height)/units
+		button.pivot_offset = button.size*0.5
+		top += height+gap
+	var notice_height: float = status.get_combined_minimum_size().y
+	status.position = Vector2(0,safe_ui_root.size.y-notice_height)
+	status.size = Vector2(safe_ui_root.size.x,notice_height)
 
 func _on_client_resized() -> void:
 	_layout.call_deferred()

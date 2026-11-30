@@ -21,7 +21,7 @@ static func _pair(value: Variant) -> bool:
 	return value is Array and value.size() == 2 and _integer(value[0]) and _integer(value[1])
 
 static func config_valid(value: Variant) -> bool:
-	if not _keys(value,["version","ui_scale","reference_size","native_minimum","short_height","dialogue_max_ratio","safe_margin","dialogue_bottom","dialogue_minimum","drawer_width","drawer_minimum","case_drawer_width","toggle_size","toggle_top","portrait_lift","overlay_z","title_z","overlay_color","copy"]): return false
+	if not _keys(value,["version","ui_scale","reference_size","native_minimum","short_height","compact","dialogue_max_ratio","safe_margin","dialogue_bottom","dialogue_minimum","drawer_width","drawer_minimum","case_drawer_width","toggle_size","toggle_top","portrait_lift","overlay_z","title_z","overlay_color","copy"]): return false
 	if not _integer(value.version) or value.version != 1: return false
 	var ui: Variant = value.ui_scale
 	if not _keys(ui,["reference_height","minimum","maximum","minimum_text_css","scale_tolerance"]): return false
@@ -30,6 +30,7 @@ static func config_valid(value: Variant) -> bool:
 		if not _pair(value[key]): return false
 	for key: String in ["short_height","safe_margin","dialogue_bottom","drawer_width","case_drawer_width","toggle_top","portrait_lift","overlay_z","title_z"]:
 		if not _integer(value[key]): return false
+	if not _compact_valid(value.compact,value.short_height): return false
 	if not _positive(value.dialogue_max_ratio) or value.dialogue_max_ratio >= 1: return false
 	if value.native_minimum[1] >= value.short_height or value.safe_margin*2 >= value.native_minimum[0] or value.dialogue_bottom >= value.native_minimum[1] or value.overlay_z > RenderingServer.CANVAS_ITEM_Z_MAX-2: return false
 	if value.title_z <= value.overlay_z+2 or value.title_z > RenderingServer.CANVAS_ITEM_Z_MAX: return false
@@ -41,6 +42,29 @@ static func config_valid(value: Variant) -> bool:
 	for key: String in value.copy:
 		if not value.copy[key] is String or value.copy[key].strip_edges().is_empty(): return false
 	return true
+
+static func _compact_valid(value: Variant, short_height: int) -> bool:
+	var lengths := ["width","height","tap_target","drag_threshold","gap","step_height","portrait_height","reply_height","icon_size","primary_width","menu_width","title_width","title_font","hint_width"]
+	if not _keys(value,lengths+["hold_seconds","case_left_ratio","portrait_visible_ratio","copy"]): return false
+	for key: String in lengths:
+		if not _integer(value[key]): return false
+	if value.height >= short_height or value.tap_target > value.step_height+value.gap*2 or value.step_height > value.tap_target or value.drag_threshold >= value.tap_target: return false
+	if not _positive(value.hold_seconds): return false
+	for key: String in ["case_left_ratio","portrait_visible_ratio"]:
+		if not _positive(value[key]) or value[key] >= 1: return false
+	var labels := ["menu","menu_hint","shop","notes","close","slots","materials","next_name","ios_mute"]
+	if not _keys(value.copy,labels+["shop_names"]): return false
+	for key: String in labels:
+		if not value.copy[key] is String or value.copy[key].strip_edges().is_empty(): return false
+	var names: Variant = value.copy.shop_names
+	if not names is Array or names.size() != 8: return false
+	for name: Variant in names:
+		if not name is String or name.strip_edges().is_empty() or names.count(name) != 1: return false
+	return true
+
+static func next_shop_name(current: String, compact: Dictionary) -> String:
+	var names: Array = compact.copy.shop_names
+	return str(names[(names.find(current)+1)%names.size()])
 
 static func load_config() -> Dictionary:
 	return preload("res://scripts/ui/packed_ui_data.gd").load_web(PATH,config_valid)

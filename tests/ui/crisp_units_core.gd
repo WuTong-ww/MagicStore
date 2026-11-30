@@ -44,6 +44,12 @@ func run() -> void:
 		check(near(taller.ui_scale,1.5),"1080 CSS height increases text to the configured maximum")
 		var short: Dictionary = adapter.call("from_web_box",box(1280,529,2),Vector2(1920,1080))
 		check(near(short.ui_scale,1),"short windows preserve base text rather than shrinking it")
+		for css: Vector2i in [Vector2i(1276,441),Vector2i(844,390),Vector2i(915,412),Vector2i(800,360),Vector2i(759,480)]:
+			var compact: Dictionary = adapter.call("from_web_box",box(css.x,css.y,3),Vector2(1920,1080))
+			check(compact.get("compact",false) and near(compact.ui_scale,1),"compact from CSS size at any DPR / "+str(css))
+		for css: Vector2i in [Vector2i(760,480),Vector2i(1280,529),Vector2i(1024,768)]:
+			var regular: Dictionary = adapter.call("from_web_box",box(css.x,css.y,2),Vector2(1920,1080))
+			check(regular.has("compact") and not regular.get("compact",true),"regular at the exact boundary and above / "+str(css))
 		check(not adapter.call("from_web_box",box(0,720),Vector2(1920,1080)).get("ready",false),"invalid web samples do not become usable metrics")
 	var m := {"ready":true,"visible_css":Vector2(1280,720),"logical_size":Vector2(1920,1080),"css_per_local_unit":Vector2(2.0/3.0,2.0/3.0),"short":false,"dpr":1.5,"physical_per_css":Vector2(1.5,1.5),"surface_origin_css":Vector2.ZERO}
 	var fitted := Layout.fit_minimum(Vector2(300,200),Rect2(10,20,100,80),m)
@@ -79,6 +85,15 @@ func run() -> void:
 	var inside_metrics := Metrics.measure(inside)
 	check(inside_metrics.logical_size.is_equal_approx(popup.get_visible_rect().size),"embedded metrics use the owning viewport")
 	check(inside_metrics.visible_css.x < Metrics.measure(parent).visible_css.x,"embedded metrics do not claim root CSS dimensions")
+	root.size = Vector2i(844,390)
+	await process_frame
+	var compact_metrics := Metrics.measure(parent)
+	check(Layout.fit_window(popup,Vector2(400,240),compact_metrics,16,0,true),"compact embedded window fills the CSS viewport")
+	check(popup.position == Vector2i.ZERO and Vector2(popup.size).is_equal_approx(compact_metrics.logical_size),"compact window reaches all edges in parent units")
+	check(popup.get_visible_rect().size.is_equal_approx(Vector2(popup.size)) and popup.get_stretch_transform().get_scale().is_equal_approx(Vector2.ONE),"compact embedded content has a single parent stretch")
+	root.size = Vector2i(1280,720)
+	await process_frame
+	check(Layout.fit_window(popup,Vector2(400,240),Metrics.measure(parent),16) and popup.content_scale_mode == Window.CONTENT_SCALE_MODE_CANVAS_ITEMS,"leaving compact restores the desktop window projection")
 	popup.queue_free()
 	var units_path := "res://scripts/ui/ui_units.gd"
 	check(ResourceLoader.exists(units_path),"UI units implementation is available")

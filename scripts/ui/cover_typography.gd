@@ -82,6 +82,19 @@ static func project(parent: Control, css_per_reference: float, css_per_local: Ve
 		child.position = (Vector2(box[0],box[1])+Vector2(source.offset))*css_per_reference/css_per_local
 		child.size = Vector2(box[2],box[3])*css_per_reference/css_per_local
 
+static func project_line_layers(parent: Control, line: Label, font_css: float, units: Vector2) -> void:
+	var primary: Dictionary = line.get_meta("cover_reference",{})
+	if primary.is_empty(): return
+	for shade: Node in parent.get_children():
+		if not shade is Label or shade == line or not shade.has_meta("cover_reference"): continue
+		var layer: Dictionary = shade.get_meta("cover_reference")
+		if layer.rect != primary.rect: continue
+		var factor := font_css/float(layer.font)
+		Units.font_css(shade,"font_size",font_css)
+		shade.add_theme_constant_override("outline_size",roundi(float(layer.outline)*factor/units.y))
+		shade.position = line.position+Vector2(layer.offset)*factor/units
+		shade.size = line.size
+
 static func _label(text: String, pixels: int, color: Color, font: Font) -> Label:
 	var label := Label.new()
 	label.text = text

@@ -1,0 +1,281 @@
+extends "res://tests/ui/short_case_clicks.gd"
+## Tests Godot's emulated GUI touch path without calling gameplay buttons by signal.
+var dimensions := Vector2i(844,390)
+var min_tap := 44.0
+var stages := 0
+
+func run() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() >= 2: dimensions = Vector2i(int(args[0]),int(args[1]))
+	root.gui_embed_subwindows = true
+	game = root.get_node("GameState")
+	root.get_node("SaveService").base_dir = "res://.tools/r4-mobile-test-saves/"+game.make_id("run")
+	game.configure_api("","","")
+	game.set_people_generation_options(false)
+	main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main)
+	if DisplayServer.get_name() != "headless":
+		root.mode = Window.MODE_WINDOWED
+		root.borderless = true
+		root.position = Vector2i.ZERO
+		DisplayServer.window_set_min_size(Vector2i.ONE)
+	root.min_size = Vector2i.ZERO
+	root.size = dimensions
+	await settle()
+	check(Metrics.measure(main).get("compact",false),"compact CSS viewport "+str(dimensions))
+	await play()
+	await Teardown.release_audio(main)
+	main.queue_free()
+	await process_frame
+	await Teardown.drain(self)
+	check(stages == 5,"completed all five capture stages")
+	print("MOBILE TAPS %s: %d checks, %d failures" % [dimensions,checks,failures])
+	quit(1 if failures else 0)
+
+func rect(control: Control) -> Rect2:
+	var m := Metrics.measure(main)
+	var css := Metrics.css_rect(control,m)
+	return Rect2(css.position/m.css_per_local_unit,css.size/m.css_per_local_unit)
+
+func hit(control: Control, point: Vector2) -> bool:
+	move(point)
+	await process_frame
+	var hovered := control.get_viewport().gui_get_hovered_control()
+	var ok := hovered == control or (hovered != null and control.is_ancestor_of(hovered))
+	check(ok,"touch hits "+str(control.name)+", actual="+str(hovered.name if hovered != null else "none"))
+	return ok
+
+func _event_at(point: Vector2, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.device = InputEvent.DEVICE_ID_EMULATION
+	event.position = point
+	event.global_position = point
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+	event.pressed = pressed
+	root.push_input(event,true)
+
+func _scroll_drag(start: Vector2, finish: Vector2) -> void:
+	move(start)
+	_event_at(start,true)
+	var event := InputEventMouseMotion.new()
+	event.device = InputEvent.DEVICE_ID_EMULATION
+	event.position = finish
+	event.global_position = finish
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT
+	event.relative = finish-start
+	root.push_input(event,true)
+	_event_at(finish,false)
+	await settle()
+
+func _usable(area: Rect2) -> bool:
+	var shown: Vector2 = area.size*Vector2(Metrics.measure(main).css_per_local_unit)
+	return shown.x >= min_tap-0.5 and shown.y >= min_tap-0.5
+
+func _expose_for_touch(control: Control, fraction: Vector2) -> void:
+	var unit: Vector2 = Metrics.measure(main).css_per_local_unit
+	for attempt: int in range(24):
+		var area := clipped(control)
+		var target := rect(control).position+rect(control).size*fraction
+		if _usable(area) and area.has_point(target): return
+		var scrolled := false
+		var parent := control.get_parent()
+		while parent is Control:
+			if parent is ScrollContainer:
+				var view := clipped(parent)
+				if view.size.x*unit.x > min_tap and view.size.y*unit.y > min_tap:
+					var delta := target-view.get_center()
+					var axis := 1 if absf(delta.y*unit.y) >= absf(delta.x*unit.x) else 0
+					for index: int in [axis,1-axis]:
+						var bar: ScrollBar = parent.get_v_scroll_bar() if index == 1 else parent.get_h_scroll_bar()
+						var needed := clampf(bar.value+delta[index],bar.min_value,bar.max_value-bar.page)-bar.value
+						if absf(needed*unit[index]) <= 0.5: continue
+						var travel := signf(needed)*maxf(absf(needed),12.0/unit[index])
+						var motion := Vector2.ZERO
+						motion[index] = clampf(-travel,-view.size[index]*0.8,view.size[index]*0.8)
+						var origin := view.get_center()-motion*0.5
+						await _scroll_drag(origin,origin+motion)
+						scrolled = true
+						break
+			if scrolled: break
+			parent = parent.get_parent()
+		if not scrolled: return
+
+func click(control: Control, fraction := Vector2(0.5,0.5)) -> bool:
+	if not is_instance_valid(control) or not control.is_visible_in_tree():
+		check(false,"tap target visible")
+		return false
+	await _expose_for_touch(control,fraction)
+	var area := clipped(control)
+	if not _usable(area):
+		var ancestor: Node = control
+		while ancestor is Control:
+			var metrics := Metrics.measure(main)
+			print("TAP CLIP ",ancestor.name," bounds=",Metrics.css_rect(ancestor,metrics)," clipped=",clipped(ancestor).size*Vector2(metrics.css_per_local_unit))
+			if ancestor is ScrollContainer:
+				var bar: ScrollBar = ancestor.get_v_scroll_bar()
+				print("  vertical ",bar.value,"/",bar.max_value," page ",bar.page)
+			ancestor = ancestor.get_parent()
+	check(_usable(area),"visible tap region at least 44×44 CSS / "+str(control.name)+" / "+str(area.size*Vector2(Metrics.measure(main).css_per_local_unit)))
+	var target := rect(control).position+rect(control).size*fraction
+	var point := target if area.has_point(target) else area.get_center()
+	if not _usable(area) or not await hit(control,point): return false
+	check(not control is BaseButton or not control.disabled,"tap enabled / "+str(control.name))
+	_event_at(point,true)
+	_event_at(point,false)
+	await settle()
+	return true
+
+func capture(stage: String) -> void:
+	stages += 1
+	print("MOBILE STAGE ",dimensions," / ",stage)
+	if DisplayServer.get_name() == "headless" or dimensions != Vector2i(844,390): return
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var picture := root.get_texture().get_image()
+	check(picture.get_size() == dimensions,"capture uses exact mobile viewport / "+stage)
+	DirAccess.make_dir_recursive_absolute("res://docs/screenshots/round4/mobile")
+	var path := "res://docs/screenshots/round4/mobile/"+stage+"-844x390.jpg"
+	check(picture.save_jpg(path,0.80) == OK,"capture "+stage)
+	check(FileAccess.get_file_as_bytes(path).size() <= 300*1024,"capture below 300 KB / "+stage)
+
+func _await_opening() -> void:
+	var deadline := Time.get_ticks_msec()+8000
+	while not main.title_control.awaiting_note and Time.get_ticks_msec() < deadline: await process_frame
+
+func _check_bands() -> void:
+	var metrics := Metrics.measure(main)
+	var steps := Metrics.css_rect(board.flow.steps,metrics)
+	var left := Metrics.css_rect(board.flow.compact_layout.left_view,metrics)
+	var right := Metrics.css_rect(board.flow.compact_layout.right_view,metrics)
+	var primary := Metrics.css_rect(board.flow.primary,metrics)
+	check(not steps.intersects(left) and not steps.intersects(right),"five steps stay outside scrollable content")
+	check(not left.intersects(right) and left.position.y >= steps.end.y-0.5,"two separate columns below steps")
+	check(primary.position.y >= right.end.y-0.5 and primary.end.x >= right.end.x-1.0,"primary stays fixed at bottom right")
+
+func play() -> void:
+	var title: Control = main.title_control
+	await capture("title")
+	if not await click(title.buttons["new"]): return
+	var new_name: LineEdit = title.new_name
+	var initial := new_name.text
+	if not await click(title.new_next_name): return
+	check(new_name.text != initial and not new_name.text.is_empty(),"preset changes name without a keyboard")
+	if not await click(title.new_submit): return
+	await _await_opening()
+	if not await click(title.opening_notes.close_button): return
+	var drawer: Control = main.screen.get_node("FrontDrawer")
+	check(drawer.expanded,"morning ledger is open")
+	await capture("front")
+	if not await click(main.screen.daily_read_button): return
+	if drawer.expanded and not await click(drawer.compact_close): return
+	if not await click(main.screen.primary_paper): return
+	board = main.screen.case_board
+	_check_bands()
+	var prelude: Node = board.flow.body.find_child("CasePreludeChoice_*",true,false)
+	if is_instance_valid(prelude) and not await click(prelude): return
+	if not await click(board.flow.primary): return
+	await capture("questions")
+	var question: Button = board.question_buttons.get_child(0)
+	var start := clipped(question).get_center()
+	var lift := Vector2(0,18.0/float(Metrics.measure(main).css_per_local_unit.y))
+	await _scroll_drag(start,start-lift)
+	check(board.public_view.round == 0,"scroll started on a question does not send it")
+	for index: int in range(3):
+		if not await click(board.question_buttons.get_child(0)): return
+	check(board.public_view.round == 3,"three questions were committed")
+	if not await click(board.flow.primary): return
+	_check_bands()
+	for index: int in [2,4,3]:
+		if not await click(board.card_nodes[index],Vector2(0.5,0.20)): return
+		check(board.public_view.cards[index].revealed,"flipped card / "+str(index))
+	if not await click(board.flow.primary): return
+	_check_bands()
+	await capture("deduction")
+	for row: Dictionary in board.public_view.slots:
+		if not board.evidence_scroll.visible and not await click(board.compact_tabs.get_node("CaseTab_materials")): return
+		var materials: Array = board.public_view.evidence.filter(func(item: Dictionary) -> bool: return row.id in item.slot_ids)
+		check(not materials.is_empty(),"compatible public material")
+		if materials.is_empty(): return
+		var target: String = str(materials[0].id)
+		var tokens: Array[Node] = board.evidence_box.get_children().filter(func(item: Node) -> bool: return item.get("evidence_id") == target)
+		if not await click(tokens[0]): return
+		var slot: Control = board.slot_nodes[row.id]
+		var highlight := slot.get_node_or_null("CaseEligibleTarget")
+		check(board.book_slot_scroll.visible and highlight != null and highlight.visible,"selection switches to highlighted slot")
+		if not await click(slot,Vector2(0.5,0.15)): return
+		var answer := slot.find_child("CaseAnswer_*",true,false)
+		if not await click(answer): return
+		check(slot.find_child("CaseWaxSeal",true,false) != null,"answer stays sealed after save")
+	if not await click(board.flow.primary): return
+	if not await click(board.flow.body.find_child("CaseAdvicePaper_*",true,false)): return
+	if not await click(board.flow.primary): return
+	check(game.case_board_view().closed,"first case closed by taps")
+	if not await click(board.flow.primary): return
+	check(board.flow.reaction_seen and game.case_echo_view().pending,"existing result waits for the saved reply letter")
+	await capture("result")
+	var saved: Dictionary = game.snapshot()
+	for repeat: int in range(3):
+		print("MOBILE RESIZE ", dimensions, " / cycle ",repeat+1)
+		root.size = Vector2i(dimensions.y,dimensions.x)
+		await settle()
+		root.size = dimensions
+		await settle()
+	check(game.snapshot() == saved and board.flow.reaction_seen,"rotation leaves the in-progress view and save intact")
+
+	if dimensions == Vector2i(844,390):
+		await _verify_menu_and_rating()
+
+func _verify_menu_and_rating() -> void:
+	var menu: Button = main._header_menu
+	var center := rect(menu).get_center()
+	if not await hit(menu,center): return
+	_event_at(center,true)
+	await create_timer(0.55).timeout
+	_event_at(center,false)
+	await settle()
+	var hint := main.find_child("TouchHint",true,false) as Control
+	check(hint != null and hint.is_visible_in_tree() and main._compact_menu == null,"long press shows help without opening the menu")
+	var surface := root.get_visible_rect()
+	var blank := surface.end-Vector2(1,1)
+	move(blank)
+	_event_at(blank,true)
+	_event_at(blank,false)
+	await settle()
+	check(hint != null and not hint.visible,"tap elsewhere closes touch help")
+	if not await click(menu): return
+	var options: Array[Node] = main._compact_menu.find_children("*","Button",true,false)
+	check(options.size() == 3,"compact header contains saves, settings and notes")
+	if options.size() != 3 or not await click(options[1]): return
+	var note := main.find_child("IPhoneMuteHint",true,false) as Label
+	var settings := note.get_window() if is_instance_valid(note) else null
+	check(settings != null and settings.visible and settings.borderless and settings.position == Vector2i.ZERO,"settings is a full-screen window with mute-key hint")
+	if settings == null or not await click(settings.get_node_or_null("CompactWindowClose")): return
+	check(not is_instance_valid(settings) or not settings.visible,"settings closes by its onscreen button")
+	var visit_id: String = str(board.public_view.visit_id)
+	if not await click(board.flow.primary): return
+	# The first case is complete. Advance the fixture to its real letter so
+	# production closure never has to expose the rating early.
+	game.daily_loop_config.enabled = false
+	var next: Dictionary = await main.run_action("next_day")
+	game.daily_loop_config.enabled = true
+	check(next.get("success",false),"next-morning fixture committed")
+	if not next.get("success",false): return
+	main._refresh()
+	await settle()
+	var drawer: Control = main.screen.get_node("FrontDrawer")
+	if not drawer.expanded and not await click(drawer.bookmark): return
+	if main.screen.daily_read_button.visible and not await click(main.screen.daily_read_button): return
+	var letter := main.screen.find_child("LetterReview_*",true,false) as Button
+	if not await click(letter): return
+	var deadline := Time.get_ticks_msec()+10000
+	var lamps: Control
+	while Time.get_ticks_msec() < deadline:
+		if is_instance_valid(main.echo_page):
+			lamps = main.echo_page.find_child("CaseEchoLamps",true,false)
+			if is_instance_valid(lamps) and lamps.is_visible_in_tree(): break
+		await process_frame
+	var echo: Dictionary = game.case_echo_view(visit_id)
+	check(echo.get("revealed",false) and is_instance_valid(lamps) and lamps.is_visible_in_tree() and int(lamps.get_meta("lit_lamps",-1)) == int(echo.get("lamps",-2)),"next-day reply reveals the original rating on the mobile sheet")
+	if is_instance_valid(main.echo_window) and main.echo_window.visible:
+		await click(main.echo_window.get_node_or_null("CompactWindowClose"))

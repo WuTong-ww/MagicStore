@@ -73,7 +73,7 @@ func _process(_delta: float) -> void:
 
 func fit(button: Button) -> void:
 	if config.is_empty(): return
-	if not button.is_visible_in_tree(): return
+	if not button.is_visible_in_tree() or button.get_meta("compact_step",false): return
 	Units.font_floor(button,float(config.button_font))
 	button.clip_text = false
 	button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING

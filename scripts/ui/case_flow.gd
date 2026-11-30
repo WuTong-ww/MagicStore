@@ -6,12 +6,16 @@ const Materials = preload("res://scripts/ui/panel_materials.gd")
 const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 const Layout = preload("res://scripts/ui/responsive_layout.gd")
 const EchoPage = preload("res://scripts/ui/case_echo_page.gd")
+const CompactCase = preload("res://scripts/ui/compact_case_flow.gd")
 var board: Control
+var compact_layout := CompactCase.new()
 var steps: HBoxContainer
+var step_band: HBoxContainer
 var footer: HBoxContainer
 var stack: VBoxContainer
 var content: Control
 var action_bar: HBoxContainer
+var page_scroll: ScrollContainer
 var question_scroll: ScrollContainer
 var card_scroll: ScrollContainer
 var primary: Button
@@ -41,9 +45,14 @@ func _ready() -> void:
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	Units.constant(stack,"separation",board.config.flow.gap,1)
 	add_child(stack)
+	step_band = HBoxContainer.new()
+	step_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	Units.constant(step_band,"separation",board.responsive_config.compact.gap,0)
+	stack.add_child(step_band)
 	steps = HBoxContainer.new()
 	steps.name = "CaseFlowSteps"
-	stack.add_child(steps)
+	steps.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	step_band.add_child(steps)
 	for index: int in range(board.config.flow.steps.size()):
 		var button := UI.button(str(board.config.flow.steps[index]),func(): navigate(index))
 		button.name = "CaseFlowStep_"+str(index)
@@ -68,13 +77,13 @@ func _ready() -> void:
 	content.add_child(page)
 	var page_margin := UI.margin(int(board.config.flow.gap)*2)
 	page.add_child(page_margin)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	page_margin.add_child(scroll)
+	page_scroll = ScrollContainer.new()
+	page_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page_margin.add_child(page_scroll)
 	body = VBoxContainer.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	Units.constant(body,"separation",board.config.flow.gap,1)
-	scroll.add_child(body)
+	page_scroll.add_child(body)
 	footer = HBoxContainer.new()
 	footer.name = "CaseFlowFooter"
 	footer.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -145,6 +154,7 @@ func _ready() -> void:
 	board.canvas.get_node("CaseHeadingPaper").hide()
 	board.question_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	board.drawer_backdrop.hide()
+	compact_layout.setup(self)
 	guide.minimum_size_changed.connect(func(): layout.call_deferred())
 	resized.connect(layout)
 	refresh()
@@ -188,14 +198,7 @@ func refresh() -> void:
 		reached = 4
 	reached = maxi(reached,current)
 	_last_progress = progress
-	for index: int in range(steps.get_child_count()):
-		var button: Button = steps.get_child(index)
-		button.disabled = index > reached or board._pending
-		button.set_meta("available",index <= reached)
-		button.text = (str(board.config.flow.check)+" " if index < reached and not view.get("closed",false) else "")+str(board.config.flow.steps[index])
-		button.modulate = Color(board.config.colors.muted) if index > reached else Color.WHITE
-		button.set_meta("current_step",index == current)
-		Materials.apply_button(button,"wax" if index == current else "paper_tag")
+	_refresh_steps()
 	var pending := ""
 	var key := "start_questions"
 	var complete: bool = view.get("slots",[]).all(func(row: Dictionary) -> bool: return not str(row.get("selected","")).is_empty())
@@ -245,15 +248,13 @@ func refresh() -> void:
 	board.advice_buttons.hide()
 	board.end_button.hide()
 	board.reaction_panel.hide()
-	board.speech_panel.visible = (current == 2 or (current == 1 and view.get("phase") == "questions")) and utility_mode.is_empty() and not GameState.free_question_enabled()
-	board.paper.visible = current == 3 and board.drawer_open and utility_mode.is_empty()
-	board.drawer_toggle.visible = current == 3 and utility_mode.is_empty()
-	board.drawer_toggle.text = str(board.responsive_config.copy.case_close if board.drawer_open else board.responsive_config.copy.case_open)
+	_refresh_case_regions()
 	page.visible = current in [0,4] or (current == 1 and view.get("phase") != "questions") or not utility_mode.is_empty()
 	var utility_rows: Array = view.get("extra_questions",[]) if utility_mode == "extra" else view.get("method_tools",[])
 	var signature := JSON.stringify([identity,current,view.get("closed",false),reaction_seen,selected_advice,view.get("advice",[]),view.get("review",[]),view.get("question_history",[]),prelude,utility_mode,utility_rows,echo])
 	if signature != _page_signature:
 		_page_signature = signature
+		if compact_layout.active: page_scroll.set_deferred("scroll_vertical",0)
 		board._clear(body)
 		if not utility_mode.is_empty():
 			body.add_child(UI.label(str(board.config.copy.extra_instruction if utility_mode == "extra" else board.learning_copy.get("method_tools","")),int(board.config.layout.title_font)))
@@ -338,8 +339,57 @@ func refresh() -> void:
 		_guide_step = current
 	guide.visible = bool(view.get("show_guide",false)) and not view.get("closed",false) and not bool(view.get("guide_dismissed",false)) and not _guide_seen.has(current) and current not in view.get("guide_seen",[]) and utility_mode.is_empty()
 	guide_text.text = str(board.config.flow.guides[current])
-	guide_arrow.visible = guide.visible
+	guide_arrow.visible = guide.visible and not compact_layout.active
 	layout()
+
+func _refresh_steps() -> void:
+	var compact: Dictionary = board.responsive_config.compact
+	for index: int in range(steps.get_child_count()):
+		var button: Button = steps.get_child(index)
+		var label := str(board.config.flow.steps[index])
+		button.disabled = index > reached or board._pending
+		button.set_meta("available",index <= reached)
+		button.modulate = Color(board.config.colors.muted) if index > reached else Color.WHITE
+		button.set_meta("current_step",index == current)
+		button.set_meta("compact_step",compact_layout.active)
+		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER if compact_layout.active else Control.SIZE_FILL
+		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if compact_layout.active else Control.SIZE_EXPAND_FILL
+		if compact_layout.active:
+			button.text = label if index == current else label.get_slice(" ",0)
+			var style := StyleBoxFlat.new()
+			style.bg_color = Color(board.config.colors.seal if index == current else board.config.colors.paper)
+			style.set_corner_radius_all(int(compact.step_height/2.0))
+			style.set_expand_margin(SIDE_TOP,-float(compact.gap))
+			style.set_expand_margin(SIDE_BOTTOM,-float(compact.gap))
+			if index != current:
+				style.set_expand_margin(SIDE_LEFT,-float(compact.gap))
+				style.set_expand_margin(SIDE_RIGHT,-float(compact.gap))
+			style.content_margin_left = float(compact.gap)
+			style.content_margin_right = float(compact.gap)
+			for state: String in ["normal","hover","pressed","disabled","focus"]:
+				button.add_theme_stylebox_override(state,style)
+			button.add_theme_color_override("font_color",Color.WHITE if index == current else Color(board.config.colors.ink))
+			button.add_theme_color_override("font_hover_color",button.get_theme_color("font_color"))
+			button.add_theme_color_override("font_pressed_color",button.get_theme_color("font_color"))
+			Units.minimum(button,Vector2.ONE*float(compact.tap_target))
+		else:
+			button.text = (str(board.config.flow.check)+" " if index < reached and not board.public_view.get("closed",false) else "")+label
+			for state: String in ["font_color","font_hover_color","font_pressed_color"]:
+				button.remove_theme_color_override(state)
+			Units.minimum(button,Vector2(0,float(board.config.flow.button_height)))
+			Materials.apply_button(button,"wax" if index == current else "paper_tag")
+	if compact_layout.active: Units.ensure_tree(steps)
+
+func _refresh_case_regions() -> void:
+	var utility_open: bool = board._extra_open or board._method_open
+	var questions: bool = board.public_view.get("phase") == "questions"
+	question_scroll.visible = board.question_buttons.visible and not compact_layout.active
+	board.speech_panel.visible = (current == 2 or (current == 1 and questions) or (current == 3 and compact_layout.active)) and not utility_open and not GameState.free_question_enabled()
+	board.paper.visible = current == 3 and (board.drawer_open or compact_layout.active) and not utility_open
+	if is_instance_valid(board.compact_tabs): board.compact_tabs.visible = compact_layout.active and board.paper.visible
+	board.drawer_toggle.visible = current == 3 and not compact_layout.active and not utility_open
+	board.drawer_toggle.text = str(board.responsive_config.copy.case_close if board.drawer_open else board.responsive_config.copy.case_open)
+	guide_arrow.visible = guide.visible and not compact_layout.active
 
 func _guide_target() -> Control:
 	match current:
@@ -418,6 +468,13 @@ func layout() -> void:
 	var metrics := Metrics.measure(board)
 	if not Metrics.valid(metrics): return
 	var f: Dictionary = board.config.flow
+	var mobile: bool = bool(metrics.compact)
+	if compact_layout.active != mobile:
+		compact_layout.set_active(mobile)
+		Units.minimum(primary,Vector2(float(board.responsive_config.compact.primary_width if mobile else f.primary_width),float(f.primary_height)))
+		Units.minimum(reason,Vector2(0 if mobile else float(f.reason_width),0))
+		footer.size_flags_horizontal = Control.SIZE_EXPAND_FILL if mobile else Control.SIZE_SHRINK_END
+		Units.ensure_tree(steps)
 	var client: Vector2 = metrics.visible_css
 	var margin := Units.css(board,float(f.gap))
 	var top := Units.css(board,float(f.top))
@@ -429,6 +486,11 @@ func layout() -> void:
 	# VBox owns the three bands. Every case surface uses only the middle band.
 	var area := Metrics.css_rect(content,metrics)
 	if area.size.y <= 0: return
+	if mobile:
+		compact_layout.layout(area,metrics)
+		if is_instance_valid(board.host) and board.host.has_method("_queue_notice_layout"):
+			board.host._queue_notice_layout()
+		return
 	var lane := Units.css(board,float(f.portrait_width))
 	var work := Rect2(area.position+Vector2(lane+margin,0),Vector2(maxf(1,area.size.x-lane-margin),area.size.y))
 	var card_gap := Units.css(board,float(board.config.layout.card_gap))
@@ -475,16 +537,8 @@ func layout() -> void:
 	board.speech_panel.set_meta("material_effective_css_scale",effective)
 	board.speech_panel.set_meta("material_effective_font_sizes",{"body":board.speech_label.get_theme_font_size("normal_font_size")*effective.y,"name":board.speech_name.get_theme_font_size("font_size")*effective.y})
 	Layout.apply(question_scroll,Layout.fit_minimum(questions.size,questions,metrics))
-	var name_height := Units.css(board,float(board.config.layout.card_name_height))
-	var strip_height := Units.css(board,float(board.config.card_view.strip_height))
-	var card_height: float = minimum_card_height
-	var strip_ratio := float(board.config.card_view.strip_width_ratio)
-	var card_width: float = minf(card_height*float(board.config.card_view.ratio),(card_area.size.x-card_gap*(board.card_nodes.size()-1))/(board.card_nodes.size()*strip_ratio))
-	card_height = card_width/float(board.config.card_view.ratio)
-	var row_size := Vector2(card_width*strip_ratio*board.card_nodes.size()+card_gap*(board.card_nodes.size()-1),card_height+name_height+strip_height)
 	Layout.apply(card_scroll,Layout.fit_minimum(card_area.size,card_area,metrics,Vector2.ZERO,true))
-	board.layout_card_faces(card_width,card_height)
-	board.cards_row.custom_minimum_size = row_size/metrics.css_per_local_unit
+	_size_card_row(card_area.size.x,metrics)
 	board._queue_material_pages()
 	var portrait: Control = board.get_parent().get("guest_portrait")
 	if is_instance_valid(portrait):
@@ -495,3 +549,17 @@ func layout() -> void:
 		Layout.apply(portrait,Layout.fit_minimum(source_size*fit,portrait_area,metrics,Vector2(0.5,0)))
 	Layout.apply(guide_arrow,Layout.fit_minimum(client,Rect2(Vector2.ZERO,client),metrics))
 	guide_arrow.queue_redraw()
+
+func _size_card_row(available_width: float, metrics: Dictionary) -> void:
+	var gap := Units.css(board,float(board.config.layout.card_gap))
+	var height := Units.css(board,float(board.config.card_view.minimum_height))
+	var ratio := float(board.config.card_view.ratio)
+	var strip_ratio := float(board.config.card_view.strip_width_ratio)
+	var count: int = board.card_nodes.size()
+	var width := minf(height*ratio,(available_width-gap*(count-1))/(count*strip_ratio))
+	if width <= 0: return
+	height = width/ratio
+	var name_and_clue := Units.css(board,float(board.config.layout.card_name_height)+float(board.config.card_view.strip_height))
+	var row_size := Vector2(width*strip_ratio*count+gap*(count-1),height+name_and_clue)
+	board.layout_card_faces(width,height)
+	board.cards_row.custom_minimum_size = row_size/metrics.css_per_local_unit

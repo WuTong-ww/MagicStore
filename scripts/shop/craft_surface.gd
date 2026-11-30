@@ -19,6 +19,7 @@ func setup(c: Dictionary, kind: String) -> void:
 	custom_minimum_size = Vector2.ONE*float(c.ui.layout.board_size)
 	if kind == "mortar" and ResourceLoader.exists(c.ui.resources.mortar): mortar_texture = load(c.ui.resources.mortar)
 	mouse_filter = Control.MOUSE_FILTER_STOP if kind == "mortar" else Control.MOUSE_FILTER_IGNORE
+	set_meta("touch_gesture_surface",kind == "mortar")
 	queue_redraw()
 
 func _gui_input(event: InputEvent) -> void:
