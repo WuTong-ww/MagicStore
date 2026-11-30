@@ -61,7 +61,7 @@
     "movie_pause_seconds": 1.1, "movie_drag_seconds": 0.5,
     "movie_end_seconds": 3.0
   },
-  "card_view": {"ratio": 0.5833333333, "minimum_height": 150, "height_ratio": 0.24, "zoom_height_ratio": 0.7, "zoom_z": 1000, "strip_height": 48, "strip_width_ratio": 1.6, "strip_slide": 18, "strip_seconds": 0.2, "upright": "正位", "reversed": "逆位", "close": "点任意处收起牌面", "fallback": "塔罗牌"},
+  "card_view": {"ratio": 0.5833333333, "minimum_height": 150, "height_ratio": 0.24, "zoom_height_ratio": 0.7, "zoom_z": 1000, "full_size_viewport": [1024, 528], "minimum_card_gap": 2, "name_height": 28, "strip_padding": [1, 2], "strip_min_han": 6, "strip_lines": 3, "strip_slide": 18, "strip_seconds": 0.2, "upright": "正位", "reversed": "逆位", "close": "点任意处收起牌面", "fallback": "塔罗牌"},
   "colors": {
     "paper": "#F3E9D6", "paper_soft": "#E2D2B4", "ink": "#3B2A1E",
     "muted": "#7A6450", "disabled": "#A9A9A9", "gold": "#C99A4B", "seal": "#B5654D", "zoom_backdrop": "#18231BEF",

@@ -146,8 +146,8 @@ func play() -> void:
 		check(board.public_view.cards[index].revealed,"card committed / "+str(index))
 		var name_label: Label = board.card_nodes[index].get_node("CardName")
 		check(name_label.is_visible_in_tree() and not name_label.text.is_empty() and name_label.autowrap_mode == TextServer.AUTOWRAP_OFF,"revealed name stays on one readable horizontal paper / "+str(index))
-		var clue: RichTextLabel = board.card_nodes[index].get_node("CardClueStrip")
-		check(clue.is_visible_in_tree() and clue.size.x >= board.card_nodes[index].get_node("CardArt").size.x*1.59 and clue.mouse_filter == Control.MOUSE_FILTER_IGNORE,"horizontal reading paper is wide and never intercepts the card")
+		var clue: Label = board.card_nodes[index].get_node("CardClueStrip")
+		check(clue.is_visible_in_tree() and is_equal_approx(clue.size.x,board.card_nodes[index].get_node("CardArt").size.x) and clue.mouse_filter == Control.MOUSE_FILTER_IGNORE,"horizontal reading paper matches the card width and never intercepts clicks")
 	await capture("cards")
 	if not await click(board.flow.primary): return
 	layout_checks()

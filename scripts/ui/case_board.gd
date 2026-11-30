@@ -324,6 +324,7 @@ func _build_card(index: int) -> void:
 	name_label.add_theme_stylebox_override("normal",name_paper)
 	name_label.hide()
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	button.add_child(name_label)
 	name_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	name_label.offset_top = -Units.local(self,float(config.layout.card_name_height))
@@ -332,12 +333,15 @@ func _build_card(index: int) -> void:
 	rank.name = "CardRank"
 	rank.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.add_child(rank)
-	var strip := UI.rich()
+	var strip := _label("",int(config.flow.font_size))
 	strip.name = "CardClueStrip"
-	strip.fit_content = false
-	strip.scroll_active = true
-	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	Units.font(strip,"normal_font_size",float(config.flow.font_size))
+	strip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	strip.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	var clue_paper := _style("paper")
+	var padding: Array = config.card_view.strip_padding
+	for side: int in [SIDE_LEFT,SIDE_RIGHT]: clue_paper.set_content_margin(side,float(padding[0]))
+	for side: int in [SIDE_TOP,SIDE_BOTTOM]: clue_paper.set_content_margin(side,float(padding[1]))
+	strip.add_theme_stylebox_override("normal",clue_paper)
 	button.add_child(strip)
 	strip.hide()
 	card_nodes.append(button)
@@ -365,31 +369,61 @@ func _layout_cards_on_table() -> void:
 	var metrics := ViewportMetrics.measure(self)
 	if not ViewportMetrics.valid(metrics): return
 	var height: float = maxf(Units.css(self,float(config.card_view.minimum_height)),metrics.visible_css.y*float(config.card_view.height_ratio))
-	var width: float = height*float(config.card_view.ratio)
 	var gap := Units.css(self,float(config.flow.gap))
-	var row_size := Vector2(width*float(config.card_view.strip_width_ratio)*card_nodes.size()+Units.css(self,float(config.layout.card_gap))*(card_nodes.size()-1),height+Units.css(self,float(config.layout.card_name_height)+float(config.card_view.strip_height)))
+	var row_size := layout_card_faces(metrics.visible_css.x-gap*2,height)
 	var bottom: float = metrics.visible_css.y-Units.css(self,float(config.flow.bottom))
 	if is_instance_valid(host) and host.shell_dock != null: bottom = ViewportMetrics.css_rect(host.shell_dock,metrics).position.y-gap
 	ResponsiveLayout.apply(cards_row,ResponsiveLayout.fit_minimum(row_size,Rect2(Vector2(gap,bottom-row_size.y),row_size),metrics))
 	var tools_minimum: Vector2 = utility_buttons.get_combined_minimum_size()*metrics.css_per_local_unit
 	var tools_size := Vector2(maxf(row_size.x,tools_minimum.x),maxf(Units.css(self,float(config.flow.button_height)),tools_minimum.y))
 	ResponsiveLayout.apply(utility_buttons,ResponsiveLayout.fit_minimum(tools_size,Rect2(Vector2(gap,bottom-row_size.y-tools_size.y-gap),tools_size),metrics))
-	layout_card_faces(width,height)
 	_layout_material_speech()
 
-func layout_card_faces(width: float, height: float) -> void:
+func layout_card_faces(available_width: float, preferred_height: float) -> Vector2:
 	var metrics := ViewportMetrics.measure(self)
-	if not ViewportMetrics.valid(metrics): return
-	var local_card: Vector2 = Vector2(width,height)/metrics.css_per_local_unit
-	var strip_width := local_card.x*float(config.card_view.strip_width_ratio)
-	var strip_height := Units.local(self,float(config.card_view.strip_height))
-	var name_height := Units.local(self,float(config.layout.card_name_height))
-	for button: Button in card_nodes:
+	if not ViewportMetrics.valid(metrics) or card_nodes.is_empty(): return Vector2.ZERO
+	var policy: Dictionary = config.card_view
+	var css_per_unit: Vector2 = metrics.css_per_local_unit
+	var count := card_nodes.size()
+	var sample: Label = card_nodes[0].get_node("CardClueStrip")
+	var font := sample.get_theme_font("font")
+	var font_size := roundi(Units.local(self,float(config.flow.font_size)))
+	var floor_size := ceili(float(responsive_config.ui_scale.minimum_text_css)/css_per_unit.y)
+	var padding := sample.get_theme_stylebox("normal").get_minimum_size()
+	var measure_text := "国".repeat(int(policy.strip_min_han))
+	# Label wraps at an integer local width, so leave room for that rounding.
+	var readable_width := ceilf((ceilf(font.get_string_size(measure_text,HORIZONTAL_ALIGNMENT_LEFT,-1,floor_size).x)+padding.x)*css_per_unit.x)
+	var preferred_width := maxf(preferred_height*float(policy.ratio),readable_width)
+	var floor_width := float(policy.minimum_height)*float(policy.ratio)
+	var viewport: Array = policy.full_size_viewport
+	var keep_floor: bool = metrics.visible_css.x >= viewport[0] and metrics.visible_css.y >= viewport[1]
+	var minimum_gap := roundi(Units.css(self,float(policy.minimum_card_gap))/css_per_unit.x)
+	var default_gap := roundi(Units.css(self,float(config.layout.card_gap))/css_per_unit.x)
+	var wanted_width := minf(preferred_width,(font.get_string_size(measure_text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x+padding.x)*css_per_unit.x)
+	if keep_floor: wanted_width = maxf(wanted_width,floor_width)
+	var gap := default_gap
+	if count > 1:
+		gap = clampi(floori((available_width-wanted_width*count)/((count-1)*css_per_unit.x)),minimum_gap,default_gap)
+	Units.constant(cards_row,"separation",gap*css_per_unit.x/float(metrics.ui_scale),0)
+	var row_gaps := gap*(count-1)*css_per_unit.x
+	var width := minf(preferred_width,maxf(css_per_unit.x,(available_width-row_gaps)/count))
+	if keep_floor: width = maxf(floor_width,width)
+	var local_card := Vector2(width,width/float(policy.ratio))/css_per_unit
+	var text_width := floorf(local_card.x-padding.x)
+	var fits := false
+	while font_size >= floor_size:
+		fits = font.get_string_size(measure_text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x <= text_width
+		if fits or font_size == floor_size: break
+		font_size -= 1
+	var name_height := Units.local(self,float(policy.name_height))
+	var row_height := local_card.y+name_height
+	for index: int in range(count):
+		var button := card_nodes[index]
 		if button.has_meta(Units.MINIMUM_SOURCE): button.remove_meta(Units.MINIMUM_SOURCE)
 		button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		var art: TextureRect = button.get_node("CardArt")
 		art.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-		art.position = Vector2((strip_width-local_card.x)/2.0,0)
+		art.position = Vector2.ZERO
 		art.size = local_card
 		var blank: Control = button.get_node("CardBlankFace")
 		blank.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
@@ -398,20 +432,46 @@ func layout_card_faces(width: float, height: float) -> void:
 		var name_text: Label = button.get_node("CardName")
 		name_text.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 		name_text.position = Vector2(0,local_card.y)
-		name_text.size = Vector2(strip_width,name_height)
+		name_text.size = Vector2(local_card.x,name_height)
 		var rank: Label = button.get_node("CardRank")
 		rank.position = Vector2(0,local_card.y*0.35)
-		rank.size = Vector2(strip_width,local_card.y*0.3)
-		var strip: RichTextLabel = button.get_node("CardClueStrip")
-		strip.position = Vector2(0,local_card.y+name_height)
-		strip.size = Vector2(strip_width,strip_height)
-		strip.scroll_active = false
-		strip.clip_contents = true
-		strip.visible = button_card_revealed(int(button.get_index()))
-		# Expand the paper below the face to fit the public clue. The enclosing
-		# card row scrolls, so the clue needs neither its own input nor clipping.
-		if strip.visible: strip.size.y = maxf(strip_height,strip.get_content_height())
-		button.custom_minimum_size = Vector2(strip_width,strip.position.y+strip.size.y)
+		rank.size = Vector2(local_card.x,local_card.y*0.3)
+		var strip: Label = button.get_node("CardClueStrip")
+		var clue := str(public_view.cards[index].get("text","")) if button_card_revealed(index) else ""
+		strip.visible = fits and not clue.is_empty()
+		strip.position = Vector2(0,name_text.position.y+name_text.size.y)
+		var strip_height := 0.0
+		if strip.visible:
+			Units.font_css(strip,"font_size",font_size*css_per_unit.y)
+			strip.size.x = local_card.x
+			strip.text = _card_clue_excerpt(clue,font,font_size,text_width,int(policy.strip_lines))
+			strip_height = ceilf(strip.get_minimum_size().y)
+		strip.size = Vector2(local_card.x,strip_height)
+		button.custom_minimum_size = Vector2(local_card.x,strip.position.y+strip_height)
+		row_height = maxf(row_height,button.custom_minimum_size.y)
+	return Vector2(width*count+row_gaps,row_height*css_per_unit.y)
+
+func _card_clue_lines(text: String, font: Font, font_size: int, width: float) -> TextParagraph:
+	var paragraph := TextParagraph.new()
+	paragraph.width = width
+	paragraph.break_flags = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE | TextServer.BREAK_TRIM_START_EDGE_SPACES | TextServer.BREAK_TRIM_END_EDGE_SPACES
+	paragraph.add_string(text,font,font_size)
+	return paragraph
+
+func _card_clue_excerpt(text: String, font: Font, font_size: int, width: float, line_limit: int) -> String:
+	var paragraph := _card_clue_lines(text,font,font_size,width)
+	if paragraph.get_line_count() <= line_limit: return text
+	var lines := PackedStringArray()
+	for index: int in range(line_limit):
+		var bounds := paragraph.get_line_range(index)
+		var line := text.substr(bounds.x,bounds.y-bounds.x).strip_edges()
+		if index == line_limit-1:
+			while not line.is_empty() and font.get_string_size(line+"…",HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x > width:
+				line = line.left(-1).strip_edges(false,true)
+			line += "…"
+		lines.append(line)
+	return "\n".join(lines)
+
 
 func refresh() -> void:
 	if config.is_empty() or _pending:
@@ -490,10 +550,7 @@ func _refresh_cards() -> void:
 		if display_name.is_empty(): display_name = str(config.card_view.fallback)
 		button.get_node("CardName").text = display_name if revealed else ""
 		button.get_node("CardName").visible = revealed
-		var strip: RichTextLabel = button.get_node("CardClueStrip")
-		strip.text = str(row.get("text","")) if revealed else ""
-		strip.visible = revealed
-		button.tooltip_text = str(row.get("name",""))+"\n"+str(row.get("text","")) if revealed else config.copy.card_tooltip
+		button.tooltip_text = display_name if revealed else config.copy.card_tooltip
 		Materials.apply_tarot_card(button,art,"case_card_"+str(index))
 	_queue_table_layout()
 

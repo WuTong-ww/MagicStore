@@ -14,8 +14,13 @@ static func config_valid(value: Variant) -> bool:
 	for key: String in ["back_cards","back_deduction"]:
 		if not flow.get(key) is String or flow[key].is_empty(): return false
 	if not value.get("card_view") is Dictionary: return false
-	for key: String in ["ratio","minimum_height","height_ratio","zoom_height_ratio","zoom_z","strip_height","strip_width_ratio","strip_slide","strip_seconds"]:
+	for key: String in ["ratio","minimum_height","height_ratio","zoom_height_ratio","zoom_z","minimum_card_gap","name_height","strip_slide","strip_seconds"]:
 		if not (value.card_view.get(key) is int or value.card_view.get(key) is float) or not is_finite(float(value.card_view[key])) or float(value.card_view[key]) <= 0: return false
+	for key: String in ["full_size_viewport","strip_padding"]:
+		var pair: Variant = value.card_view.get(key)
+		if not pair is Array or pair.size() != 2 or not pair.all(_positive_integer): return false
+	for key: String in ["strip_min_han","strip_lines"]:
+		if not _positive_integer(value.card_view.get(key)): return false
 	for key: String in ["upright","reversed","close","fallback"]:
 		if not value.card_view.get(key) is String or value.card_view[key].is_empty(): return false
 	if not flow.get("reaction_hints") is Dictionary: return false
@@ -61,3 +66,6 @@ static func config_valid(value: Variant) -> bool:
 			return false
 	if value.copy.star != "star" or value.copy.seal_mark != "seal" or value.copy.ornament != "ornament": return false
 	return true
+
+static func _positive_integer(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and value > 0 and value == floorf(value)
