@@ -1,5 +1,9 @@
 # 零点杂货铺当前功能与验收
 
+## 文字清晰度 R4-CRISP（实施中）
+
+正文霞鹜文楷与 Midnight Numeric 启用 MSDF（range 8、size 48、字体 mipmaps 关闭），源字体不变。字体配置 1 项和实际加载 11 项通过；书法字体保留原导入，后续用实际字号排版。首次主界面绘制和首屏内存成本、改前四组 CSS／DPR 的 12 张浏览器截图已记录于 `docs/codex/review/R4-CRISP.md`；统一倍率与无文字变换缩放仍在实施。按用户最新要求不跑 Standard。
+
 ## 标题制作名单
 
 制作名单由 `data/ui/title.json` 的有序 `credits_sections` 分段显示，保留旧 `credits_body` 配置回退。团队四个名字按指定顺序居中放大；段落标题用志莽行书，正文用霞鹜文楷。现有纸面内支持滚轮、拖动和上下键，返回按钮固定在底部，Esc 可关闭。素材许可按实际随包资源显示，省略未分发字体或音乐。专项 182／0、三尺寸图形 179／0、shop_ui 1743／0；Quick 的旧卡牌断言仍失败，Standard／Full 按用户指令不跑。内容来源、文件清单与完整验证状态见 `docs/codex/review/TITLE-CREDITS.md`。

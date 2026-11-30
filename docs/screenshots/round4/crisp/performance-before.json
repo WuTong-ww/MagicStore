@@ -1,0 +1,31 @@
+{
+  "phase": "before_msdf",
+  "source_commit": "c5dadf3c140add462f250ded68b35c6a2fb89370",
+  "css": [
+    1024,
+    528
+  ],
+  "dpr": 1.5,
+  "engine": {
+    "engine_first_main_frame_ms": 8324,
+    "logical_size": [
+      2094.0,
+      1080.0
+    ],
+    "static_memory_bytes": 0,
+    "texture_memory_bytes": 435336895,
+    "video_memory_bytes": 446003311,
+    "window_pixels": [
+      1536,
+      792
+    ]
+  },
+  "chrome": {
+    "profile": "browser-perf-before2-1796048755176",
+    "browser_pid": 14780,
+    "process_count": 9,
+    "private_bytes": 1133690880.0,
+    "working_set_bytes": 1459146752.0
+  },
+  "static_memory_note": "Release Web monitor returns zero; use the owned Chrome process-tree private bytes for RAM."
+}
