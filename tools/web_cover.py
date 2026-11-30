@@ -56,6 +56,19 @@ def shell_values(shell, variant, root=ROOT):
     return shell
 
 
+def _small_cover(output):
+    from PIL import Image
+
+    source = Path(output) / "loading_1920x1080.webp"
+    target = Path(output) / "loading-small.webp"
+    with Image.open(source) as original:
+        image = original.convert("RGB")
+        image.thumbnail((960, 540), Image.Resampling.LANCZOS)
+        image.save(target, "WEBP", quality=80, method=6)
+    if target.stat().st_size > 150_000:
+        raise ValueError("Initial cover exceeds 150 KB")
+
+
 def copy_public_files(output, root=ROOT):
     config = load_config(root)
     manifest = json.loads((Path(root) / "assets/ART_ASSET_MANIFEST.json").read_text(encoding="utf-8"))
@@ -66,3 +79,4 @@ def copy_public_files(output, root=ROOT):
         if hashlib.sha256(source.read_bytes()).hexdigest() != registered[name]["sha256"]:
             raise ValueError("Public cover source checksum mismatch: " + name)
         shutil.copy2(source, Path(output) / source.name)
+    _small_cover(output)

@@ -106,6 +106,8 @@ func _ready() -> void:
 	for index: int in range(int(config.ui_voices)):
 		var player := AudioStreamPlayer.new()
 		player.bus = "UI"
+		if OS.has_feature("web"):
+			player.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 		add_child(player)
 		ui_players.append(player)
 

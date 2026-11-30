@@ -11,7 +11,7 @@ from web_pack_split import split_public_pack
 
 ROOT=Path(__file__).resolve().parents[1]
 RUNTIME=('assets','data','scenes','scripts','themes','shaders','web')
-COPY_KEYS={'title','loading','local','storage','progress','retry','failure','canvas'}
+COPY_KEYS={'title','loading','local','storage','progress','retry','failure','canvas','note_title','note','open'}
 
 def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
 def copy_valid(raw):
@@ -170,7 +170,8 @@ def build(variant='preview',baseline=False,music=False,attempt='',fixture_music=
     copy=json.loads((ROOT/'web/copy.json').read_text(encoding='utf8')); assert copy_valid(copy)
     shell=web_cover.shell_values((ROOT/'web/shell.html').read_text(encoding='utf8'),variant)
     shell=shell.replace('$R3_FAILURE_JSON',json.dumps(copy['copy']['failure'],ensure_ascii=True))
-    for key,value in copy['copy'].items(): shell=shell.replace('$R3_'+key.upper(),html.escape(value))
+    for key in sorted(copy['copy'], key=len, reverse=True):
+        shell=shell.replace('$R3_'+key.upper(),html.escape(copy['copy'][key]))
     # Keep the existing production root mount so its previous saves remain visible.
     mounts=['/userfs/'+user_dir] if variant=='preview' else ['/userfs']
     shell=shell.replace('$R3_PERSISTENT_PATHS',json.dumps(mounts))
@@ -201,7 +202,8 @@ html/canvas_resize_policy=2
 html/focus_canvas_on_start=true
 progressive_web_app/enabled=false
 progressive_web_app/ensure_cross_origin_isolation_headers=false
-''' % ('public_web,withmusic' if with_music else 'public_web',template.as_posix())
+''' % (','.join(['public_web'] + (['withmusic'] if with_music else [])
+                   + (['web_size_preview'] if variant == 'preview' and not baseline else [])),template.as_posix())
     (stage/'export_presets.cfg').write_text(preset,encoding='utf8')
     env=os.environ.copy(); env.pop('SSLKEYLOGFILE',None)
     for name in ('APPDATA','LOCALAPPDATA','TEMP','TMP'):
@@ -225,7 +227,9 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
         stages.append(run_engine(engine,pack_root,env,'runtime-resources',resource_args,area))
     packs = {} if baseline else split_public_pack(monolith, output, ROOT)
     shell_output = output/'index.html'
-    html_text = shell_output.read_text(encoding='utf8').replace('$WEB_PACKS', json.dumps(packs))
+    html_text = shell_output.read_text(encoding='utf8')
+    html_text = html_text.replace('$WEB_PACKS', json.dumps(packs)).replace('$WEB_WASM', 'index.wasm')
+    html_text = html_text.replace('$WEB_CORE', packs.get('core', {}).get('file', 'index.pck'))
     shell_output.write_text(html_text, encoding='utf8')
     if packs:
         manifest = area/'deferred-packs.json'
@@ -234,7 +238,8 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
                        str(ROOT/'tests/web/deferred_packs.gd'), '--', str(output), str(manifest)]
         stages.append(run_engine(engine,pack_root,env,'deferred-packs',unpack_args,area))
         monolith.replace(area/'single-pack.pck')
-    shutil.copy2(str(ROOT/'web/wheel-focus.js'),str(output/'wheel-focus.js'))
+    for script in ('wheel-focus.js', 'boot.js'):
+        shutil.copy2(ROOT/'web'/script, output/script)
     export_loading_font(copy,output/'loading.woff2')
     web_cover.copy_public_files(output)
     licenses=output/'licenses'; licenses.mkdir()

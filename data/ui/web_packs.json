@@ -8,5 +8,6 @@
     "music_failed": "音乐未能加载",
     "retry": "重新下载",
     "return": "返回"
-  }
+  },
+  "paper_width": 440
 }

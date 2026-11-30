@@ -28,11 +28,14 @@ static func from(node: Node) -> CanvasLayer:
 
 
 static func config_valid(value: Variant) -> bool:
-	if not value is Dictionary or value.get("version") != 1 or value.size() != 4:
+	if not value is Dictionary or value.get("version") != 1 or value.size() != 5:
 		return false
 	if not value.get("retry_count") is float or value.retry_count != 2:
 		return false
 	if not value.get("timeout_seconds") is float or not value.timeout_seconds >= 10 or not value.timeout_seconds <= 600:
+		return false
+	var paper_width: Variant = value.get("paper_width")
+	if not paper_width is float or not is_finite(paper_width) or paper_width < 240 or paper_width > 640:
 		return false
 	var copy: Variant = value.get("copy")
 	if not copy is Dictionary or copy.size() != 5:
@@ -75,15 +78,25 @@ func _ready() -> void:
 		if _packs.has(id):
 			_states[id] = "queued"
 	_request = HTTPRequest.new()
+	# Fetch has already decoded the response before Godot reads it on Web.
+	_request.accept_gzip = false
 	_request.timeout = config.timeout_seconds
 	_request.max_redirects = 0
 	add_child(_request)
-	_build_prompt()
+	_build_prompt(float(config.paper_width))
 	_pump.call_deferred(int(config.retry_count))
 
 
 func is_ready(id: String) -> bool:
 	return not _states.has(id) or _states[id] == "ready"
+
+
+func pending_pack() -> String:
+	return _waiting
+
+
+func pack_state(id: String) -> String:
+	return str(_states.get(id, "unavailable"))
 
 
 func wait_for(id: String) -> bool:
@@ -109,7 +122,9 @@ func add_music_status(box: VBoxContainer) -> void:
 		return
 	var row := VBoxContainer.new()
 	var status := UI.label(_copy.music_failed)
+	status.name = "WebMusicLoadStatus"
 	var retry := UI.button(_copy.retry, _retry.bind("music"))
+	retry.name = "WebMusicRetry"
 	box.add_child(row)
 	row.add_child(status)
 	row.add_child(retry)
@@ -120,9 +135,11 @@ func add_music_status(box: VBoxContainer) -> void:
 	row.tree_exiting.connect(func(): pack_changed.disconnect(update), CONNECT_ONE_SHOT)
 
 
-func _build_prompt() -> void:
+func _build_prompt(paper_width: float) -> void:
 	layer = 110
 	_paper = UI.panel("dialogue", "cream")
+	_paper.name = "WebPackPrompt"
+	_paper.custom_minimum_size.x = paper_width
 	add_child(_paper)
 	_paper.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_paper.grow_horizontal = Control.GROW_DIRECTION_BOTH

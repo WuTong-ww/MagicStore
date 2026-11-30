@@ -159,6 +159,12 @@ func _ready() -> void:
 		presentation_audio = load("res://scripts/audio/shop_audio.gd").new()
 		presentation_audio.name = "ShopAudio"
 		add_child(presentation_audio)
+	if OS.has_feature("web_size_preview") and _web_packs != null:
+		var probe := preload("res://scripts/ui/web_preview_probe.gd").new()
+		probe.host = self
+		probe.audio = presentation_audio
+		probe.packs = _web_packs
+		add_child(probe)
 	_build_save_window()
 	_build_history_window()
 	workbench = DivinationWorkbench.new()
@@ -1094,7 +1100,9 @@ func _open_public_settings() -> void:
 	if _web_packs != null: _web_packs.add_music_status(box)
 	_add_motion_settings(box)
 	_add_free_question_setting(box)
-	box.add_child(UI.button(config.copy.close,dialog.queue_free))
+	var close := UI.button(config.copy.close,dialog.queue_free)
+	close.name = "ClosePublicSettings"
+	box.add_child(close)
 	_fit_window(dialog,Vector2i(config.window_size[0],config.window_size[1]))
 	dialog.popup_centered(dialog.size)
 
@@ -1352,7 +1360,9 @@ func _build_save_window() -> void:
 	details.add_child(save_note)
 	var buttons := VBoxContainer.new()
 	details.add_child(buttons)
-	buttons.add_child(UI.button("继续所选存档", _load_selected))
+	var load_button := UI.button("继续所选存档", _load_selected)
+	load_button.name = "LoadSelectedSave"
+	buttons.add_child(load_button)
 	buttons.add_child(UI.button("从备份恢复…", _confirm_backup))
 	buttons.add_child(UI.button("刷新", _refresh_saves))
 	delete_button = UI.button("删除所选存档…", _confirm_delete_save)
