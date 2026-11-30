@@ -11,6 +11,19 @@ $godotSource = Join-Path $engineRoot 'godot'
 $emsdkRoot = Join-Path $engineRoot 'emsdk'
 $venv = Join-Path $engineRoot 'scons-venv'
 $template = Join-Path $root '.tools/templates/web_size_release.zip'
+$profilePath = Join-Path $root $lock.build_profile.path
+$profileText = (Get-Content -LiteralPath $profilePath -Raw -Encoding UTF8).Replace("`r`n", "`n")
+$profileBytes = [Text.Encoding]::UTF8.GetBytes($profileText)
+$profileHasher = [System.Security.Cryptography.SHA256]::Create()
+try {
+    $profileDigest = $profileHasher.ComputeHash($profileBytes)
+    $profileHash = ([BitConverter]::ToString($profileDigest)).Replace('-', '').ToLowerInvariant()
+} finally {
+    $profileHasher.Dispose()
+}
+if ($profileHash -ne $lock.build_profile.sha256) {
+    throw 'The Web build profile does not match its lock.'
+}
 
 function Invoke-Native([string]$Command, [string[]]$Arguments) {
     & $Command @Arguments
@@ -53,14 +66,14 @@ if (-not $VerifyOnly) {
     Invoke-Native $python @('-m', 'pip', 'install', "scons==$($lock.scons_version)")
     Push-Location -LiteralPath $godotSource
     try {
-        $sconsArguments = @('-m', 'SCons') + $lock.arguments
+        $sconsArguments = @('-m', 'SCons') + $lock.arguments + @("build_profile=$profilePath")
         Invoke-Native $python $sconsArguments
     } finally {
         Pop-Location
     }
     New-Item -ItemType Directory -Path (Split-Path -Parent $template) -Force | Out-Null
     $built = Join-Path $godotSource 'bin/godot.web.template_release.wasm32.nothreads.zip'
-    Copy-Item -LiteralPath $built -Destination $template -Force
+    Invoke-Native $python @((Join-Path $root 'tools/web_engine_template.py'), $built, $template)
 }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem

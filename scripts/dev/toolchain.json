@@ -31,7 +31,11 @@
       "module_lightmapper_rd_enabled=no",
       "module_text_server_adv_enabled=yes"
     ],
-    "zip_sha256": "d2796cab365fe94b5387829c7369d1d41beaaf3b30d943077fc50e4d0ee1ecaf",
-    "wasm_sha256": "8c9aa358c7c7a9eb464034b02ec37918ea894c10ae49d0854d0b459f355cdf76"
+    "build_profile": {
+      "path": "tools/web_engine_classes.gdbuild",
+      "sha256": "b73640e49b4838c142f9d240357ae978c21b73c4ad1bdd84c2dc0de0e3a29d60"
+    },
+    "zip_sha256": "3895df47311e8ad7194475f14ba61affa3dba7b77f44b78f50d3fedc0ae16a28",
+    "wasm_sha256": "9649654be485bfa19ec2db3b5d44ca0af709e76063afce5128629acd14580fb9"
   }
 }

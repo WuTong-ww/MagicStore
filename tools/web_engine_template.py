@@ -3,6 +3,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sys
+from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 
 def select_template(root: Path, use_custom: bool):
@@ -20,3 +21,18 @@ def select_template(root: Path, use_custom: bool):
     if not official.is_file():
         raise FileNotFoundError("Run bootstrap.ps1 -WithWebExportTemplates")
     return official.resolve(), {"kind": "official", "sha256": sha256(official.read_bytes()).hexdigest()}
+
+
+def normalize_template(source: Path, destination: Path):
+    """Package the same entries without build timestamps or compression differences."""
+    with ZipFile(source) as source_zip, ZipFile(destination, "w") as normalized_zip:
+        for name in sorted(source_zip.namelist()):
+            entry = ZipInfo(name)
+            entry.create_system = 0
+            normalized_zip.writestr(entry, source_zip.read(name), compress_type=ZIP_STORED)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        raise SystemExit("Usage: web_engine_template.py SOURCE_ZIP DESTINATION_ZIP")
+    normalize_template(Path(sys.argv[1]), Path(sys.argv[2]))

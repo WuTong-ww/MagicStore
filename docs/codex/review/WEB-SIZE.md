@@ -215,7 +215,7 @@ Quick（-Jobs 1）25 个目标通过、0 失败，Godot/Node 共 1,796 项检查
 
 首屏使用现有封面的 960×540 WebP 派生图（106,516 字节）。读到前任店主的笔记后仍可查看下载进度。浏览器提前并行请求 WASM 与 core，二者就绪时启用「开门」。点击把游戏推进到标题，直接利用用户手势解锁 AudioContext。首轮官方模板验收的封面为 0.688 秒，改后的精简模板数据见后文。
 
-预览专用 JavaScriptBridge 采样读取 AudioContext、Music 和现有 UI 音效总线、当前曲目、闸门状态和可见控件位置。Chromium 158 和 Firefox 159 均用本地测试音通过七场景导航和鼠标首案。两者 AudioContext 均进入 running，下载结束后 1 秒内音乐达到 −60 dB。按钮、翻牌、盖章峰值都高于 −60 dB。前台、手账和案件间连续测得原曲进行中的音量和播放位置。三次模拟失败后，在设置内手动重试，第 4 次请求成功。调整音乐和音效到 0.29 与 0.63 后即时生效，重新加载存档仍保持。Windows Playwright WebKit 27.2 的有头和无头最小页面均无 AudioContext、webkitAudioContext 或 OfflineAudioContext。本机 WSL 不可用。需要在有 Web Audio 的 Linux 或 macOS Playwright WebKit 环境完整复验音频。iPhone 静音键和蓝牙耳机留待实机。最后一次导出实测音乐阈值时间为 Chromium 940 ms、Firefox 949 ms，两者均用鼠标完成首案，并切换七个场景。音频回执在 .tools/websize/review-audio-retry/audio.json。 统一 JSON 重试配置后重新导出，Chromium 再次通过启动和第 4 次手动重试，回执在 .tools/websize/final-retry-config/audio.json。 [WebKit Windows 构建选项](https://github.com/WebKit/WebKit/blob/main/Source/cmake/OptionsWin.cmake#L77-L80)
+预览专用 JavaScriptBridge 采样读取 AudioContext、Music 和现有 UI 音效总线、当前曲目、闸门状态和可见控件位置。Chromium 158 和 Firefox 159 均用本地测试音通过七场景导航和鼠标首案。两者 AudioContext 均进入 running，下载结束后 1 秒内音乐达到 −60 dB。按钮、翻牌、盖章峰值都高于 −60 dB。前台、手账和案件间连续测得原曲进行中的音量和播放位置。三次模拟失败后，在设置内手动重试，第 4 次请求成功。调整音乐和音效到 0.29 与 0.63 后即时生效，重新加载存档仍保持。Windows Playwright WebKit 27.2 的有头和无头最小页面均无 AudioContext、webkitAudioContext 或 OfflineAudioContext。本机 WSL 不可用。需要在有 Web Audio 的 Linux 或 macOS Playwright WebKit 环境完整复验音频。iPhone 静音键和蓝牙耳机留待实机。模块裁剪模板实测音乐阈值时间为 Chromium 940 ms、Firefox 949 ms，两者均用鼠标完成首案，并切换七个场景。音频回执在 .tools/websize/review-audio-retry/audio.json。 统一 JSON 重试配置后重新导出，Chromium 再次通过启动和第 4 次手动重试，回执在 .tools/websize/final-retry-config/audio.json。 [WebKit Windows 构建选项](https://github.com/WebKit/WebKit/blob/main/Source/cmake/OptionsWin.cmake#L77-L80)
 
 5 Mbps 下从前台点击工坊，等待时仍在前台，世界包挂载后自动进入工坊。单独的故障注入测试注册旧 Service Worker、放入历史 index.pck 和 index.wasm，再重载。已验证旧 Worker 注销、两个历史缓存文件移除、同源无关缓存条目及已创立存档均可访问。Chrome 证据存于 .tools/websize/slow-and-cache/。
 
@@ -223,7 +223,7 @@ Quick（-Jobs 1）25 个目标通过、0 失败，Godot/Node 共 1,796 项检查
 
 第二案使用 hotfix2_clicks.gd 生成且校验通过的存档，从标题界面正常载入。扣住真实塔罗包请求时点击牌面，纸条显示等待且翻牌数为零。放行后无需再点击，宝剑七牌图出现，翻牌数变为一。同一测试另开一个新游戏并扣住世界包，在世界包仍下载、塔罗包尚未请求时，首案仍能直接翻开一张牌。Chromium 和本机 Windows WebKit 均通过这两项，WebKit 回执的音频状态仍为 unavailable。回执和截图在 .tools/websize/core-oracle-chrome-stable/ 与 .tools/websize/core-oracle-webkit-stable/。可用 tests/web/web_oracle_acceptance.py 传入本地导出、输出目录及该存档，并用 --browser webkit 复跑 WebKit。
 
-最终导出的 Chromium 画面另做逐景核对。世界包挂载后依次进入店外、柜子、工坊、商店、采集和前台，再从前台请第一位顾客进入咨询室。七张 1280×720 实际画面均有对应背景与可见中文，咨询室显示林照晚肖像与案情。逐图检查未发现缺图或缺字，浏览器记录为零条控制台错误、失败请求或 HTTP 错误。截图和状态回执在 .tools/websize/seven-scene-visual/。
+模块裁剪模板的 Chromium 画面另做逐景核对。世界包挂载后依次进入店外、柜子、工坊、商店、采集和前台，再从前台请第一位顾客进入咨询室。七张 1280×720 实际画面均有对应背景与可见中文，咨询室显示林照晚肖像与案情。逐图检查未发现缺图或缺字，浏览器记录为零条控制台错误、失败请求或 HTTP 错误。截图和状态回执在 .tools/websize/seven-scene-visual/。
 
 
 
@@ -233,14 +233,19 @@ Quick（-Jobs 1）25 个目标通过、0 失败，Godot/Node 共 1,796 项检查
 
 在运行脚本、场景、项目设置及着色器扫描后禁用 3D、XR、OpenXR、WebXR、导航、CSG、GridMap、RD 光照烘焙、WebRTC 与多人模块。保留 HTTP、WebP、Vorbis、JavaScriptBridge 和高级文本服务。参数采用单线程 release、size_extra、full LTO。Windows 自定义 Emscripten cache 首轮导入两套头文件，cstddef 最小探针复现失败。统一使用 SDK 内置 cache 后完成编译，耗时 22 分 14 秒。
 
-首次使用编辑器的「从项目中检测」时在 scripts/core/daily_loop.gd 等候，取消请求超时后关闭隔离编辑器。重试确认 33% 是文件扫描阶段的显示，文件名已由每日流程推进到人物脚本。类级配置尚未生成，当前交付使用已验证的模块裁剪模板。Chrome 中精简模板的中文标题、中文新店命名对话框和所有七个场景均可显示。实际项目导出通过 24 项实包检查、482 项资源检查和 16 项分包挂载检查。
+Godot 编辑器对实际导出项目执行「从项目中检测」并保存原始配置，列出 191 个可禁用类。复核 282 个脚本、场景、JSON 等文本资源，对照 Godot 原生类文档确认 133 个类及其继承依赖须保留。恢复编辑器判为可禁用但仍被引用的 CheckBox 和 Script，最终配置启用 189 项类排除。构建使用原有模块参数，保留高级文本服务和 MSDF。类级模板增量编译耗时 10 分 34 秒，原始编辑器配置、依赖核对结果及日志存于 .tools/websize/engine/。
 
 | WASM | 原始字节 | gzip 6 | Brotli 5 |
 | --- | ---: | ---: | ---: |
 | 官方 | 37,700,666 | 9,436,629 | 7,747,498 |
 | 模块裁剪 | 22,690,575 | 6,813,615 | 5,768,275 |
+| 模块与类裁剪 | 19,161,969 | 5,864,671 | 5,045,740 |
 
-模板 ZIP SHA256 为 d2796cab365fe94b5387829c7369d1d41beaaf3b30d943077fc50e4d0ee1ecaf，WASM SHA256 为 8c9aa358c7c7a9eb464034b02ec37918ea894c10ae49d0854d0b459f355cdf76。源码、编译环境及模板均在 .tools 下。tools/web_rebuild_template.ps1 核对 Godot 与 emsdk 提交，用锁定的 SCons 参数编译，并输出 ZIP 和 WASM 两项 SHA-256。使用 -VerifyOnly 可以独立核验本地模板。合并后可在 Round4 Pages preview 手动运行时勾选 template_only，只构建并上传 magicstore-web-size-template 产物。两项哈希都匹配时自动写入缓存。预览构建先恢复缓存，未命中且配置了仓库变量 MAGICSTORE_WEB_TEMPLATE_RUN_ID 时从对应运行号下载已审阅产物。导出器用 ZIP 哈希验证来源，找不到可用的自编模板时采用官方模板。重新编译出现不同哈希时，先测新模板并复核两项哈希，再更新 toolchain.json 和对应运行号。模板工作流本分支未启动。
+测试音导出通过 24 项实包、482 项资源及 16 项分包挂载检查。Chromium 和 Firefox 各通过六项音频验收，音乐在分包下载后分别于 935 ms 与 897 ms 内达到 −60 dB。Chromium 的一次第二案恢复测试在「开始提问」点击后超时，游戏仍显示该按钮且控制台无错误。相同导出和存档单独复跑通过，Windows WebKit 也通过首案直接翻牌及第二案读档、等包和续翻。最终测试音版本在 Windows WebKit 的音频预检检出 AudioContext 为 undefined，回执在 .tools/websize/class-candidate/audio-webkit/audio.json。5 Mbps 等候、取消、自动进入工坊和清缓存留档通过。Chrome 逐图检查了标题、新建店铺及七个场景的原尺寸画面。状态及截图在 .tools/websize/class-candidate/。
+
+tools/web_engine_classes.gdbuild 保存类排除清单，scripts/dev/toolchain.json 锁定配置、ZIP 和 WASM 的 SHA-256。模板 ZIP 为 3895df47311e8ad7194475f14ba61affa3dba7b77f44b78f50d3fedc0ae16a28，WASM 为 9649654be485bfa19ec2db3b5d44ca0af709e76063afce5128629acd14580fb9。tools/web_rebuild_template.ps1 校验配置和源码，按锁定参数编译，统一 ZIP 的条目顺序与文件时间，输出 ZIP 和 WASM 哈希。不同条目顺序和时间戳的试验得到相同 ZIP，包内引擎文件逐字节一致。以正式脚本重建并复用已有 SCons 目标，ZIP 和 WASM 两项哈希均复现。-VerifyOnly 独立核对也通过，常规导出已确认使用该自编模板。引擎源码、编译环境及二进制均在 .tools 下。
+
+合并后可手动运行 Round4 Pages preview，勾选 template_only 构建并上传 magicstore-web-size-template 产物。两项哈希均匹配时写入缓存。预览构建先恢复缓存，未命中且配置仓库变量 MAGICSTORE_WEB_TEMPLATE_RUN_ID 时，从对应运行号下载已审阅的产物。导出器核对 ZIP 哈希，找不到可用的自编模板时采用官方模板。若独立编译产物的内容不同，先复验新模板，再更新 toolchain.json 和运行号。模板工作流与线上发布留给合并端。
 
 ## 改后复测
 
@@ -248,18 +253,18 @@ Quick（-Jobs 1）25 个目标通过、0 失败，Godot/Node 共 1,796 项检查
 
 | 项目 | 改前 | 改后 |
 | --- | ---: | ---: |
-| 封面中位数（秒） | 0.236 | 0.156 |
-| Godot 标题中位数（秒） | 28.499 | 15.150 |
-| 首个点击成功时刻中位数（秒） | 29.046 | 15.650 |
-| 首屏必需传输（字节） | 70,943,826 | 38,556,560 |
-| 全部传输中位数（字节） | 70,943,826 | 46,668,122 |
-| 整站原始文件（字节） | 104,490,769 | 84,093,008 |
+| 封面中位数（秒） | 0.236 | 0.144 |
+| Godot 标题中位数（秒） | 28.499 | 13.637 |
+| 首个点击成功时刻中位数（秒） | 29.046 | 14.086 |
+| 首屏必需传输（字节） | 70,943,826 | 37,607,829 |
+| 全部传输中位数（字节） | 70,943,826 | 37,607,829 |
+| 整站原始文件（字节） | 104,490,769 | 80,564,898 |
 | Cache Storage（字节） | 0 | 0 |
 | IndexedDB 浏览器估算（字节） | 73,728 | 73,728 |
 | IDBFS 文件记录 | 0 | 0 |
 | 已注册 Service Worker | 0 | 0 |
 
-封面低于 1 秒。标题距离 5 秒目标仍差约 10.15 秒，首屏传输距离 15 MB 仍差约 23.56 MB。核心包 gzip 约 31.11 MB，四套字体导入载荷约 22.93 MB，精简 WASM gzip 约 6.81 MB。合并清晰度改动后优先验证字体子集覆盖和中文排版，再重测首包与标题。改前采样时线上对应基线提交。并行分支推送后只读核查，线上构建仍为清晰度提交 3108b4c，公开元数据未列出哈希分包。改后线上复测留给合并发布。
+三次冷启动均可从标题正常点击。封面低于 1 秒。标题距离 5 秒目标仍差约 8.64 秒，首屏传输距离 15 MB 仍差约 22.61 MB。核心包 gzip 约 31.11 MB，四套字体导入载荷约 22.93 MB，精简 WASM gzip 约 5.86 MB。合并清晰度改动后优先验证字体子集覆盖和中文排版，再重测首包与标题。改前采样时线上对应基线提交。并行分支推送后只读核查，线上构建仍为清晰度提交 3108b4c，公开元数据未列出哈希分包。改后线上复测留给合并发布。本地冷启动的三次截图与回执在 .tools/websize/class-final-50Mbps/。
 
 ### 改后站点文件
 
@@ -267,37 +272,37 @@ Quick（-Jobs 1）25 个目标通过、0 失败，Godot/Node 共 1,796 项检查
 | --- | ---: | ---: | ---: |
 | .nojekyll | 0 | 20 | 1 |
 | boot.js | 5,411 | 1,952 | 1,819 |
-| build-info.json | 5,580 | 2,034 | 1,870 |
+| build-info.json | 5,580 | 2,035 | 1,861 |
 | capsule_1200x630.png | 1,388,799 | 1,388,909 | 1,388,807 |
-| core-5926de0617052bc10840.pck | 32,571,216 | 31,112,757 | 31,039,565 |
+| core-4e5a5017d2b0e0dd81b7.pck | 32,571,472 | 31,112,968 | 31,039,624 |
 | favicon-180.png | 13,627 | 13,559 | 13,591 |
 | favicon-32.png | 1,780 | 1,803 | 1,784 |
 | favicon-512.png | 40,398 | 39,543 | 39,928 |
 | index.audio.position.worklet.js | 2,973 | 1,167 | 1,102 |
 | index.audio.worklet.js | 7,298 | 2,204 | 2,104 |
-| index.html | 4,300 | 2,128 | 1,899 |
+| index.html | 4,300 | 2,130 | 1,901 |
 | index.js | 279,363 | 72,050 | 68,687 |
 | index.png | 21,443 | 19,338 | 19,636 |
-| index.wasm | 22,690,575 | 6,813,615 | 5,768,275 |
+| index.wasm | 19,161,969 | 5,864,671 | 5,045,740 |
 | licenses/GODOT-COPYRIGHT.txt | 102,157 | 29,821 | 27,970 |
 | licenses/GODOT-LICENSE.txt | 1,169 | 710 | 666 |
 | licenses/KENNEY-LICENSE.txt | 574 | 336 | 296 |
-| licenses/LongCang-OFL.md | 4,389 | 1,961 | 1,790 |
 | licenses/LXGWWenKai-OFL.txt | 5,265 | 2,338 | 2,161 |
+| licenses/LongCang-OFL.md | 4,389 | 1,961 | 1,790 |
 | licenses/MidnightNumeric-OFL.txt | 5,171 | 2,292 | 2,117 |
-| licenses/third-party.md | 22,639 | 10,447 | 9,452 |
 | licenses/ZhiMangXing-OFL.md | 4,396 | 1,971 | 1,799 |
+| licenses/third-party.md | 22,879 | 10,576 | 9,569 |
 | loading-small.webp | 106,516 | 106,569 | 106,521 |
 | loading.woff2 | 24,584 | 24,612 | 24,583 |
 | loading_1920x1080.webp | 376,764 | 376,897 | 376,769 |
 | oracle-d1a2d52c389c56e8c876.pck | 16,346,204 | 16,322,040 | 16,323,765 |
 | square_1024.png | 1,759,445 | 1,758,814 | 1,759,453 |
 | wheel-focus.js | 976 | 456 | 408 |
-| world-c4e7d97958fdaf4d4316.pck | 8,299,996 | 8,111,356 | 8,110,327 |
+| world-9476f3427024b305090a.pck | 8,299,996 | 8,111,359 | 8,110,323 |
 
 ### 改后 PCK 目录与最大资源
 
-核心包、世界包、塔罗包的完整路径、目录小计和压缩尺寸见 .tools/websize/final-chrome/sizes.json。字体和首案牌面随核心包，其余 73 张塔罗牌随塔罗包；工坊、商店、柜子、店外和采集资源在世界包。实测构建为无音乐版本。改前改后的音乐差异另见本地合成测试音验收。
+核心包、世界包、塔罗包的完整路径、目录小计和压缩尺寸见 .tools/websize/class-final-50Mbps/sizes.json。字体和首案牌面随核心包，其余 73 张塔罗牌随塔罗包；工坊、商店、柜子、店外和采集资源在世界包。实测构建为无音乐版本。改前改后的音乐差异另见本地合成测试音验收。
 
 | 归属包 | 源目录（按每包载荷顺序） | 字节 |
 | --- | --- | ---: |
@@ -307,7 +312,7 @@ Quick（-Jobs 1）25 个目标通过、0 失败，Godot/Node 共 1,796 项检查
 | core | assets/generated_scenes/runtime | 911,566 |
 | core | assets/portraits | 813,247 |
 | core | data/cases | 682,617 |
-| core | scripts/ui | 377,661 |
+| core | scripts/ui | 377,849 |
 | core | scripts/divination | 374,252 |
 | core | assets/audio | 271,081 |
 | core | scripts/people | 264,610 |
@@ -322,7 +327,7 @@ Quick（-Jobs 1）25 个目标通过、0 失败，Godot/Node 共 1,796 项检查
 | core | data/learning | 46,701 |
 | core | data | 46,313 |
 | core | scripts/story | 40,103 |
-| core | .godot | 34,232 |
+| core | .godot | 34,272 |
 | core | scripts/presentation | 30,236 |
 | core | scripts/save | 27,723 |
 | core | data/story | 24,228 |
@@ -383,10 +388,10 @@ Quick（-Jobs 1）25 个目标通过、0 失败，Godot/Node 共 1,796 项检查
 
 ## 并行分支说明
 
-本分支从 c5dadf3 开始，以最新拉取的 origin/codex/round4（70b7eb9）比较。下面是分支改动的清单，共 166 个文件。清晰度工作保留给第一台电脑统一合并。
+本分支从 c5dadf3 开始，以最新拉取的 origin/codex/round4（70b7eb9）比较。下面是分支改动的清单，共 167 个文件。清晰度工作保留给第一台电脑统一合并。
 
 - 清晰度同时改到 125 个贴图 .import。以本分支的压缩模式和质量配合清晰度分支的 mipmaps，保留其 MSDF 与字体导入设置。scripts/ui/main.gd 与 scripts/ui/case_board.gd 同时包含两边改动，合并时保留清晰度的布局、字号和倍率，以及本分支的分包等候、失效请求和塔罗按需加载。docs/features.md 与 tests/suites/map.json 合并两边新增内容。
-- 结局分支若改动 main.gd 或新增结局入口，合并时一并核对存档切换、场景恢复及结局资源归包。Web 分支没有直接改动 data/story 或结局页。新增图像如采用运行时动态路径，需在最终包中逐项检查。
+- 结局分支若改动 main.gd 或新增结局入口，合并时一并核对存档切换、场景恢复及结局资源归包。Web 分支没有直接改动 data/story 或结局页。合并后复查 tools/web_engine_classes.gdbuild 所禁用的类型，覆盖结局新场景和清晰度新增的控件。对运行时以动态路径载入的新图逐项检查归包。
 - 本分支留给合并端的验证包括 Standard、Full（含 -Test）、在线改后复测、清晰度和结局合并回归，以及在音频可用的 WebKit、iPhone 静音键和蓝牙耳机上的测试。有授权音乐密钥时试听正式曲目，补齐来源素材后重测 Shop UI 的 C7 项。
 
 `git diff --name-only origin/codex/round4...HEAD`
@@ -547,6 +552,7 @@ tests/web/web_startup_acceptance.py
 tools/merge_pages.py
 tools/web_build.py
 tools/web_cover.py
+tools/web_engine_classes.gdbuild
 tools/web_engine_template.py
 tools/web_pack_music.py
 tools/web_pack_split.py

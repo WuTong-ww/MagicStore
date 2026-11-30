@@ -2,7 +2,7 @@ name: Round4 Pages preview
 on:
   push:
     branches: [codex/round4]
-    paths: ['scripts/**', 'scenes/**', 'themes/**', 'shaders/**', 'data/**', 'assets/**', 'web/**', 'build-sources/**', 'tools/web_*.py', 'scripts/dev/export-web.ps1', 'scripts/dev/toolchain.json', 'tools/art/cover_provenance.py', 'tools/merge_pages.py', '.github/workflows/round4-pages.yml', 'project.godot', 'docs/third-party.md']
+    paths: ['scripts/**', 'scenes/**', 'themes/**', 'shaders/**', 'data/**', 'assets/**', 'web/**', 'build-sources/**', 'tools/web_*.py', 'tools/web_engine_classes.gdbuild', 'tools/web_rebuild_template.ps1', 'scripts/dev/export-web.ps1', 'scripts/dev/toolchain.json', 'tools/art/cover_provenance.py', 'tools/merge_pages.py', '.github/workflows/round4-pages.yml', 'project.godot', 'docs/third-party.md']
   workflow_dispatch:
     inputs:
       template_only:
