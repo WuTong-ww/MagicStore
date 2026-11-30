@@ -99,6 +99,12 @@ Chrome 用独立存档实际点击读晨信、接客、三问、翻三张牌，�
 
 Quick 首轮在第 3 个目标遇到矮窗卡牌落点在滚动窗外，依 fail-fast 退出（2 个目标通过，1 个目标失败，428 项检查）。调整按真实滚动暴露目标的夹具后，两日真实点击专项 796 项断言通过。该次旧进程退树仍有一条引擎错误，修正后退树专项 4 项通过。图形标题 164 项、图形制作名单 184 项及货架 38 项通过。依用户指示使用已有验收推送，Standard 与 Full 未执行。
 
+最终 `shop_ui.gd` 以实际 Windows Compatibility 渲染通过 1,972 项、零失败，产出 30 张图。前台截图为 `.tools/c-ui-captures/front-1280.png`（1280×720）和 `.tools/c-ui-captures/front-1920.png`（1920×1080）。
+
+`f22f935` 与 `3108b4c` 已普通推送至 `codex/round4`。构建与部署均成功。线上 `build-info.json` 确认实际运行 `3108b4c37ccfe3e754731558eae3f858b3796289`，Godot 4.6.3，来源工作树干净。[预览部署](https://github.com/WuTong-ww/MagicStore/actions/runs/46470507860)
+
+在线 Chrome 新建独立存档进入前台，查看窗口模式 1024×528 CSS 与 Chrome 全屏 1280×720 CSS，DPR 均为 1.5。两次画布分别为 1536×792 和 1920×1080 物理像素，顶栏、手账与操作文字均可见。浏览器未记录脚本异常或控制台错误。窗口状态、物理尺寸、截图路径和 SHA256 保存在 `docs/screenshots/round4/crisp/preview-verification.json`。[试玩预览](https://wutong-ww.github.io/MagicStore/preview/)
+
 ## 待确认与已知未完成
 
-原生 `shop_ui` 最终固定窗口复验结果及线上窗口／全屏确认在发布后补记。首屏 MSDF 的耗时和内存增量保留于上表。
+本任务的实现、取证与发布验收已完成。首屏 MSDF 的耗时和内存增量保留于上表。
