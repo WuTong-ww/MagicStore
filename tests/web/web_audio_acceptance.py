@@ -99,6 +99,15 @@ def audio_gameplay(page, result):
         click(page, "Navigate_" + page_name)
         wait_until(page, f"q.screen === '{page_name}'")
     result["steps"]["visited_screens"] = ["exterior","inventory","workshop","market","gathering","front"]
+    wait_until(page, "q.music_track_id === 'sheep' && q.music_peak_db > -60")
+    page.evaluate("""() => {
+      window.musicDuringEntry=[];
+      const q=window.magicStoreWebQA;
+      window.recordMusicEntry=setInterval(() => {
+        q.sample();
+        window.musicDuringEntry.push([q.music_track_id,q.music_peak_db]);
+      },50);
+    }""")
     click(page, "DrawerBookmark")
     click(page, "DrawerBookmark")
     if snapshot(page, "FrontPrimaryPaper")["x"] < 0:
@@ -107,7 +116,10 @@ def audio_gameplay(page, result):
     wait_until(page, "q.screen === 'consultation' && q.music_track_id === 'sheep'")
     result["steps"]["visited_screens"].append("consultation")
     assert snapshot(page)["music_peak_db"] > -60
-    result["steps"]["continued_from_front_to_consultation"] = first["music_track_id"] == "sheep"
+    samples = page.evaluate("() => {clearInterval(window.recordMusicEntry); return window.musicDuringEntry;}")
+    assert first["music_track_id"] == "sheep" and samples
+    assert all(track == "sheep" and peak > -60 for track, peak in samples), samples
+    result["steps"]["continuous_music_samples"] = len(samples)
     if snapshot(page, "DismissCaseGuide")["x"] >= 0:
         click(page, "DismissCaseGuide")
     click(page, "CaseFlowPrimary")
@@ -135,6 +147,7 @@ def audio_gameplay(page, result):
     click(page, "CaseFlowPrimary")
     click(page, "CaseAdvicePaper_0")
     click(page, "CaseFlowPrimary")
+    wait_until(page, "q.case_phase === 'closed'")
     result["steps"]["case_closed_with_mouse"] = True
 
 
@@ -155,7 +168,10 @@ def settings_roundtrip(page, url, result):
     open_door(page,url)
     click(page,"TitleMenu_continue")
     click(page,"LoadSelectedSave")
-    wait_until(page,"q.screen==='front'")
+    page.wait_for_function("""() => {
+      const q=window.magicStoreWebQA; q.sample('TitleMenu_new');
+      return q.screen==='front' && q.x<0;
+    }""",timeout=15000)
     persisted = snapshot(page)
     for key in ("music_volume","sfx_volume"):
         assert abs(persisted[key] - changed[key]) < 0.001, f"{key} did not persist"

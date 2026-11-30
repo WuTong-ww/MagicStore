@@ -91,6 +91,11 @@ func is_ready(id: String) -> bool:
 	return not _states.has(id) or _states[id] == "ready"
 
 
+func cancel_wait() -> void:
+	if not _waiting.is_empty():
+		_dismiss()
+
+
 func pending_pack() -> String:
 	return _waiting
 

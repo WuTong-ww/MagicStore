@@ -4,16 +4,22 @@ on:
     branches: [codex/round4]
     paths: ['scripts/**', 'scenes/**', 'themes/**', 'shaders/**', 'data/**', 'assets/**', 'web/**', 'build-sources/**', 'tools/web_*.py', 'scripts/dev/export-web.ps1', 'scripts/dev/toolchain.json', 'tools/art/cover_provenance.py', 'tools/merge_pages.py', '.github/workflows/round4-pages.yml', 'project.godot', 'docs/third-party.md']
   workflow_dispatch:
+    inputs:
+      template_only:
+        description: Build the slim Web template artifact without publishing
+        type: boolean
+        default: false
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 concurrency:
-  group: magicstore-pages-root-and-preview
+  group: ${{ inputs.template_only && 'magicstore-web-template' || 'magicstore-pages-root-and-preview' }}
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref == 'refs/heads/codex/round4'
+    if: github.ref == 'refs/heads/codex/round4' && !inputs.template_only
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -26,7 +32,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python -m pip install fonttools==4.60.2 brotli==1.1.0 cryptography==46.0.3 Pillow==12.0.0
+      - run: python -m pip install fonttools==4.60.2 brotli==1.1.0 cryptography==46.0.3
       - name: Set up Vorbis encoder
         run: |
           if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
@@ -52,10 +58,20 @@ jobs:
       - name: Install pinned standard Godot and single-thread template
         run: ./scripts/dev/bootstrap.ps1 -WithWebExportTemplates
       - name: Restore verified slim Web template when cached
+        id: slim_template_cache
         uses: actions/cache/restore@v4
         with:
           path: .tools/templates/web_size_release.zip
           key: magicstore-web-size-${{ hashFiles('scripts/dev/toolchain.json') }}
+      - name: Download the reviewed template artifact after a cache miss
+        if: steps.slim_template_cache.outputs.cache-hit != 'true' && vars.MAGICSTORE_WEB_TEMPLATE_RUN_ID != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: magicstore-web-size-template
+          path: .tools/templates
+          run-id: ${{ vars.MAGICSTORE_WEB_TEMPLATE_RUN_ID }}
+          github-token: ${{ github.token }}
       - name: Build only the selected public channel
         id: channel
         run: |
@@ -73,6 +89,35 @@ jobs:
           path: .tools/pages-combined
           retention-days: 90
           include-hidden-files: true
+  slim_template:
+    if: github.ref == 'refs/heads/codex/round4' && inputs.template_only
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Compile the locked Godot Web template
+        id: rebuild
+        shell: pwsh
+        run: ./tools/web_rebuild_template.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magicstore-web-size-template
+          path: .tools/templates/web_size_release.zip
+          if-no-files-found: error
+          retention-days: 90
+      - name: Save the template only if it matches both locks
+        if: steps.rebuild.outputs.matches_lock == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .tools/templates/web_size_release.zip
+          key: magicstore-web-size-${{ hashFiles('scripts/dev/toolchain.json') }}
   deploy:
     needs: build
     runs-on: ubuntu-latest

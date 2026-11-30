@@ -353,6 +353,7 @@ func _web_ui(flag: String) -> bool:
 	return web_ui_enabled and bool(_performance_ui.get(flag,false))
 
 func _after_world(action: Callable) -> void:
+	_web_packs.cancel_wait()
 	if await _web_packs.wait_for("world") and is_inside_tree() and not _closing:
 		action.call()
 
@@ -369,6 +370,8 @@ func show_screen(which: String, silent_motion: bool = false) -> void:
 		if which not in ["front","consultation"] or not guest_id in ["","npc_lin"]:
 			_after_world(show_screen.bind(which,silent_motion))
 			return
+	if _web_packs != null:
+		_web_packs.cancel_wait()
 	var perf_started := Perf.begin()
 	var perf_input := Perf.input_begin()
 	var previous := current_screen if is_instance_valid(screen) else ""
@@ -440,7 +443,8 @@ func _prewarm_next_guest_portrait() -> void:
 		guest = GameState.divination_view().get("guest",{})
 	else:
 		guest = GameState.next_guest_portrait_view()
-	if not guest.is_empty(): _page_cache.consultation.prepare_guest_portrait(guest)
+	if not guest.is_empty() and (_web_packs == null or _web_packs.is_ready("world") or guest.get("npc_id") == "npc_lin"):
+		_page_cache.consultation.prepare_guest_portrait(guest)
 	Perf.record("prepare","next_guest_portrait",started)
 
 func _refresh() -> void:
@@ -504,6 +508,8 @@ func run_action(action_type: String, extra: Dictionary = {}, command_id: String 
 	if busy or _closing:
 		return {"success": false, "error_code": "BUSY", "message": "正在处理，请稍候。"}
 	busy = true
+	if _web_packs != null and action_type in ["new_game","load_game"]:
+		_web_packs.cancel_wait()
 	cancel_button.visible = action_type == "talk"
 	open_button.disabled = true
 	var action: Dictionary = extra.duplicate(true)

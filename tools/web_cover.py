@@ -56,17 +56,28 @@ def shell_values(shell, variant, root=ROOT):
     return shell
 
 
-def _small_cover(output):
-    from PIL import Image
+def thumbnail_metadata_valid(value):
+    if type(value) is not dict or set(value) != {"version", "source_sha256", "thumbnail_sha256"}:
+        return False
+    if type(value["version"]) is not int or value["version"] != 1:
+        return False
+    return all(type(value[key]) is str and re.fullmatch(r"[0-9a-f]{64}", value[key])
+               for key in ("source_sha256", "thumbnail_sha256"))
 
+
+def _small_cover(output, root):
     source = Path(output) / "loading_1920x1080.webp"
-    target = Path(output) / "loading-small.webp"
-    with Image.open(source) as original:
-        image = original.convert("RGB")
-        image.thumbnail((960, 540), Image.Resampling.LANCZOS)
-        image.save(target, "WEBP", quality=80, method=6)
-    if target.stat().st_size > 150_000:
-        raise ValueError("Initial cover exceeds 150 KB")
+    thumbnail = root / "web/loading-small.webp"
+    metadata = json.loads((root / "web/cover-thumbnail.json").read_text(encoding="utf-8"))
+    if not thumbnail_metadata_valid(metadata):
+        raise ValueError("Invalid loading thumbnail metadata")
+    encoded = thumbnail.read_bytes()
+    if len(encoded) > 150_000 or encoded[:4] != b"RIFF" or encoded[8:12] != b"WEBP":
+        raise ValueError("Invalid loading thumbnail or exceeds 150 KB")
+    if (hashlib.sha256(source.read_bytes()).hexdigest() != metadata["source_sha256"]
+            or hashlib.sha256(encoded).hexdigest() != metadata["thumbnail_sha256"]):
+        raise ValueError("Loading thumbnail does not match the reviewed cover variant")
+    (Path(output) / thumbnail.name).write_bytes(encoded)
 
 
 def copy_public_files(output, root=ROOT):
@@ -79,4 +90,4 @@ def copy_public_files(output, root=ROOT):
         if hashlib.sha256(source.read_bytes()).hexdigest() != registered[name]["sha256"]:
             raise ValueError("Public cover source checksum mismatch: " + name)
         shutil.copy2(source, Path(output) / source.name)
-    _small_cover(output)
+    _small_cover(output, root)

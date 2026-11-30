@@ -69,7 +69,6 @@ func _sample(args: Array) -> void:
 	var dimensions := root.get_visible_rect().size
 	if control.get_viewport() != root:
 		points = control.get_screen_transform()
-		dimensions = Vector2(root.size)
 	var center := points * (control.size * 0.5)
 	_report.x = float(bounds.left) + center.x * float(bounds.width) / dimensions.x
 	_report.y = float(bounds.top) + center.y * float(bounds.height) / dimensions.y

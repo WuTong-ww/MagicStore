@@ -146,7 +146,7 @@ def build(variant='preview',baseline=False,music=False,attempt='',fixture_music=
             # Never copy an import sidecar for an omitted original.
             if path.suffix=='.import' and excluded(Path(str(rel)[:-7]),not baseline,refs,music_paths): continue
             dest=stage/rel; dest.parent.mkdir(parents=True,exist_ok=True); shutil.copy2(str(path),str(dest)); copied+=1
-    if with_music and not baseline:
+    if with_music and not baseline and variant == 'preview':
         web_pack_music.prepare_music(stage,area,music_paths,fixture_music)
     project=(ROOT/'project.godot').read_text(encoding='utf8')
     if not baseline:
