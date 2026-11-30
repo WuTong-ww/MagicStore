@@ -1,6 +1,7 @@
 """Browser acceptance for the preview audio hooks and delayed resource packs."""
 import argparse
 from collections import Counter
+from contextlib import suppress
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -8,7 +9,7 @@ from pathlib import Path
 import re
 from threading import Thread
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
 
 SAMPLE = """
@@ -244,8 +245,10 @@ def run_engine(engine, options, url, output, name, title_only):
         result["passed"] = False
         result["failure"] = str(error).splitlines()[0]
         result["errors"] = dict(errors)
-        result["last_sample"] = snapshot(page)
-        page.screenshot(path=output / f"{name}-failure.png")
+        with suppress(PlaywrightError):
+            result["last_sample"] = snapshot(page)
+        with suppress(PlaywrightError):
+            page.screenshot(path=output / f"{name}-failure.png", timeout=5000)
     finally:
         browser.close()
     return result
