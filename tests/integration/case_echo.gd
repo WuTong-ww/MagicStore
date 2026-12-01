@@ -68,17 +68,34 @@ func run() -> void:
 	var early: Dictionary = await game.execute_action_async({"type":"set_free_question","action_id":Echo.receipt_id(closed,visit_id),"enabled":game.free_question_enabled(),"review_visit_id":visit_id})
 	check(not early.success and game.snapshot()==closed,"a reveal receipt cannot be forged before the matching letter")
 	boundary_projections(closed,visit_id)
-	await act("end_visit")
-	# Supported mode switch advances to the next opening without manufacturing
-	# finished guests. The complete day-one click path has its own UI test.
-	game.daily_loop_config.enabled = false
-	await act("next_day")
-	game.daily_loop_config.enabled = true
-	await act("read_morning_letters")
+	if not (await act("end_visit")).success:
+		finish()
+		return
+	var day: Dictionary = game.daily_loop_view()
+	for remaining: int in range(int(day.total)-int(day.completed)):
+		if not (await act("next_customer")).success or not (await act("end_visit")).success:
+			finish()
+			return
+	if not (await act("close_shop")).success:
+		finish()
+		return
+	check(not Echo.review_available(game.snapshot(),visit_id),"the night ledger still waits for the next morning")
+	if not (await act("next_day")).success:
+		finish()
+		return
 	var delivered: Dictionary = game.snapshot()
-	check(Echo.review_available(delivered,visit_id) and not Echo.is_revealed(delivered,visit_id),"saved next-morning report enables an optional review")
-	var letters: Array = game.daily_loop_view().letters.filter(func(row: Dictionary) -> bool: return row.get("visit_id")==visit_id)
-	check(letters.size()==1 and letters[0].text==delivered.divination.cases[visit_id].event.feedback.report.text,"morning letter retains the original report and identifies its notebook page")
+	var morning: Dictionary = game.daily_loop_view()
+	check(morning.phase=="morning" and morning.day==2,"normal day one close opens the second morning")
+	var report: Dictionary = delivered.divination.cases[visit_id].event.feedback.report
+	var letters: Array = morning.letters.filter(func(row: Dictionary) -> bool: return row.get("visit_id")==visit_id)
+	check(not report.is_empty() and letters.size()==1 and letters[0].text==report.text,"the unopened day two inbox already contains Lin's saved report")
+	check(Echo.review_available(delivered,visit_id) and not Echo.is_revealed(delivered,visit_id),"the matching morning letter allows the player to reveal the original result")
+	check(morning.today.pending_letters==0,"the delivered report is no longer counted as pending")
+	if report.is_empty():
+		var event: Dictionary = delivered.divination.cases[visit_id].event
+		printerr("Lin report timing: current=%s due=%s feedback=%s available=%s" % [delivered.clock_minutes,event.due_at,event.feedback.mode,event.feedback.available_at])
+		finish()
+		return
 	var command := {"type":"set_free_question","action_id":Echo.receipt_id(delivered,visit_id),"enabled":game.free_question_enabled(),"review_visit_id":visit_id}
 	var file_hash := FileAccess.get_sha256(saves._path(delivered.save_id))
 	saves.fail_next_write = true
@@ -86,6 +103,7 @@ func run() -> void:
 	check(not failed.success and game.snapshot()==delivered and FileAccess.get_sha256(saves._path(delivered.save_id))==file_hash,"failed reveal save leaves letters, result visibility, memory and bytes unchanged")
 	var result: Dictionary = await game.execute_action_async(command)
 	check(result.success and Echo.is_revealed(game.snapshot(),visit_id),"successful no-op preference action persists the reveal receipt")
+	check(game.daily_loop_view().phase=="morning","the player can reveal the result before opening for customers")
 	var revealed := Echo.public_view(game.snapshot(),visit_id,definitions)
 	check(revealed.revealed and revealed.lamps==closed.divination.cases[visit_id].stars and revealed.rows.size()==3,"revealed lamps match the original saved stars")
 	var definition: Dictionary = Schema.definition_for_board(closed.divination.cases[visit_id].board,definitions)
@@ -96,6 +114,10 @@ func run() -> void:
 	var committed: Dictionary = game.snapshot()
 	var replay: Dictionary = await game.execute_action_async(command)
 	check(replay.success and replay.get("replayed",false) and game.snapshot()==committed,"repeat review cannot settle income, reputation or actions again")
+	await act("read_morning_letters")
+	check(game.snapshot().divination.cases[visit_id].event.feedback.report==report,"acknowledging morning mail keeps the delivered report and timestamp")
+	var memories: Array = game.snapshot().people.profiles.npc_lin.memories.filter(func(row: Dictionary) -> bool: return row.get("source_id")==report.feedback_id)
+	check(memories.size()==1,"opening for customers never duplicates the morning feedback memory")
 	await act("load_game",{"save_id":committed.save_id})
 	check(Echo.is_revealed(game.snapshot(),visit_id) and Echo.public_view(game.snapshot(),visit_id,definitions).rows==revealed.rows,"reload preserves reveal state and the exact notebook result")
 	var archived: Dictionary = committed.duplicate(true)

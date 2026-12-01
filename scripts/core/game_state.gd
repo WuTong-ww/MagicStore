@@ -1230,6 +1230,8 @@ func _next_day(action: Dictionary) -> Dictionary:
 			return _fail(story_result.get("error_code","STORY_INVALID"),story_result.get("message",""))
 		if not _plan_daily(candidate):
 			return _case_failure()
+		# Morning displays saved event reports while the read receipt is still pending.
+		DailyLoop.deliver_letters(candidate,_divination.data)
 	return _commit(candidate, action, "已进入下一天，已处理到期的案例事项。", {},presentation_events)
 
 func _candidate_visit(candidate: Dictionary) -> Dictionary:

@@ -218,6 +218,12 @@ func _ready() -> void:
 	performance_probe = Perf.new()
 	performance_probe.host = self
 	add_child(performance_probe)
+	if OS.has_feature("web"):
+		_signal_first_web_frame()
+
+func _signal_first_web_frame() -> void:
+	await RenderingServer.frame_post_draw
+	JavaScriptBridge.eval("window.MagicStoreBoot?.firstFrame?.()", true)
 
 func _exit_tree() -> void:
 	_web_wheel_pointer.detach()

@@ -136,28 +136,38 @@ static func finish(state: Dictionary, visit: Dictionary) -> void:
 		loop.cursor = int(loop.cursor)+1
 		loop.active_arrival_id = ""
 
-static func read_letters(state: Dictionary, data: Dictionary, config: Dictionary) -> Array:
+static func deliver_letters(state: Dictionary, data: Dictionary) -> Array:
 	var letters: Array = []
 	var cases: Array = state.divination.cases.values()
 	cases.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return str(a.visit_id) < str(b.visit_id))
 	for case: Dictionary in cases:
 		if not Echo.letter_ready(state,str(case.visit_id)):
 			continue
-		if not Events.can_report(case.get("event",{}),int(state.clock_minutes)):
-			continue
-		var original: Dictionary = {}
-		for visit: Dictionary in state.visits:
-			if visit.visit_id == case.visit_id:
-				original = visit
-		if original.is_empty() or original.phase != "ended":
-			continue
-		var report := Events.disclose(state,case,original,data.economy,data.cases[case.case_id].event)
+		var event: Dictionary = case.get("event",{})
+		var report: Dictionary = event.get("feedback",{}).get("report",{})
 		if report.is_empty():
-			continue
-		var name: String = state.people.profiles[case.npc_id].name
-		letters.append({"name":name,"text":report.text,"event_id":report.event_id,"feedback_id":report.feedback_id})
-		Memory.record(state.people,case.npc_id,{"memory_id":"memory_"+str(report.feedback_id),"visit_id":original.visit_id,
-			"topic_id":"feedback_"+str(report.event_id),"kind":"feedback","audience":"both","text":str(report.text).left(500),"source_id":report.feedback_id})
+			if not Events.can_report(event,int(state.clock_minutes)):
+				continue
+			var original: Dictionary = {}
+			for visit: Dictionary in state.visits:
+				if visit.visit_id == case.visit_id:
+					original = visit
+					break
+			if original.is_empty() or original.phase != "ended":
+				continue
+			report = Events.disclose(state,case,original,data.economy,data.cases[case.case_id].event)
+			if report.is_empty():
+				continue
+			Memory.record(state.people,case.npc_id,{"memory_id":"memory_"+str(report.feedback_id),"visit_id":original.visit_id,
+				"topic_id":"feedback_"+str(report.event_id),"kind":"feedback","audience":"both","text":str(report.text).left(500),"source_id":report.feedback_id})
+		if int(report.at)/1440 == int(state.daily_loop.day):
+			var name: String = state.people.profiles[case.npc_id].name
+			letters.append({"name":name,"text":report.text,"event_id":report.event_id,"feedback_id":report.feedback_id})
+	return letters
+
+static func read_letters(state: Dictionary, data: Dictionary, config: Dictionary) -> Array:
+	# An older save can already be at morning before delivery was part of next_day.
+	var letters := deliver_letters(state,data)
 	letters.append({"name":config.copy.preview_name,"text":config.copy.case_preview})
 	state.daily_loop.letters = letters
 	return letters

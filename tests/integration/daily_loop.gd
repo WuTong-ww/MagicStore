@@ -132,12 +132,15 @@ func daily_flow() -> void:
 	var closed: Dictionary = game.snapshot()
 	check((await act("load_game",{"save_id":closed.save_id})).success and game.snapshot() == closed,"closing summary survives an exact reload")
 	await retry("next_day")
-	check(game.daily_loop_view().phase == "morning" and game.daily_loop_view().day == 2 and game.daily_loop_view().letters.is_empty(),"next morning hides undisclosed replies before reading")
-	var actual: Dictionary = game.state.divination.cases[first_visit].event
-	check(not JSON.stringify(game.daily_loop_view()).contains(actual.actual_action) and not JSON.stringify(game.daily_loop_view()).contains("world_facts"),"morning view does not leak the hidden outcome or world facts")
+	var morning: Dictionary = game.daily_loop_view()
+	var delivered: Dictionary = game.state.divination.cases[first_visit].event.feedback.report
+	check(morning.phase == "morning" and morning.day == 2 and not delivered.is_empty(),"next day saves due replies before acknowledging the morning")
+	check(morning.letters.any(func(letter: Dictionary) -> bool: return letter.get("event_id")==first_event and letter.text==delivered.get("text","")),"the opening inbox shows the original disclosed text")
+	var public_letters := JSON.stringify(morning.letters)
+	check(not public_letters.contains("\"actual_action\"") and not public_letters.contains("\"world_facts\""),"morning view does not expose internal outcome fields or world facts")
 	await retry("read_morning_letters")
 	var report: Dictionary = game.state.divination.cases[first_visit].event.feedback.report
-	check(not report.is_empty() and report.event_id == first_event,"morning read discloses the original event through G3")
+	check(not report.is_empty() and report.event_id == first_event and report == delivered,"acknowledging the morning preserves the original report")
 	check(game.daily_loop_view().letters.any(func(letter: Dictionary) -> bool: return letter.name == "林照晚" and letter.text == report.text),"public letter contains only the original disclosed report")
 	check(game.state.people.feedback_jobs.is_empty() and game.state.people.arrivals.values().all(func(row: Dictionary) -> bool: return row.source != "feedback"),"mail never manufactures a physical feedback arrival")
 	var memories: Array = game.state.people.profiles.npc_lin.memories.filter(func(row: Dictionary) -> bool: return row.get("source_id") == report.feedback_id)

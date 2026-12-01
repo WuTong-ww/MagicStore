@@ -14,7 +14,7 @@
     * { box-sizing:border-box; }
     html,body { margin:0; width:100%; height:100%; overflow:hidden; background:$R4_BACKGROUND_COLOR; }
     #canvas { display:block; width:100%; height:100%; outline:none; }
-    #loading { position:fixed; inset:0; color:$R4_TEXT_COLOR; font:$R4_FONT_PXpx/1.7 MidnightLoading,serif; }
+    #loading { position:fixed; inset:0; z-index:1; color:$R4_TEXT_COLOR; font:$R4_FONT_PXpx/1.7 MidnightLoading,serif; }
     #loading-cover { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:$R4_OBJECT_POSITION; }
     #paper { position:absolute; left:50%; bottom:$R4_BOTTOM_VHvh; transform:translateX(-50%); width:min($R4_PANEL_WIDTH_PXpx,calc(100% - $R4_EDGE_PXpx - $R4_EDGE_PXpx)); padding:$R4_EDGE_PXpx; background:color-mix(in srgb,$R4_BACKGROUND_COLOR $R4_PAPER_OPACITY_PERCENT%,transparent); text-shadow:0 1px 3px $R4_BACKGROUND_COLOR,0 0 6px $R4_BACKGROUND_COLOR; }
     @media (max-height:$R4_SHORT_HEIGHT_PXpx) { #paper { bottom:$R4_EDGE_PXpx; } }
@@ -26,11 +26,12 @@
     progress::-webkit-progress-bar { background:$R4_TRACK_COLOR; }
     progress::-webkit-progress-value { background:$R4_FILL_COLOR; }
     progress::-moz-progress-bar { background:$R4_FILL_COLOR; }
-    progress:indeterminate { background:linear-gradient(90deg,$R4_TRACK_COLOR 35%,$R4_FILL_COLOR 50%,$R4_TRACK_COLOR 65%); background-size:200% 100%; animation:progress-loading 1.3s linear infinite; }
-    progress:indeterminate::-webkit-progress-bar { background:transparent; }
-    progress:indeterminate::-moz-progress-bar { background:transparent; }
-    @keyframes progress-loading { from { background-position:100% 0; } to { background-position:-100% 0; } }
-    @media (prefers-reduced-motion:reduce) { progress:indeterminate { animation:none; background-position:50% 0; } }
+    #progress-strip { position:relative; overflow:hidden; }
+    #progress-activity { display:none; position:absolute; inset:0; background:$R4_TRACK_COLOR; pointer-events:none; }
+    progress:indeterminate:not([hidden]) + #progress-activity { display:block; }
+    #progress-activity::after { content:""; position:absolute; inset:0 auto 0 0; width:40%; background:$R4_FILL_COLOR; will-change:transform; animation:progress-loading 1.3s linear infinite; }
+    @keyframes progress-loading { from { transform:translateX(-100%); } to { transform:translateX(250%); } }
+    @media (prefers-reduced-motion:reduce) { #progress-activity::after { animation:none; transform:translateX(75%); } }
     button { font:inherit; color:$R4_BACKGROUND_COLOR; background:$R4_TRACK_COLOR; padding:8px 24px; border:0; cursor:pointer; }
     button:focus-visible { outline:2px solid $R4_TEXT_COLOR; outline-offset:4px; }
     [hidden] { display:none!important; }
@@ -47,7 +48,10 @@
       <h1>$R3_NOTE_TITLE</h1>
       <p>$R3_NOTE</p>
       <p id="status">$R3_LOADING</p>
-      <progress id="progress" aria-label="$R3_PROGRESS"></progress>
+      <div id="progress-strip">
+        <progress id="progress" aria-label="$R3_PROGRESS"></progress>
+        <span id="progress-activity" aria-hidden="true"></span>
+      </div>
       <p id="progress-text"></p>
       <button id="open-door" type="button" data-opening="$R3_OPENING" disabled>$R3_OPEN</button>
       <button id="retry" hidden type="button">$R3_RETRY</button>
@@ -59,7 +63,7 @@
   <script>
     const configuration = $GODOT_CONFIG;
     configuration.persistentPaths = $R3_PERSISTENT_PATHS;
-    MagicStoreBoot.start(configuration, $WEB_PACKS, $GODOT_THREADS_ENABLED, $R3_FAILURE_JSON);
+    MagicStoreBoot.start(configuration, $WEB_PACKS, $GODOT_THREADS_ENABLED, $R3_FAILURE_JSON, true);
   </script>
 </body>
 </html>

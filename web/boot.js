@@ -2,6 +2,8 @@
 (function (global) {
   "use strict";
 
+  let signalFirstFrame;
+
   function audioActivation() {
     const key = global.AudioContext ? "AudioContext" : "webkitAudioContext";
     const NativeContext = global[key];
@@ -63,7 +65,7 @@
     }
   }
 
-  function start(configuration, packs, threads, failure) {
+  function start(configuration, packs, threads, failure, waitForFirstFrame = false) {
     global.magicStorePackManifest = packs;
     const canvas = document.getElementById("canvas");
     const overlay = document.getElementById("loading");
@@ -124,11 +126,19 @@
       // Paint the loading paper before entering the WebAssembly main loop.
       await new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted)));
       try {
-        await engine.start({ canvas, args: ["--main-pack", mainPack, ...configuration.args] });
+        const firstFrame = waitForFirstFrame
+          ? new Promise((resolve) => { signalFirstFrame = resolve; })
+          : Promise.resolve();
+        await Promise.all([
+          firstFrame,
+          engine.start({ canvas, args: ["--main-pack", mainPack, ...configuration.args] }),
+        ]);
         overlay.remove();
         canvas.focus();
       } catch (error) {
         failed(error);
+      } finally {
+        signalFirstFrame = undefined;
       }
     });
     canvas.addEventListener("pointerdown", unlockAudio, { once: true });
@@ -137,5 +147,5 @@
       .catch(failed);
   }
 
-  global.MagicStoreBoot = { start };
+  global.MagicStoreBoot = { start, firstFrame: () => signalFirstFrame?.() };
 })(window);
