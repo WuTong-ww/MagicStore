@@ -33,6 +33,7 @@ var identity := ""
 var reaction_seen := false
 var _ready_to_close := false
 var _page_signature := ""
+var _layout_pending := false
 var _last_progress := -1
 var _guide_seen: Dictionary = {}
 var _guide_step := -1
@@ -79,7 +80,8 @@ func _ready() -> void:
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack.add_child(content)
-	content.resized.connect(layout)
+	content.resized.connect(queue_layout)
+	visibility_changed.connect(queue_layout)
 	_followup_waiting = UI.panel("smalltag")
 	_followup_waiting.name = "CaseFollowupWaiting"
 	_followup_waiting.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -180,7 +182,7 @@ func _ready() -> void:
 	board.question_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	board.drawer_backdrop.hide()
 	compact_layout.setup(self)
-	guide.minimum_size_changed.connect(func(): layout.call_deferred())
+	guide.minimum_size_changed.connect(queue_layout)
 	resized.connect(layout)
 	refresh()
 
@@ -394,7 +396,7 @@ func refresh() -> void:
 	guide.visible = tarot_intro or (not (tarot_step and _tarot_intro_pending) and bool(view.get("show_guide",false)) and not view.get("closed",false) and not bool(view.get("guide_dismissed",false)) and not _guide_seen.has(current) and current not in view.get("guide_seen",[]) and utility_mode.is_empty())
 	guide_text.text = str(_tarot_copy.intro) if tarot_intro else str(board.config.flow.guides[current])
 	guide_arrow.visible = guide.visible and not compact_layout.active
-	layout()
+	queue_layout()
 
 func _can_show_tarot_intro() -> bool:
 	return current == 2 and board.public_view.get("phase") == "cards" and not board._extra_open and not board._method_open and not board._pending and not board.host.busy and is_visible_in_tree()
@@ -728,7 +730,17 @@ func _layout_followup_waiting(metrics: Dictionary, area: Rect2) -> void:
 		portrait_rect.position.y+gap)
 	Layout.apply(_followup_waiting,Layout.fit_minimum(size_css,Rect2(position_css,size_css),metrics))
 
+func queue_layout() -> void:
+	if _layout_pending or not is_inside_tree() or not is_visible_in_tree(): return
+	_layout_pending = true
+	_apply_queued_layout.call_deferred()
+
+func _apply_queued_layout() -> void:
+	if _layout_pending: layout()
+
 func layout() -> void:
+	_layout_pending = false
+	if not is_inside_tree() or not is_visible_in_tree() or is_queued_for_deletion(): return
 	if not is_instance_valid(board) or not is_instance_valid(content): return
 	var metrics := Metrics.measure(board)
 	if not Metrics.valid(metrics): return

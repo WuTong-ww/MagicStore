@@ -26,6 +26,8 @@ STATUS_PATH = "/api/status"
 API_METHODS = {"GET", "HEAD", "POST", "OPTIONS", "PUT", "PATCH", "DELETE"}
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]{16,128}")
 OPENING_MUSIC_FILE = re.compile(r"opening-music-[0-9a-f]{64}\.bin")
+HASHED_WEB_FILE = re.compile(r"index-[0-9a-f]{20}\.wasm|(?:core|world|oracle|music)-[0-9a-f]{20}\.pck")
+ETAG_LIST = re.compile(r'(?:^|,)[ \t]*(?:W/)?("[\x21\x23-\x7e\x80-\xff]*")[ \t]*(?=,|$)')
 ASSET_TYPES = {".html", ".js", ".mjs", ".css", ".wasm", ".pck", ".png", ".jpg", ".jpeg", ".webp",
                ".svg", ".ico", ".woff", ".woff2", ".ttf", ".ogg", ".mp3", ".wav", ".webmanifest"}
 SPECIAL_TYPES = {".wasm": "application/wasm", ".pck": "application/octet-stream",
@@ -62,6 +64,20 @@ def select_asset_encoding(target, web_root, header_values):
 
     allow_identity = weights.get("identity", 0.0 if weights.get("*") == 0 else 1.0) > 0
     return (target, None) if allow_identity else (None, None)
+
+
+def asset_cache_headers(relative, metadata, encoding):
+    coding = encoding or "identity"
+    if len(relative.parts) == 1 and (HASHED_WEB_FILE.fullmatch(relative.name) or
+                                     OPENING_MUSIC_FILE.fullmatch(relative.name)):
+        # Compression can change the wire bytes without changing the content address.
+        return "public, max-age=31536000, immutable", f'W/"{relative.name}-{coding}"'
+    return "no-cache", f'W/"{metadata.st_mtime_ns:x}-{metadata.st_ctime_ns:x}-{metadata.st_size:x}-{coding}"'
+
+
+def etag_matches(header_values, etag):
+    condition = ",".join(header_values).strip()
+    return condition == "*" or etag.removeprefix("W/") in ETAG_LIST.findall(condition)
 
 
 def public_asset(relative):
@@ -254,14 +270,22 @@ def create_server(address, web_root, *, db_path, settings=None):
                 self.send_error(404)
                 return
             with source:
-                self.send_response(200)
-                self.send_header("Content-Type", SPECIAL_TYPES.get(suffix) or
-                                 mimetypes.guess_type(relative.name)[0] or "application/octet-stream")
+                metadata = os.fstat(source.fileno())
+                cache_control, etag = asset_cache_headers(relative, metadata, encoding)
+                not_modified = etag_matches(self.headers.get_all("If-None-Match", []), etag)
+                self.send_response(304 if not_modified else 200)
+                self.send_header("Cache-Control", cache_control)
+                self.send_header("ETag", etag)
                 if compressible:
                     self.send_header("Vary", "Accept-Encoding")
+                if not_modified:
+                    self.end_headers()
+                    return
+                self.send_header("Content-Type", SPECIAL_TYPES.get(suffix) or
+                                 mimetypes.guess_type(relative.name)[0] or "application/octet-stream")
                 if encoding is not None:
                     self.send_header("Content-Encoding", encoding)
-                self.send_header("Content-Length", str(os.fstat(source.fileno()).st_size))
+                self.send_header("Content-Length", str(metadata.st_size))
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.end_headers()
                 if self.command == "GET":

@@ -61,6 +61,7 @@ var drawer_toggle: Button
 var drawer_open := false
 var drawer_tween: Tween
 var _layout_pending := false
+var _material_layout_pending := false
 var _rendered_visit_id := ""
 var _rendered_clue_count := 0
 var _new_clue_turn := -1
@@ -361,7 +362,7 @@ func _queue_layout() -> void:
 
 func _layout_consultation() -> void:
 	_layout_pending = false
-	if not is_instance_valid(dialogue_panel): return
+	if not is_inside_tree() or is_queued_for_deletion() or not is_instance_valid(dialogue_panel): return
 	var metrics: Dictionary = ViewportMetrics.measure(self)
 	var responsive: Dictionary = ResponsiveConfig.load_config()
 	if not ViewportMetrics.valid(metrics) or responsive.is_empty(): return
@@ -372,6 +373,7 @@ func _layout_consultation() -> void:
 		# A cached page can be laid out before refresh assigns the new visit's visible controls.
 		if not _web_cached_ui() or _rendered_visit_id == str(visit.get("visit_id","")):
 			_render_history(visit.get("dialogue",[]),GameState.divination_view().get("guest",{}),_new_clue_turn)
+	var board_enabled := _case_board_enabled()
 	var maximum_height: float = client_size.y*float(responsive.dialogue_max_ratio)
 	var available: Rect2
 	var minimum: Vector2
@@ -386,7 +388,10 @@ func _layout_consultation() -> void:
 		if _commission_chat_id == str(GameState.active_visit().get("visit_id","")):
 			available = commission_panel.chat_rect()
 			minimum = available.size
-	elif _case_board_enabled():
+	elif board_enabled:
+		if _web_cached_ui() and not dialogue_panel.is_visible_in_tree():
+			_update_material_scene_dimming()
+			return
 		case_board.call("_layout_material_speech")
 		if metrics.get("compact",false) and is_instance_valid(case_board.flow) and case_board.flow.compact_layout.active:
 			return
@@ -405,7 +410,7 @@ func _layout_consultation() -> void:
 		available = Rect2(Vector2((client_size.x-dialogue_width)/2.0,client_size.y-Units.css(self,float(responsive.dialogue_bottom))-dialogue_height),Vector2(dialogue_width,dialogue_height))
 		minimum = Units.css_vector(self,Vector2(responsive.dialogue_minimum[0],responsive.dialogue_minimum[1])).max(dialogue_panel.get_combined_minimum_size()*metrics.css_per_local_unit)
 	ResponsiveLayout.apply(dialogue_panel,ResponsiveLayout.fit_minimum(minimum,available,metrics,Vector2(0.5,1),true))
-	_layout_portrait()
+	if not board_enabled or not is_instance_valid(case_board.flow): _layout_portrait()
 	if drawer_tween != null and drawer_tween.is_running(): drawer_tween.kill()
 	if _layout_material_tools(metrics,responsive): return
 	var width := minf(Units.css(self,float(responsive.drawer_width)),client_size.x)
@@ -875,6 +880,8 @@ func _setup_material_consultation() -> void:
 	_queue_material_consultation()
 
 func _queue_material_consultation() -> void:
+	if _material_layout_pending: return
+	_material_layout_pending = true
 	_layout_material_consultation.call_deferred()
 
 func _refresh_material_public_summary(view: Dictionary) -> void:
@@ -898,7 +905,8 @@ func _layout_material_nameplate() -> void:
 	Units.constant(_material_letter_padding,"margin_top",(padding+_material_nameplate.size.y*0.5)/Units.local(self,1.0))
 
 func _layout_material_consultation() -> void:
-	if not is_instance_valid(_material_book_frame): return
+	_material_layout_pending = false
+	if not is_inside_tree() or is_queued_for_deletion() or not is_instance_valid(_material_book_frame): return
 	var material: Dictionary = Materials.load_config()
 	var guides: Array = Materials.content_rects(drawer_panel.size,"notebook",Units.vector(self,Vector2.ONE))
 	if material.is_empty() or guides.size() != 2: return

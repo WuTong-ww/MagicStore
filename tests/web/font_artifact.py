@@ -10,12 +10,16 @@ class LoadingFont(unittest.TestCase):
         source=ROOT/'assets/fonts/LXGWWenKai-Regular.ttf'
         before=hashlib.sha256(source.read_bytes()).hexdigest()
         copy=json.loads((ROOT/'web/copy.json').read_text(encoding='utf8'))
+        cover=json.loads((ROOT/'data/build/cover.json').read_text(encoding='utf8'))
+        notes=json.loads((ROOT/'data/story/notes.json').read_text(encoding='utf8'))['pages']
         with tempfile.TemporaryDirectory(dir=str(area)) as folder:
             one=Path(folder)/'one.woff2'; two=Path(folder)/'two.woff2'
             export_loading_font(copy,one); export_loading_font(copy,two)
             self.assertEqual(one.read_bytes(),two.read_bytes())
             font=TTFont(str(one)); cmap=font.getBestCmap()
-            required=set(range(32,127)) | {ord(ch) for text in copy['copy'].values() for ch in text}
+            lines = [*copy['copy'].values(), cover['copy']['note_next']]
+            lines.extend(page['title'] + page['text'] for page in notes.values())
+            required = set(range(32,127)) | {ord(ch) for text in lines for ch in text if ch != '\n'}
             # The fullscreen glyph uses the symbol-font fallbacks in the shell.
             required.discard(ord('⛶'))
             self.assertEqual(set(cmap),required)

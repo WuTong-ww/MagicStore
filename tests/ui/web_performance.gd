@@ -73,6 +73,13 @@ func run() -> void:
 		"new save does not construct unused scenes")
 	check(front == prepared_front,"first committed save can use the empty opening page cache")
 	check(not front.primary_paper.text.is_empty(),"first save refreshes the previously empty counter")
+	var primary_position: Vector2 = front.primary_paper.position
+	front.primary_paper.position += Vector2(13,7)
+	front.resized.emit()
+	front.resized.emit()
+	check(front.primary_paper.position == primary_position+Vector2(13,7),"counter resize bursts wait for the same scheduled layout")
+	await settle()
+	check(front.primary_paper.position == primary_position,"scheduled counter layout restores the primary paper geometry")
 	main.show_screen("inventory",true)
 	await settle()
 	var inventory: Control = main.screen
@@ -137,6 +144,14 @@ func run() -> void:
 	check(not main.busy and not consultation.case_board.flow.primary.disabled,"first admitted visit leaves its next-step control available")
 	check(consultation.portrait_preparations == 1,"first admission prepares the visible portrait once")
 	check(consultation.case_board.visible and not consultation.dialogue_panel.visible,"case board owns the visible dialogue")
+	var flow: Control = consultation.case_board.flow
+	var page_position: Vector2 = flow.page.position
+	flow.page.position += Vector2(13,7)
+	flow.content.resized.emit()
+	flow.content.resized.emit()
+	check(flow.page.position == page_position+Vector2(13,7),"case band resize bursts wait for the same scheduled layout")
+	await settle()
+	check(flow.page.position == page_position,"scheduled case layout restores the active paper geometry")
 	check(consultation.bubble_avatar_textures.is_empty() and consultation.transcript.get_parsed_text().is_empty(),"hidden legacy conversation does not allocate CPU avatar composites")
 	check(consultation.guest_portrait.visible and not consultation.guest_portrait.appearance.is_empty(),"visible seated portrait is still prepared")
 	check((await main.run_action("set_free_question",{"enabled":true})).get("success",false),"enable free conversation through a saved action")

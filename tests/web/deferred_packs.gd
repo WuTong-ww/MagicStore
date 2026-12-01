@@ -26,8 +26,10 @@ func run() -> void:
 	check(loader.manifest_valid(manifest), "strict manifest validation")
 	check(loader.config_valid(JSON.parse_string(FileAccess.get_file_as_string(loader.COPY_PATH))), "localized pack settings")
 	check(ResourceLoader.exists("res://scenes/main.tscn") and ResourceLoader.exists("res://scenes/shop_front.tscn") and ResourceLoader.exists("res://scenes/consultation.tscn"), "core scenes")
-	check(ResourceLoader.exists("res://assets/oracle/rws/lovers.webp"), "first case illustration available at startup")
+	check(not ResourceLoader.exists("res://assets/oracle/rws/lovers.webp"), "first case illustration waits for oracle")
 	check(not ResourceLoader.exists("res://scenes/shop/workshop.tscn"), "world absent at startup")
+	check(ResourceLoader.exists("res://assets/generated_scenes/runtime/v3_final/S03/day/v3r3_subset/B_all.png"), "first reception keeps its daytime background")
+	check(not ResourceLoader.exists("res://assets/generated_scenes/runtime/v3_final/S03/night/v3r3_subset/B_all.png"), "night consultation artwork waits for world")
 	check(not ResourceLoader.exists("res://assets/oracle/rws/fool.webp"), "other tarot illustrations absent at startup")
 	check(not ResourceLoader.exists("res://assets/audio/music/sheep.ogg"), "music absent at startup")
 	var pack_loader := root.get_node("WebResourcePacks")
@@ -73,6 +75,8 @@ func run() -> void:
 			check(game.snapshot() == before, "the ready notification only refreshes presentation")
 	check(ResourceLoader.load("res://scenes/shop/workshop.tscn") is PackedScene, "world scene loads after mounting")
 	check(ResourceLoader.load("res://assets/oracle/rws/fool.webp") is Texture2D, "tarot image loads after mounting")
+	check(ResourceLoader.load("res://assets/oracle/rws/lovers.webp") is Texture2D, "first case tarot face loads after mounting")
+	check(ResourceLoader.load("res://assets/generated_scenes/runtime/v3_final/S03/night/v3r3_subset/B_all.png") is Texture2D, "deferred consultation artwork loads after mounting")
 	if manifest.has("music"):
 		var stream := ResourceLoader.load("res://assets/audio/music/sheep.ogg") as AudioStream
 		check(stream != null and stream.get_length() > 0, "music decodes after mounting")

@@ -1,5 +1,6 @@
 """Public cover files and loading-shell parameters, independent of Godot imports."""
 import hashlib
+import html
 import json
 import re
 import shutil
@@ -13,7 +14,7 @@ IMAGES = {"assets/cover/" + name for name in
 
 
 def valid(value):
-    if type(value) is not dict or set(value) != {"version", "images", "icons", "public_base", "layout"}:
+    if type(value) is not dict or set(value) != {"version", "images", "icons", "public_base", "layout", "copy"}:
         return False
     if type(value["version"]) is not int or value["version"] != 1:
         return False
@@ -26,12 +27,16 @@ def valid(value):
         return False
     if value["public_base"] != "https://wutong-ww.github.io/MagicStore/":
         return False
+    copy = value["copy"]
+    if (type(copy) is not dict or set(copy) != {"note_next"} or
+            type(copy["note_next"]) is not str or not copy["note_next"].strip()):
+        return False
     layout = value["layout"]
     numeric = {"font_px": (16, 32), "progress_height_px": (3, 12), "panel_width_px": (240, 720),
                "edge_px": (12, 48), "bottom_vh": (15, 25), "short_height_px": (480, 720),
                "fullscreen_height_px": (320, 960), "mobile_fullscreen_edge_px": (320, 600),
                "fullscreen_hint_delay_ms": (1000, 10000), "paper_opacity_percent": (50, 95),
-               "door_fade_ms": (0, 200)}
+               "door_fade_ms": (0, 200), "note_page_delay_ms": (3000, 12000), "note_fade_ms": (0, 1000)}
     colors = {"text_color", "track_color", "fill_color", "background_color"}
     if type(layout) is not dict or set(layout) != set(numeric) | colors | {"object_position"}:
         return False
@@ -51,6 +56,7 @@ def load_config(root=ROOT):
 def shell_values(shell, variant, root=ROOT):
     config = load_config(root)
     values = {key.upper(): str(value) for key, value in config["layout"].items()}
+    values["NOTE_NEXT_LABEL"] = html.escape(config["copy"]["note_next"])
     values["OG_IMAGE"] = config["public_base"] + ("preview/" if variant == "preview" else "") + "capsule_1200x630.png"
     for key, value in values.items():
         shell = shell.replace("$R4_" + key, value)

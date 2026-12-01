@@ -11,6 +11,9 @@
     "web/icons/favicon-512.png"
   ],
   "public_base": "https://wutong-ww.github.io/MagicStore/",
+  "copy": {
+    "note_next": "下一页"
+  },
   "layout": {
     "font_px": 20,
     "progress_height_px": 7,
@@ -22,6 +25,8 @@
     "mobile_fullscreen_edge_px": 500,
     "fullscreen_hint_delay_ms": 3000,
     "door_fade_ms": 120,
+    "note_page_delay_ms": 6000,
+    "note_fade_ms": 260,
     "text_color": "#f7eedb",
     "track_color": "#eadbc0",
     "fill_color": "#a47851",

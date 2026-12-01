@@ -9,6 +9,7 @@ const CONFIG_PATH := "res://data/shop/visuals.json"
 const HOTSPOT_SETTINGS_PATH := "res://data/ui/hotspots.json"
 const UI = preload("res://scripts/ui/ui_kit.gd")
 const Units = preload("res://scripts/ui/ui_units.gd")
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 var config: Dictionary = {}
 var scene_id := ""
 var current_period := ""
@@ -401,12 +402,13 @@ func _layout() -> void:
 	layout_hotspot_labels()
 
 func layout_hotspot_labels() -> void:
+	var revision := int(Metrics.measure(self).get("revision",-1)) if not hotspot_labels.is_empty() else -1
 	for row: Dictionary in hotspot_labels:
 		var point := projected_rect([row.position[0],row.position[1],1,1]).position
 		var label: Label = row.node
-		Units.font(label,"font_size",float(row.settings.font_size))
-		label.add_theme_stylebox_override("normal",_hotspot_paper(row.settings,row.button.is_hovered() or row.button.has_focus()))
-		Units.ensure_tree(label)
+		if row.get("units_revision",-2) != revision:
+			Units.ensure_control(label)
+			row.units_revision = revision
 		label.size = label.get_combined_minimum_size()
 		var margin := Units.vector(self,Vector2.ONE*float(row.get("viewport_margin",0)))
 		var bottom := size.y
@@ -441,7 +443,7 @@ func interaction_z_index() -> int:
 		foreground_z = maxi(foreground_z,art.z_index)
 	return foreground_z+1
 
-func hotspot(key: String, callback: Callable, can_show_label := Callable(), label_bottom_limit := Callable()) -> Button:
+func hotspot(key: String, callback: Callable, can_show_label := Callable(), label_bottom_limit := Callable(), layout_now := true) -> Button:
 	var entry: Dictionary = config.scenes[scene_id].hotspots[key]
 	var settings := load_hotspot_settings()
 	if settings.is_empty():
@@ -471,16 +473,17 @@ func hotspot(key: String, callback: Callable, can_show_label := Callable(), labe
 		label.add_theme_color_override("font_shadow_color",Color.TRANSPARENT)
 		label.add_theme_constant_override("shadow_outline_size",0)
 		label.add_theme_constant_override("outline_size",0)
+		label.add_theme_stylebox_override("normal",_hotspot_paper(settings,false))
 		var restyle := func():
 			label.add_theme_stylebox_override("normal",_hotspot_paper(settings,button.is_hovered() or button.has_focus()))
-			Units.ensure_tree(label)
+			Units.ensure_control(label)
 		button.mouse_entered.connect(restyle)
 		button.mouse_exited.connect(restyle)
 		button.focus_entered.connect(restyle)
 		button.focus_exited.connect(restyle)
 		add_child(label)
 		hotspot_labels.append({"node":label,"button":button,"settings":settings,"position":entry.get("label_position",[entry.rect[0]+entry.rect[2]/2.0,entry.rect[1]+entry.rect[3]/2.0]),"viewport_margin":settings.viewport_margin,"can_show":can_show_label,"bottom_limit":label_bottom_limit,"rect":entry.rect})
-		_layout()
+		if layout_now: _layout()
 	return button
 
 func refresh() -> void:

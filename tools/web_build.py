@@ -13,7 +13,7 @@ from web_engine_template import select_template
 
 ROOT=Path(__file__).resolve().parents[1]
 RUNTIME=('assets','data','scenes','scripts','themes','shaders','web')
-COPY_KEYS={'title','loading','local','storage','storage_preview','progress','retry','failure','canvas','note_title','note','open','lighting','opening',
+COPY_KEYS={'title','loading','local','storage','storage_preview','progress','retry','failure','canvas','note_title','open','lighting','opening',
            'fullscreen_enter','fullscreen_exit','fullscreen_hint','fullscreen_fallback',
            'fullscreen_landscape_enter','fullscreen_landscape_offer','fullscreen_landscape_wait',
            'fullscreen_rotation_hint','fullscreen_exit_rotation'}
@@ -76,6 +76,33 @@ def copy_valid(raw):
             and type(raw['copy']) is dict and set(raw['copy'])==COPY_KEYS
             and all(type(s) is str and s.strip() and len(s)<300 for s in raw['copy'].values()))
 
+def loading_note_pages():
+    source = json.loads((ROOT / "data/story/notes.json").read_text(encoding="utf8"))
+    pages = source.get("pages")
+    if source.get("version") != 1 or type(pages) is not dict or len(pages) != 4:
+        raise ValueError("The loading notebook requires four story pages")
+    ordered = []
+    for number in range(1, 5):
+        page = pages.get(f"note_{number}")
+        if (type(page) is not dict or type(page.get("page_number")) is not int or
+                page["page_number"] != number or
+                any(type(page.get(field)) is not str or not page[field].strip() for field in ("title", "text"))):
+            raise ValueError(f"Invalid story note page {number}")
+        ordered.append(page)
+    return ordered
+
+def render_loading_notes():
+    pages = []
+    for page in loading_note_pages():
+        number = page["page_number"]
+        state = "is-current" if number == 1 else ""
+        hidden = "" if number == 1 else ' aria-hidden="true"'
+        title = html.escape(page["title"])
+        paragraphs = "".join(f"<p>{html.escape(text)}</p>" for text in page["text"].split("\n\n"))
+        pages.append(f'<div class="note-page {state}" data-note-page="{number}"{hidden}>'
+                     f'<h2>{title}</h2>{paragraphs}</div>')
+    return "\n          ".join(pages)
+
 def render_loading_shell(template, copy, variant, deployment):
     assert copy_valid(copy)
     if deployment not in DEPLOYMENTS:
@@ -88,7 +115,7 @@ def render_loading_shell(template, copy, variant, deployment):
     shell = shell.replace('$R3_FAILURE_JSON', json.dumps(values['failure'], ensure_ascii=True))
     for key in sorted(values, key=len, reverse=True):
         shell = shell.replace('$R3_'+key.upper(), html.escape(values[key]))
-    return shell
+    return shell.replace("$R3_NOTE_PAGES", render_loading_notes())
 
 def variant_settings(variant):
     user_dir=VARIANT_USER_DIR[variant]
@@ -112,7 +139,9 @@ def export_loading_font(copy,output):
     font.recalcTimestamp=False
     options=subset.Options(); options.flavor='woff2'; options.name_IDs=['*']; options.name_legacy=True
     subsetter=subset.Subsetter(options=options)
-    subsetter.populate(text=''.join(copy['copy'].values()), unicodes=range(32,127))
+    loading_text = "".join(copy["copy"].values()) + web_cover.load_config()["copy"]["note_next"]
+    loading_text += "".join(page["title"] + page["text"] for page in loading_note_pages())
+    subsetter.populate(text=loading_text, unicodes=range(32,127))
     subsetter.subset(font)
     names={1:'Midnight Loading',3:'MidnightLoading-Regular-1',4:'Midnight Loading',6:'MidnightLoading',16:'Midnight Loading',25:'MidnightLoading'}
     for record in font['name'].names:
@@ -209,6 +238,21 @@ def run_engine(engine,stage,env,label,args,area):
     print(json.dumps(result),flush=True)
     if code or errors: raise RuntimeError('Godot stage failed: '+label)
     return result
+def hashed_modelscope_wasm(output):
+    original = output / "index.wasm"
+    filename = f"index-{sha(original)[:20]}.wasm"
+    loader = output / "index.js"
+    script = loader.read_text(encoding="utf-8")
+    original_fetch = 'preloader.loadPromise(`${loadPath}.wasm`, size, true)'
+    if script.count(original_fetch) != 1:
+        raise ValueError("The Godot loader's WASM fetch changed")
+    # Keep the official streaming path and index-based audio worklets.
+    hashed_fetch = f'preloader.loadPromise({json.dumps(filename)}, size, true)'
+    loader.write_text(script.replace(original_fetch, hashed_fetch), encoding="utf-8", newline="\n")
+    original.rename(output / filename)
+    return filename
+
+
 def build(variant='preview',baseline=False,music=False,attempt='',fixture_music=False,deployment=None):
     if deployment is None:
         deployment = 'modelscope' if variant == 'modelscope_ai' else 'github'
@@ -252,8 +296,13 @@ def build(variant='preview',baseline=False,music=False,attempt='',fixture_music=
     if not baseline:
         project=project.replace('[autoload]\n','[autoload]\n\nWebResourcePacks="*res://scripts/ui/web_resource_packs.gd"\n',1)
     project=re.sub(r'config/custom_user_dir_name="[^"]*"','config/custom_user_dir_name="'+user_dir+'"',project)
+    if not baseline:
+        project=project.replace('run/main_scene="res://scenes/main.tscn"','run/main_scene="res://scenes/web_startup.tscn"',1)
     (stage/'project.godot').write_text(project,encoding='utf8')
     opening_music = web_opening_music.build_opening_music(ROOT, stage, output, music_paths, user_dir)
+    if deployment == 'modelscope' and not baseline:
+        from web_core_font import stage_core_font
+        stage_core_font(stage)
     compressed=[]
     if not baseline:
         for path in (stage/'assets').rglob('*.import'):
@@ -331,7 +380,8 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
     expose_save_sync(output/'index.js')
     shell_output = output/'index.html'
     html_text = shell_output.read_text(encoding='utf8')
-    html_text = html_text.replace('$WEB_PACKS', json.dumps(packs)).replace('$WEB_WASM', 'index.wasm')
+    wasm_name = hashed_modelscope_wasm(output) if deployment == 'modelscope' and not baseline else 'index.wasm'
+    html_text = html_text.replace('$WEB_PACKS', json.dumps(packs)).replace('$WEB_WASM', wasm_name)
     html_text = html_text.replace('$WEB_CORE', packs.get('core', {}).get('file', 'index.pck'))
     html_text = html_text.replace('$WEB_OPENING_MUSIC', json.dumps(opening_music))
     shell_output.write_text(html_text, encoding='utf8')
