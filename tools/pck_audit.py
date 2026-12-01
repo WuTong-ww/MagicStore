@@ -4,6 +4,9 @@ from pathlib import Path
 
 SERVER_ONLY_DATA={
     'data/ai/fixed_followup_topics.json',
+    'data/ai/followup_fast.json',
+    'data/ai/followup_model.json',
+    'data/ai/followup_public_lines.json',
     'data/ai/web_dialogue_modes.json',
 }
 

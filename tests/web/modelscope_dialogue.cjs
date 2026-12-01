@@ -7,6 +7,12 @@ const vm = require('node:vm');
 const path = require('node:path').resolve(__dirname, '../../web/modelscope-dialogue.js');
 const session = '0123456789abcdef0123456789abcdef';
 
+test('the ModelScope bridge offers a native followup input for Web keyboard and IME', () => {
+  const context = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path, 'utf8'), context);
+  assert.equal(typeof context.MagicStoreDialogue.createFollowupInput, 'function');
+});
+
 test('the browser transport probes and posts to its own origin without redirects or credentials', async (t) => {
   const received = [];
   const status = '{"configured":true,"missing":[],"upstream":"ok"}';

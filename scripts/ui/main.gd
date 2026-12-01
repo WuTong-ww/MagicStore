@@ -670,8 +670,9 @@ func run_action(action_type: String, extra: Dictionary = {}, command_id: String 
 	var snapshot: Dictionary = GameState.player_snapshot()
 	if not snapshot.is_empty() and not action.has("expected_version"):
 		action["expected_version"] = snapshot.get("state_version", 0)
-	var online_chat: bool = action.get("modelscope_followup") == true or (action.get("commission_kind") == "chat" and GameState.modelscope_available())
-	show_notice(str(GameState.modelscope_copy().get("thinking","")) if online_chat else ("正在等对方回应…" if action_type == "talk" else "正在保存…"))
+	if action.get("modelscope_followup") != true:
+		var online_chat: bool = action.get("commission_kind") == "chat" and GameState.modelscope_available()
+		show_notice(str(GameState.modelscope_copy().get("thinking","")) if online_chat else ("正在等对方回应…" if action_type == "talk" else "正在保存…"))
 	if _web_ui("present_busy_frame"):
 		if DisplayServer.get_name() == "headless": await get_tree().process_frame
 		else: await RenderingServer.frame_post_draw

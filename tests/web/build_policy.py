@@ -114,7 +114,9 @@ class WebVariants(unittest.TestCase):
     def test_modelscope_server_catalogs_are_not_public_pack_resources(self):
         import pck_audit
         import web_build
-        for name in ('data/ai/fixed_followup_topics.json', 'data/ai/web_dialogue_modes.json'):
+        for name in ('data/ai/fixed_followup_topics.json', 'data/ai/web_dialogue_modes.json',
+                     'data/ai/followup_fast.json', 'data/ai/followup_model.json',
+                     'data/ai/followup_public_lines.json'):
             with self.subTest(name=name):
                 self.assertTrue(web_build.excluded(Path(name), True, set(), False))
                 with patch.object(pck_audit, 'directory', return_value={'files': [{'source': name}]}):

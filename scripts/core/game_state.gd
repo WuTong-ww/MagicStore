@@ -265,6 +265,10 @@ func modelscope_commission_max_chars() -> int:
 func modelscope_copy() -> Dictionary:
 	return _modelscope_config.get("copy",{})
 
+func modelscope_followup_animation_seconds(characters: int) -> float:
+	var animation: Dictionary = _modelscope_config.get("followup_animation",{})
+	return minf(characters * float(animation.get("seconds_per_character",0.0)),float(animation.get("max_seconds",0.0)))
+
 func modelscope_settings_status(fallback: String = "") -> String:
 	var words := modelscope_copy()
 	if words.is_empty():
@@ -342,7 +346,7 @@ func _modelscope_followup_action(action: Dictionary) -> Dictionary:
 	var visit := active_visit()
 	var clue := _modelscope_followup_definition(visit)
 	var body := ModelScopeGameplay.request("followup",_modelscope_person(state,str(visit.npc_id)),text.strip_edges(),
-		str(view.id),str(visit.visit_id),{"clue_id":clue.clue_id,"dialogue":visit.dialogue})
+		str(view.id),str(visit.visit_id),{"clue_id":clue.clue_id,"dialogue":visit.dialogue,"evidence":view.get("evidence",[])})
 	var save_id: String = state.save_id
 	var version: int = state.state_version
 	_provider_pending = true

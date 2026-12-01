@@ -140,8 +140,8 @@ class Quotas:
                 CREATE INDEX IF NOT EXISTS recent_session ON recent(session);
             """)
 
-    def connect(self):
-        return sqlite3.connect(self.path, timeout=1.0)
+    def connect(self, timeout=1.0):
+        return sqlite3.connect(self.path, timeout=timeout)
 
     @staticmethod
     def count(db, day, bucket):
@@ -155,9 +155,9 @@ class Quotas:
             ON CONFLICT(day, bucket) DO UPDATE SET count = count + 1
         """, (day, bucket))
 
-    def admit(self, session):
+    def admit(self, session, *, timeout=1.0):
         session = hashlib.sha256(session.encode("ascii")).hexdigest()
-        with closing(self.connect()) as db, db:
+        with closing(self.connect(timeout)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             now = time.time()
             day = datetime.fromtimestamp(now, timezone.utc).date().isoformat()
@@ -192,8 +192,14 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def read_upstream_body(response, deadline):
     data = bytearray()
     while len(data) <= gateway.MAX_BODY:
-        if time.monotonic() >= deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             raise TimeoutError
+        # A partially received body gets only the remaining request budget.
+        raw = getattr(getattr(response, "fp", None), "raw", None)
+        socket_ref = getattr(raw, "_sock", None)
+        if socket_ref is not None:
+            socket_ref.settimeout(remaining)
         # A buffered read of the entire response can remain blocked as long as
         # the peer keeps delivering a byte before each socket inactivity timeout.
         chunk = response.read1(min(8192, gateway.MAX_BODY + 1 - len(data)))
@@ -215,18 +221,22 @@ def contains_key(value, key):
     return False
 
 
-def thinking_unsupported(error, deadline):
-    if error.code not in (400, 422):
-        return False
+def read_error_detail(error, deadline):
     try:
         payload = json.loads(read_upstream_body(error.fp, deadline))
     except TimeoutError:
         raise
-    except (ValueError, OSError):
-        return False
+    except (ValueError, OSError, HTTPException, RecursionError):
+        return {}
     detail = payload.get("error") if isinstance(payload, dict) else None
-    if not isinstance(detail, dict):
-        return False
+    return detail if isinstance(detail, dict) else {}
+
+
+def thinking_unsupported(error, deadline):
+    return error.code in (400, 422) and thinking_detail_unsupported(read_error_detail(error, deadline))
+
+
+def thinking_detail_unsupported(detail):
     code = detail.get("code")
     if detail.get("param") == "thinking" and code in ("unknown_parameter", "unsupported_parameter", "unrecognized_parameter"):
         return True
@@ -353,6 +363,67 @@ class DeepSeekTransport:
                 self.logger.warning("code=THINKING_UNSUPPORTED")
             body.pop("thinking")
             return self.exchange(body, deadline)
+
+    def call_followup(self, messages, policy, deadline):
+        body = {"model": self.provider["model"], "messages": messages, "max_tokens": policy["max_tokens"],
+                "temperature": policy["temperature"], "response_format": {"type": "json_object"}}
+        if not self.thinking_rejected.is_set():
+            body["thinking"] = self.thinking
+        labels = policy["provider_error_labels"]
+        estimate = sum(len(message["content"].encode("utf-8")) for message in messages)
+        credential = self.provider["key"]
+        for retried in (False, True):
+            started = time.monotonic()
+            attempt_deadline = min(deadline, started + policy["timeout_seconds"])
+            status, kind, detail, retry = "-", "ok", {}, False
+            prompt_tokens, source = estimate, "utf8_estimate"
+            result = None
+            try:
+                self.quotas.admit_upstream()
+                with self.open_request(body, attempt_deadline) as response:
+                    status = response.status
+                    payload = json.loads(read_upstream_body(response, attempt_deadline))
+                usage = payload.get("usage") if isinstance(payload, dict) else None
+                reported = usage.get("prompt_tokens") if isinstance(usage, dict) else None
+                if type(reported) is int and reported >= 0:
+                    prompt_tokens, source = reported, "provider"
+                used = usage.get("completion_tokens") if isinstance(usage, dict) else None
+                if type(used) is int and used > policy["max_tokens"]:
+                    raise ValueError("follow-up completion exceeds token budget")
+                result = gateway.model_request_policy().chat_object(payload)
+                if contains_key(result, credential):
+                    raise ValueError("upstream echoed credential")
+            except urllib.error.HTTPError as error:
+                status, kind = error.code, "http_failure"
+                with error:
+                    try:
+                        detail = read_error_detail(error, attempt_deadline)
+                    except TimeoutError:
+                        kind = "timeout"
+                retry = (not retried and "thinking" in body and status in (400, 422)
+                         and thinking_detail_unsupported(detail) and time.monotonic() < deadline)
+            except urllib.error.URLError as error:
+                kind = probe_network_failure(error.reason)
+            except (TimeoutError, OSError, HTTPException) as error:
+                kind = probe_network_failure(error)
+            except QuotaExceeded:
+                kind = "rate_limited"
+            except (ValueError, TypeError, IndexError, KeyError, RecursionError, sqlite3.Error):
+                kind, result = "invalid_response", None
+            code = detail.get("code")
+            error_type = detail.get("type")
+            self.logger.info(
+                "[AI] followup_upstream status=%s provider_code=%s provider_type=%s elapsed_ms=%d "
+                "retried=%s retry=%s reason=%s prompt_tokens=%d prompt_tokens_source=%s",
+                status, code if code in labels and credential not in code else "-",
+                error_type if error_type in labels and credential not in error_type else "-",
+                round((time.monotonic() - started) * 1000), str(retried).lower(), str(retry).lower(),
+                kind, prompt_tokens, source)
+            if not retry:
+                return result
+            self.thinking_rejected.set()
+            body.pop("thinking")
+        return None
 
     def open_request(self, body, deadline):
         remaining = deadline - time.monotonic()

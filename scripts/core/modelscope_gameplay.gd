@@ -6,7 +6,7 @@ const PATH := "res://data/ai/modelscope_gameplay.json"
 const FOLLOWUP_ACTION_ID_PREFIX := "r4_ai_followup_"
 const REPLY_KEYS := ["reply_text","intent","clue_ids","needs_clarification","error_code","branch_id","followup_questions","mood","item_id"]
 const COPY_KEYS := ["settings_available","settings_unavailable","settings_reason_missing","settings_reason_connection",
-	"settings_reason_checking","followup","followup_placeholder","thinking","clue_found","clue_source","followup_saved",
+	"settings_reason_checking","followup","followup_placeholder","followup_waiting","followup_skip","thinking","clue_found","clue_source","followup_saved",
 	"followup_unavailable","cancelled","offline","commission_prompt","greeting_prompt","advice_memory","letter_prompt","invalid_input"]
 
 static func load_config() -> Dictionary:
@@ -14,14 +14,21 @@ static func load_config() -> Dictionary:
 	return value if config_valid(value) else {}
 
 static func config_valid(value: Variant) -> bool:
-	if not value is Dictionary or value.size() != 5 or value.get("version") != 1:
+	if not value is Dictionary or value.size() != 6 or value.get("version") != 1:
 		return false
 	for key: String in ["followup_max_chars","commission_max_chars","reply_max_chars"]:
 		var limit: Variant = value.get(key)
 		if not (limit is int or limit is float) or not is_finite(float(limit)) or float(limit) != floorf(float(limit)):
 			return false
-		var maximum: int = 60 if key == "followup_max_chars" else (120 if key == "commission_max_chars" else 600)
+		var maximum: int = 80 if key == "followup_max_chars" else (120 if key == "commission_max_chars" else 600)
 		if int(limit) < 1 or int(limit) > maximum:
+			return false
+	var animation: Variant = value.get("followup_animation")
+	if not animation is Dictionary or animation.size() != 2:
+		return false
+	for key: String in ["seconds_per_character", "max_seconds"]:
+		var duration: Variant = animation.get(key)
+		if not (duration is int or duration is float) or not is_finite(float(duration)) or float(duration) <= 0.0:
 			return false
 	var words: Variant = value.get("copy")
 	if not words is Dictionary or words.size() != COPY_KEYS.size():
@@ -48,6 +55,16 @@ static func _public_memories(rows: Array) -> Array:
 		result.append(entry)
 	return result.slice(-8)
 
+static func _followup_sources(rows: Array) -> Array:
+	var sources: Array = []
+	for row: Variant in rows:
+		if not row is Dictionary or row.get("bonus",false) or row.get("kind") not in ["fact","testimony"]:
+			continue
+		if not row.get("id") is String or not row.get("text") is String or row.text.strip_edges().is_empty():
+			continue
+		sources.append({"source_id":"case:"+row.id,"kind":"fact" if row.kind == "fact" else "statement","text":row.text})
+	return sources
+
 static func request(mode: String, guest: Dictionary, text: String, case_id: String, visit_id: String, options: Dictionary = {}) -> Dictionary:
 	var npc: Dictionary = {}
 	for key: String in ["name","role","personality","speech_style"]:
@@ -63,6 +80,7 @@ static func request(mode: String, guest: Dictionary, text: String, case_id: Stri
 				return {}
 			clues = [clue_id]
 			effects["reveal_clue"] = {"clue_ids":clues.duplicate(),"branch_id":""}
+			extra["dialogue_sources"] = _followup_sources(options.get("evidence",[]))
 		"commission_chat":
 			var items: Array = options.get("item_ids",[]).duplicate()
 			extra["allowed_item_ids"] = items
