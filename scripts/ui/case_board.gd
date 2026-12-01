@@ -34,6 +34,7 @@ var slot_area: VBoxContainer
 var book_title: Label
 var book_slot_scroll: ScrollContainer
 var compact_tabs: HBoxContainer
+var compact_selection: Label
 var _materials_page := true
 var book_left_vine: TextureRect
 var book_right_vine: TextureRect
@@ -825,6 +826,10 @@ func _submit(action: String, values: Dictionary) -> void:
 			story_choice_saved.emit()
 		if action == "case_attach_evidence":
 			_fly_material(source_position,target,flying_text)
+			if ViewportMetrics.measure(self).get("compact",false):
+				var more := _filled_slot_count() < int(public_view.get("slots",[]).size())
+				_show_materials(more)
+				if not more: book_slot_scroll.scroll_vertical = 0
 		elif action in ["case_question","case_extra_question"]:
 			var reply_origin: Vector2 = canvas.get_global_transform().affine_inverse()*speech_panel.get_global_rect().get_center()
 			for token: Node in evidence_box.get_children():
@@ -1071,11 +1076,16 @@ func _setup_materials() -> void:
 	compact_tabs.hide()
 	paper.add_child(compact_tabs)
 	for tab: String in ["slots","materials"]:
-		var button := UI.button(str(responsive_config.compact.copy[tab]),_show_materials.bind(tab == "materials"))
+		var button := UI.button("",_show_materials.bind(tab == "materials"))
 		button.name = "CaseTab_"+tab
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.toggle_mode = true
 		compact_tabs.add_child(button)
+	compact_selection = _label("",int(config.layout.body_font))
+	compact_selection.name = "CaseCompactSelection"
+	compact_selection.hide()
+	paper.add_child(compact_selection)
+	compact_selection.minimum_size_changed.connect(_queue_material_pages)
 	evidence_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	speech_nameplate = Panel.new()
 	speech_nameplate.name = "CaseGuestNameplate"
@@ -1181,6 +1191,7 @@ func _layout_material_pages() -> void:
 	if compact:
 		_layout_compact_book()
 		return
+	compact_selection.hide()
 	book_slot_scroll.show()
 	evidence_scroll.show()
 	_highlight_eligible_slots([])
@@ -1215,16 +1226,36 @@ func _layout_material_pages() -> void:
 
 func _show_materials(value: bool) -> void:
 	_materials_page = value
+	if is_instance_valid(flow) and flow.compact_layout.active:
+		flow.compact_layout.right_view.scroll_vertical = 0
 	_layout_material_pages()
 
-func _eligible_slots() -> Array:
-	if _selected_evidence.is_empty(): return []
+func _selected_material() -> Dictionary:
+	if _selected_evidence.is_empty(): return {}
 	for row: Dictionary in public_view.get("evidence",[]):
-		if str(row.id) == _selected_evidence: return row.slot_ids
-	return []
+		if str(row.id) == _selected_evidence: return row
+	return {}
+
+func _filled_slot_count() -> int:
+	return public_view.get("slots",[]).filter(func(row: Dictionary) -> bool: return not row.get("attached_ids",[]).is_empty()).size()
 
 func _scroll_to_eligible_slot() -> void:
-	var eligible := _eligible_slots()
+	if ViewportMetrics.measure(self).get("compact",false):
+		# Wait for the newly shown page to lay out. Align the heading rather than
+		# asking the scroll container to reveal an entire (possibly taller) slot.
+		await get_tree().process_frame
+		if not is_inside_tree() or not book_slot_scroll.is_visible_in_tree(): return
+		var targets: Array = _selected_material().get("slot_ids",[])
+		if targets.is_empty(): return
+		var first: String = targets[0]
+		for row: Dictionary in public_view.get("slots",[]):
+			if row.id in targets and row.get("attached_ids",[]).is_empty():
+				first = row.id
+				break
+		var target: Control = slot_nodes.get(first)
+		if is_instance_valid(target): book_slot_scroll.scroll_vertical = roundi(slot_area.position.y+target.position.y)
+		return
+	var eligible: Array = _selected_material().get("slot_ids",[])
 	if eligible.is_empty(): return
 	for id: String in eligible:
 		var visible_slot: Control = slot_nodes.get(id)
@@ -1254,16 +1285,34 @@ func _highlight_eligible_slots(eligible: Array) -> void:
 func _layout_compact_book() -> void:
 	var gap := Units.vector(self,Vector2.ONE*float(responsive_config.compact.gap))
 	var width := maxf(1,paper.size.x-gap.x*2)
-	compact_tabs.get_child(0).set_pressed_no_signal(not _materials_page)
-	compact_tabs.get_child(1).set_pressed_no_signal(_materials_page)
-	var body_size := Vector2(width,maxf(1,paper.size.y-gap.y*2))
-	for page: ScrollContainer in [book_slot_scroll,evidence_scroll]:
-		page.position = gap
-		page.size = body_size
+	var slot_inset := gap+Units.vector(self,Vector2.ONE*float(config.layout.padding))
+	var slot_width := maxf(1,paper.size.x-slot_inset.x*2)
+	var copy: Dictionary = responsive_config.compact.copy
+	var slots_tab := compact_tabs.get_child(0) as Button
+	var materials_tab := compact_tabs.get_child(1) as Button
+	slots_tab.text = str(copy.slots).format({"filled":_filled_slot_count(),"total":public_view.get("slots",[]).size()})
+	materials_tab.text = str(copy.materials).format({"count":public_view.get("evidence",[]).size()})
+	slots_tab.set_pressed_no_signal(not _materials_page)
+	materials_tab.set_pressed_no_signal(_materials_page)
+	var selected := _selected_material()
+	compact_selection.visible = not _materials_page and not selected.is_empty()
+	var slots_top := slot_inset.y
+	if compact_selection.visible:
+		compact_selection.position = slot_inset
+		compact_selection.size.x = slot_width
+		var material_text := " ".join(str(selected.text).split("\n",false)).strip_edges().trim_suffix("。")
+		var preview := _card_clue_excerpt(material_text,compact_selection.get_theme_font("font"),compact_selection.get_theme_font_size("font_size"),slot_width,1)
+		compact_selection.text = str(copy.selected_material).format({"material":preview})
+		compact_selection.size.y = compact_selection.get_combined_minimum_size().y
+		slots_top += compact_selection.size.y+gap.y
+	book_slot_scroll.position = Vector2(slot_inset.x,slots_top)
+	book_slot_scroll.size = Vector2(slot_width,maxf(1,paper.size.y-slots_top-gap.y))
+	evidence_scroll.position = gap
+	evidence_scroll.size = Vector2(width,maxf(1,paper.size.y-gap.y*2))
 	book_slot_scroll.visible = not _materials_page
 	evidence_scroll.visible = _materials_page
 	evidence_box.columns = 1
-	_highlight_eligible_slots(_eligible_slots())
+	_highlight_eligible_slots(selected.get("slot_ids",[]))
 
 func _make_empty_drop_outline(slot: Control) -> void:
 	var material: Dictionary = Materials.load_config()

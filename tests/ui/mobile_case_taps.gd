@@ -193,18 +193,9 @@ func play() -> void:
 	if not await click(board.flow.primary): return
 	_check_bands()
 	await capture("deduction")
+	if not await _place_materials(): return
 	for row: Dictionary in board.public_view.slots:
-		if not board.evidence_scroll.visible and not await click(board.compact_tabs.get_node("CaseTab_materials")): return
-		var materials: Array = board.public_view.evidence.filter(func(item: Dictionary) -> bool: return row.id in item.slot_ids)
-		check(not materials.is_empty(),"compatible public material")
-		if materials.is_empty(): return
-		var target: String = str(materials[0].id)
-		var tokens: Array[Node] = board.evidence_box.get_children().filter(func(item: Node) -> bool: return item.get("evidence_id") == target)
-		if not await click(tokens[0]): return
 		var slot: Control = board.slot_nodes[row.id]
-		var highlight := slot.get_node_or_null("CaseEligibleTarget")
-		check(board.book_slot_scroll.visible and highlight != null and highlight.visible,"selection switches to highlighted slot")
-		if not await click(slot,Vector2(0.5,0.15)): return
 		var answer := slot.find_child("CaseAnswer_*",true,false)
 		if not await click(answer): return
 		check(slot.find_child("CaseWaxSeal",true,false) != null,"answer stays sealed after save")
@@ -226,6 +217,47 @@ func play() -> void:
 
 	if dimensions == Vector2i(844,390):
 		await _verify_menu_and_rating()
+
+func _place_materials() -> bool:
+	var slots: Array = board.public_view.slots
+	var materials_tab := board.compact_tabs.get_node("CaseTab_materials") as Button
+	var slots_tab := board.compact_tabs.get_node("CaseTab_slots") as Button
+	var total: int = slots.size()
+	var material_caption := "材料 %d" % board.public_view.evidence.size()
+	check(materials_tab.text == material_caption,"materials tab shows all public entries")
+	check(slots_tab.text == "推理格 0/%d" % total,"empty slots are counted before selecting")
+	for index: int in range(total):
+		var row: Dictionary = slots[index]
+		check(board.evidence_scroll.visible and materials_tab.button_pressed,"materials page is ready for the next placement")
+		if not board.evidence_scroll.visible: return false
+		var materials: Array = board.public_view.evidence.filter(func(item: Dictionary) -> bool: return row.id in item.slot_ids)
+		check(not materials.is_empty(),"compatible public material")
+		if materials.is_empty(): return false
+		var target: String = str(materials[0].id)
+		var tokens: Array[Node] = board.evidence_box.get_children().filter(func(item: Node) -> bool: return item.get("evidence_id") == target)
+		if not await click(tokens[0]): return false
+		var slot: Control = board.slot_nodes[row.id]
+		var highlight := slot.get_node_or_null("CaseEligibleTarget")
+		check(board.book_slot_scroll.visible and highlight != null and highlight.visible,"selection switches to highlighted slot")
+		var status := slot.find_child("CaseSlotStatus",true,false) as Label
+		var css_per_unit: Vector2 = Metrics.measure(main).css_per_local_unit
+		check(status != null and (clipped(status).size.y+1.0/css_per_unit.y) >= rect(status).size.y,"target slot heading is visible without manual scrolling")
+		var hint := board.find_child("CaseCompactSelection",true,false) as Label
+		check(hint != null and hint.is_visible_in_tree() and hint.text.begins_with("已选：") and hint.text.contains(str(materials[0].text).left(8)) and hint.text.ends_with("，点一格放入"),"selected material and placement instruction are visible")
+		if hint != null:
+			check(clipped(hint).size.is_equal_approx(rect(hint).size) and rect(hint).end.y <= rect(board.book_slot_scroll).position.y,"selection guide stays above the scrollable slots")
+		if index == 0:
+			var saved: Dictionary = game.snapshot()
+			root.get_node("SaveService").fail_next_write = true
+			if not await click(slot,Vector2(0.5,0.15)): return false
+			check(game.snapshot() == saved and slots_tab.button_pressed and slots_tab.text == "推理格 0/%d" % total and hint != null and hint.visible,"failed save keeps the prompt and count on the selected slot page")
+		if not await click(slot,Vector2(0.5,0.15)): return false
+		var updated: Dictionary = game.case_board_view().slots[index]
+		check(target in updated.attached_ids and slots_tab.text == "推理格 %d/%d" % [index+1,total],"saved attachment increments the slot count")
+		check(materials_tab.text == material_caption and (hint == null or not hint.visible),"committed placement clears the prompt and keeps the materials collection")
+		var more := index+1 < total
+		check(board.evidence_scroll.visible == more and materials_tab.button_pressed == more,"placement returns to materials until the final slot is filled")
+	return true
 
 func _verify_menu_and_rating() -> void:
 	var menu: Button = main._header_menu

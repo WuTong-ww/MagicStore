@@ -53,10 +53,12 @@ static func _compact_valid(value: Variant, short_height: int) -> bool:
 	if not _positive(value.hold_seconds): return false
 	for key: String in ["case_left_ratio","portrait_visible_ratio"]:
 		if not _positive(value[key]) or value[key] >= 1: return false
-	var labels := ["menu","menu_hint","shop","notes","close","slots","materials","next_name","ios_mute"]
+	var labels := ["menu","menu_hint","shop","notes","close","slots","materials","selected_material","next_name","ios_mute"]
 	if not _keys(value.copy,labels+["shop_names"]): return false
 	for key: String in labels:
 		if not value.copy[key] is String or value.copy[key].strip_edges().is_empty(): return false
+	if not value.copy.slots.contains("{filled}") or not value.copy.slots.contains("{total}"): return false
+	if not value.copy.materials.contains("{count}") or not value.copy.selected_material.contains("{material}"): return false
 	var names: Variant = value.copy.shop_names
 	if not names is Array or names.size() != 8: return false
 	for name: Variant in names:
