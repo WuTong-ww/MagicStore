@@ -1305,9 +1305,10 @@ func show_notice(message: String) -> void:
 	notice_paper.modulate.a = 1
 	notice_paper.show()
 	_reflow_notice()
-	_notice_tween = create_tween()
-	_notice_tween.tween_interval(float(shell_config.feedback.seconds))
-	_notice_tween.tween_property(notice_paper,"modulate:a",0.0,float(shell_config.feedback.fade_seconds))
+	var fade := float(shell_config.feedback.fade_seconds)
+	_notice_tween = create_tween().set_ignore_time_scale(true)
+	_notice_tween.tween_interval(float(shell_config.feedback.seconds)-fade)
+	_notice_tween.tween_property(notice_paper,"modulate:a",0.0,fade)
 	_notice_tween.tween_callback(notice_paper.hide)
 
 func _queue_notice_layout() -> void:
@@ -1323,11 +1324,16 @@ func _reflow_notice() -> void:
 	Units.ensure_tree(notice_paper)
 	var gap := Units.css(self,float(shell_config.layout.gap))
 	var width := minf(Units.css(self,float(shell_config.feedback.width)),metrics.visible_css.x-gap*2)
+	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+gap
 	var left := Rect2()
-	if _compact_case_notice():
-		var board: Control = screen.case_board
-		if is_instance_valid(board.flow) and board.flow.compact_layout.active:
-			left = ViewportMetrics.css_rect(board.flow.compact_layout.left_view,metrics)
+	var flow := _notice_case_flow()
+	if flow != null:
+		top = maxf(top,ViewportMetrics.css_rect(flow.step_band,metrics).end.y+gap)
+		if flow.compact_layout.active:
+			left = ViewportMetrics.css_rect(flow.compact_layout.left_view,metrics)
+		else:
+			left = ViewportMetrics.css_rect(flow.content,metrics)
+			left.size.x = minf(left.size.x,Units.css(self,float(flow.board.config.flow.portrait_width)))
 	elif _compact_chrome and current_screen == "consultation" and is_instance_valid(screen):
 		var commission: Control = screen.get("commission_panel")
 		if is_instance_valid(commission) and commission.is_visible_in_tree():
@@ -1342,9 +1348,8 @@ func _reflow_notice() -> void:
 	notice.size.x = text_width
 	var text_size := notice.get_theme_font("font").get_multiline_string_size(notice.text,HORIZONTAL_ALIGNMENT_LEFT,text_width,notice.get_theme_font_size("font_size"))
 	var extent := Vector2(width,(text_size.y+inset.y)*metrics.css_per_local_unit.y)
-	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+gap
 	var position := Vector2((metrics.visible_css.x-extent.x)/2.0,top)
-	if left.has_area(): position = Vector2(left.position.x,left.position.y+gap)
+	if left.has_area(): position = Vector2(left.position.x,maxf(top,left.position.y+gap))
 	ResponsiveLayout.apply(notice_paper,ResponsiveLayout.fit_minimum(extent,Rect2(position,extent),metrics))
 
 func _visible_drawer_notice() -> Control:
@@ -2138,13 +2143,15 @@ func _sync_drawer_input_order() -> void:
 	elif not drawer_visible and scene_holder.get_index() != _scene_holder_input_index:
 		move_child(scene_holder,_scene_holder_input_index)
 
-func _compact_case_notice() -> bool:
-	if not _compact_chrome or current_screen != "consultation" or not is_instance_valid(screen): return false
+func _notice_case_flow() -> Control:
+	if current_screen != "consultation" or not is_instance_valid(screen): return null
 	var case_board := screen.get("case_board") as Control
-	return is_instance_valid(case_board) and case_board.is_visible_in_tree()
+	if not is_instance_valid(case_board) or not case_board.is_visible_in_tree(): return null
+	var flow: Control = case_board.flow
+	return flow if is_instance_valid(flow) and is_instance_valid(flow.step_band) and flow.step_band.is_visible_in_tree() else null
 
 func notice_band_height() -> float:
-	if _compact_case_notice(): return 0.0
+	if _notice_case_flow() != null: return 0.0
 	if not is_instance_valid(notice_paper) or not notice_paper.is_visible_in_tree(): return 0.0
 	var metrics := presentation_metrics()
 	return ViewportMetrics.css_rect(notice_paper,metrics).size.y+Units.css(self,float(shell_config.layout.gap)) if ViewportMetrics.valid(metrics) else 0.0

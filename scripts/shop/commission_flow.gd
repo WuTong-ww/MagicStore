@@ -3,6 +3,7 @@ extends RefCounted
 const Shop = preload("res://scripts/shop/shop.gd")
 const CONFIG_PATH := "res://data/ui/commission.json"
 const COPY_KEYS := ["heading","shopping_title","epilogue_title","choose","give","dismiss","respond","refuse","chat","chat_back","shopping_hint","selection_hint","empty_hint","closing_hint","epilogue_hint","complete_hint","sale_reaction","refusal_reaction","income","item","selected_item","saving","unavailable"]
+const PRONOUN_COPY := ["choose","give","shopping_hint","selection_hint","empty_hint","closing_hint","epilogue_hint"]
 const LAYOUT_KEYS := ["top","bottom","edge","gap","padding","portrait_width","panel_width","panel_minimum_width","title_font","body_font","small_font","button_height","primary_width","primary_height","item_height","columns","z_index"]
 const PURPOSES := ["physical","psychological","environment"]
 
@@ -16,7 +17,8 @@ static func _integer(value: Variant, minimum: int, maximum: int) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and value == floor(float(value)) and value >= minimum and value <= maximum
 
 static func config_valid(value: Variant) -> bool:
-	if not _keys(value,["version","max_items","shopping_purposes","purpose_labels","options","layout","copy"]) or not _integer(value.version,1,1) or not _integer(value.max_items,1,4): return false
+	if not _keys(value,["version","max_items","pronouns","shopping_purposes","purpose_labels","options","layout","copy"]) or not _integer(value.version,1,1) or not _integer(value.max_items,1,4): return false
+	if not _keys(value.pronouns,["female","male","neutral"]) or not value.pronouns.values().all(_text): return false
 	if not value.shopping_purposes is Array or value.shopping_purposes.is_empty() or value.shopping_purposes.size() > PURPOSES.size(): return false
 	var seen := {}
 	for purpose: Variant in value.shopping_purposes:
@@ -33,6 +35,8 @@ static func config_valid(value: Variant) -> bool:
 		if not _integer(value.layout[key],1,2048): return false
 	if not _integer(value.layout.columns,1,2) or value.layout.panel_minimum_width > value.layout.panel_width or value.layout.primary_height < value.layout.button_height: return false
 	if not _keys(value.copy,COPY_KEYS) or not value.copy.values().all(_text): return false
+	for key: String in PRONOUN_COPY:
+		if not String(value.copy[key]).contains("{pronoun}"): return false
 	for entry: Array in [["income",["{coins}","{reputation}"]],["item",["{name}","{use}","{price}"]],["selected_item",["{name}"]]]:
 		for token: String in entry[1]:
 			if not String(value.copy[entry[0]]).contains(token): return false
@@ -109,8 +113,10 @@ static func public_view(state: Dictionary, shop_config: Dictionary, config: Dict
 	var arrival: Dictionary = state.get("people",{}).get("arrivals",{}).get(visit.get("arrival_id",""),{})
 	var kind := "epilogue" if arrival.get("daily_kind") == "epilogue" else "shopping"
 	var dialogue: Array = visit.get("dialogue",[])
+	var guest: Dictionary = state.get("people",{}).get("profiles",{}).get(visit.npc_id,{})
+	var gender := str(guest.get("gender_group","neutral"))
 	view.merge({"enabled":true,"kind":kind,"save_id":str(state.get("save_id","")),"visit_id":str(visit.visit_id),
-		"guest_name":str(state.get("people",{}).get("profiles",{}).get(visit.npc_id,{}).get("name","")),
+		"guest_name":str(guest.get("name","")),"guest_pronoun":str(config.pronouns.get(gender,config.pronouns.neutral)),
 		"opening":str(dialogue.front().get("text","")) if not dialogue.is_empty() else ""},true)
 	view.chat_opened = _receipt(state,visit.visit_id,"chat").get("commission_choice_id") == "chat"
 	if kind == "epilogue":

@@ -69,9 +69,11 @@ func _ready() -> void:
 	var shell: Dictionary = preload("res://scripts/ui/shell_config.gd").load_config()
 	drawer.offset_top = shell.layout.drawer_inset_top
 	drawer.offset_bottom = -float(shell.layout.drawer_inset_bottom)
-	stage.label_occluders.append(drawer.panel)
-	drawer.panel.item_rect_changed.connect(stage._layout)
-	drawer.panel.visibility_changed.connect(stage._layout)
+	drawer.notification_obstacle = stage.get_node_or_null("HotspotLabel_workshop")
+	for overlay: Control in [drawer.panel,drawer.notification_panel]:
+		stage.label_occluders.append(overlay)
+		overlay.item_rect_changed.connect(stage.update_hotspot_labels)
+		overlay.visibility_changed.connect(stage.update_hotspot_labels)
 	var column: VBoxContainer = drawer.content
 	_build_daily_journal(column)
 	legacy_title = UI.label("今日来客", 16, UI.GOLD)
@@ -150,6 +152,7 @@ func _ready() -> void:
 	add_child(primary_paper)
 	drawer.input_overlay_changed.connect(func():
 		primary_paper.visible = not drawer.expanded
+		stage.update_hotspot_labels()
 		if drawer.expanded: drawer.clear_notification())
 	stage.config.scenes[stage.scene_id].hotspots["ledger"] = {"rect":journal.layout.ledger_rect,"label":journal.copy.ledger_name,"target":journal.copy.ledger_target,"display":"transparent"}
 	var counter_book := UI.panel("notebook")
@@ -186,13 +189,16 @@ func _build_daily_journal(column: VBoxContainer) -> void:
 
 func _add_hotspot(parent: Control, key: String) -> Button:
 	var target: String = parent.config.scenes[parent.scene_id].hotspots[key].target
+	var can_show := Callable()
+	if key == "letter":
+		can_show = func() -> bool: return not is_instance_valid(drawer) or not drawer.expanded
 	return parent.hotspot(key,func():
 		if target == "consultation":
 			_enter_consultation()
 		elif target == "people":
 			host.open_people()
 		else:
-			host.show_screen(target))
+			host.show_screen(target),can_show)
 
 func _place_node(node: Control, center: Vector2, size: Vector2) -> void:
 	node.anchor_left = center.x

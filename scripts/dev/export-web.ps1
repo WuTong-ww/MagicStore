@@ -1,7 +1,7 @@
-param([ValidateSet('preview','main')][string]$Variant='preview',[switch]$Baseline,[switch]$WithMusic,[switch]$FixtureMusic,[ValidatePattern('^[a-z0-9-]*$')][string]$Attempt='')
+param([ValidateSet('preview','main')][string]$Variant='preview',[switch]$Baseline,[switch]$WithMusic,[switch]$FixtureMusic,[ValidatePattern('^[a-z0-9-]*$')][string]$Attempt='',[ValidateSet('github','modelscope')][string]$Deployment='github')
 $ErrorActionPreference='Stop'
 $repo=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$arguments=@((Join-Path $repo 'tools/web_build.py'),'--variant',$Variant)
+$arguments=@((Join-Path $repo 'tools/web_build.py'),'--variant',$Variant,'--deployment',$Deployment.ToLowerInvariant())
 if ($Baseline) { $arguments+='--baseline' }
 if ($WithMusic) { $arguments+='--with-music' }
 if ($FixtureMusic) { $arguments+='--fixture-music' }

@@ -177,6 +177,7 @@ func _render() -> void:
 	if signature == _signature: return
 	_signature = signature
 	var copy: Dictionary = config.copy
+	var words := {"pronoun":str(public_view.get("guest_pronoun",config.pronouns.neutral))}
 	var complete: bool = bool(public_view.get("completed",false))
 	var shopping: bool = public_view.get("kind") == "shopping"
 	var has_stock: bool = not public_view.get("items",[]).is_empty()
@@ -188,7 +189,8 @@ func _render() -> void:
 	opening.text = str(public_view.get("opening",""))
 	opening.visible = not complete and _mode != "selection"
 	var empty_hint := str(copy.closing_hint) if public_view.get("sale_error_code") == "NOT_ENOUGH_TIME" else str(copy.empty_hint)
-	hint.text = str(copy.complete_hint) if complete else (empty_hint if shopping and not has_stock else str(copy.selection_hint) if shopping and _mode == "selection" else str(copy.shopping_hint) if shopping else str(copy.epilogue_hint))
+	var hint_text := str(copy.complete_hint) if complete else (empty_hint if shopping and not has_stock else str(copy.selection_hint) if shopping and _mode == "selection" else str(copy.shopping_hint) if shopping else str(copy.epilogue_hint))
+	hint.text = hint_text.format(words)
 	reaction.text = str(public_view.get("reaction",""))
 	reaction.visible = complete
 	income.text = str(copy.income).format({"coins":int(public_view.get("income",0)),"reputation":"+"+str(int(public_view.get("reputation_delta",0))) if int(public_view.get("reputation_delta",0)) > 0 else str(int(public_view.get("reputation_delta",0)))})
@@ -226,7 +228,8 @@ func _render() -> void:
 			button.disabled = _last_busy
 			Materials.apply_button(button,"wax" if id == _selected_choice else "paper_tag")
 			options.add_child(button)
-	primary.text = str(copy.dismiss) if complete else (str(copy.refuse) if shopping and not has_stock else str(copy.choose) if shopping and _mode == "arrival" else str(copy.give) if shopping else str(copy.respond))
+	var primary_text := str(copy.dismiss) if complete else (str(copy.refuse) if shopping and not has_stock else str(copy.choose) if shopping and _mode == "arrival" else str(copy.give) if shopping else str(copy.respond))
+	primary.text = primary_text.format(words)
 	if not shopping and not complete and public_view.get("options",[]).size() == 1: primary.text = str(public_view.options.front().label)
 	primary.disabled = _last_busy or (not complete and shopping and has_stock and _mode == "selection" and _selected_item.is_empty())
 	primary.set_meta("available",not primary.disabled)
