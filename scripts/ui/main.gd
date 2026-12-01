@@ -1255,12 +1255,10 @@ func _open_public_settings() -> void:
 	var scroll := ScrollContainer.new(); scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; margin.add_child(scroll)
 	var box := VBoxContainer.new(); box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; scroll.add_child(box)
 	box.add_child(UI.paper_heading(config.copy.title))
-	box.add_child(UI.label(config.copy.offline))
 	if is_instance_valid(presentation_audio): presentation_audio.add_settings_controls(box)
 	if _web_packs != null: _web_packs.add_music_status(box)
 	_add_motion_settings(box)
 	_add_iphone_audio_note(box)
-	_add_free_question_setting(box)
 	var close := UI.button(config.copy.close,dialog.queue_free)
 	close.name = "ClosePublicSettings"
 	box.add_child(close)
