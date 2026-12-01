@@ -1427,7 +1427,7 @@ func open_craft(target_id: String = "") -> bool:
 		preload("res://scripts/ui/ui_kit.gd").paper_window(craft_window,"dialogue")
 	var old := craft_window.get_node_or_null("CraftControl")
 	if old != null: craft_window.remove_child(old); old.queue_free()
-	var control := preload("res://scripts/shop/craft_control.gd").new()
+	var control: Control = load("res://scripts/shop/craft_control.gd").new()
 	control.name = "CraftControl"
 	craft_window.add_child(control)
 	control.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1469,7 +1469,7 @@ func open_learning() -> bool:
 		add_child(learning_window)
 		UI.paper_window(learning_window,"dialogue")
 		learning_window.close_requested.connect(learning_window.hide)
-		learning_panel = preload("res://scripts/learning/learning_panel.gd").new()
+		learning_panel = load("res://scripts/learning/learning_panel.gd").new()
 		learning_panel.name = "LearningList"
 		learning_window.add_child(learning_panel)
 		learning_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1499,7 +1499,7 @@ func open_practice() -> bool:
 	if not GameState.learning_view().get("practice",{}).get("enabled",false): return false
 	if is_instance_valid(learning_window): learning_window.hide()
 	if not is_instance_valid(practice_room):
-		practice_room = preload("res://scripts/learning/practice_room.gd").new()
+		practice_room = load("res://scripts/learning/practice_room.gd").new()
 		practice_room.name = "PracticeRoom"
 		practice_room.z_index = int(ResponsiveConfig.load_config().overlay_z)+1
 		add_child(practice_room)
