@@ -331,7 +331,7 @@ A7最终复验：第三轮GUI940/940、19帧及shop710/710；标定后完整第2
 
 存档升为 schema 10，新增每日名单、已接待进度、晨信与夜间结算。旧档只在内存迁移，保存成功后才写入新结构；保留已生成身份、钱包、接待、活动客人与已处理动作。新增 read_morning_letters、next_customer、close_shop 均经 execute_action_async 保存成功后刷新，写入失败不推进日程，同 action_id 重试或重放不会重复结算。
 
-专测入口为 tests/integration/daily_loop.gd、daily_loop_migration.gd、daily_loop_guards.gd、daily_loop_ui.gd。双尺寸晨信、下一位和夜间账本截图输出 .tools/c-ui-captures/r3-loop-*.png；完整验收状态与实际计数见 docs/codex/REVIEW_PACKET_R3.md。
+专测入口为 tests/integration/daily_loop.gd、daily_loop_migration.gd、daily_loop_guards.gd、daily_loop_ui.gd。晨间收起手账后，「来客信件」纸签和主按钮会避开底栏，信件纸签移动后仍可点击。晨信、下一位、夜间账本和晨间收起手账的实际截图输出到 .tools/c-ui-captures/r3-loop-*.png，覆盖 1280×720、1280×529、1276×441、1920×1080 和 844×390；完整验收状态与实际计数见 docs/codex/REVIEW_PACKET_R3.md。
 
 ## R3 占卜推理板（2026-11-24，STORY整合复核通过）
 

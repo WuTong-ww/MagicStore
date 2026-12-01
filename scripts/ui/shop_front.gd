@@ -163,6 +163,8 @@ func _ready() -> void:
 	stage.place(counter_book,journal.layout.ledger_rect)
 	stage.hotspot("ledger",func(): drawer.set_expanded(true))
 	resized.connect(_layout_primary)
+	for chrome: Control in [host.shell_header,host.shell_dock]:
+		chrome.item_rect_changed.connect(_layout_primary,CONNECT_DEFERRED)
 	refresh()
 
 func _build_daily_journal(column: VBoxContainer) -> void:
@@ -191,7 +193,9 @@ func _build_daily_journal(column: VBoxContainer) -> void:
 func _add_hotspot(parent: Control, key: String) -> Button:
 	var target: String = parent.config.scenes[parent.scene_id].hotspots[key].target
 	var can_show := Callable()
+	var bottom_limit := Callable()
 	if key == "letter":
+		bottom_limit = _letter_label_bottom
 		can_show = func() -> bool: return not is_instance_valid(drawer) or not drawer.expanded
 	return parent.hotspot(key,func():
 		if target == "consultation":
@@ -199,7 +203,14 @@ func _add_hotspot(parent: Control, key: String) -> Button:
 		elif target == "people":
 			host.open_people()
 		else:
-			host.show_screen(target),can_show)
+			host.show_screen(target),can_show,bottom_limit)
+
+func _letter_label_bottom(label_bottom: float) -> float:
+	var dock_top: float = host.shell_dock.get_global_rect().position.y-scene_visual.get_global_rect().position.y
+	if dock_top <= 0.0 or label_bottom <= dock_top:
+		return scene_visual.size.y
+	# Leave the ledger's separate notebook entrance clear when the dock moves the label up.
+	return minf(dock_top,scene_visual.projected_rect(journal.layout.ledger_rect).position.y)
 
 func _place_node(node: Control, center: Vector2, size: Vector2) -> void:
 	node.anchor_left = center.x
@@ -452,12 +463,14 @@ func _layout_primary() -> void:
 	var client: Vector2 = metrics.visible_css
 	var padding := Units.css(self,float(journal.layout.primary_padding))
 	var extent := Units.css_vector(self,Vector2(journal.layout.primary_width,journal.layout.primary_height))
+	extent = extent.max(primary_paper.get_combined_minimum_size()*metrics.css_per_local_unit)
 	extent.x = minf(extent.x,client.x-padding*2)
 	var center := Vector2(client.x*float(journal.layout.primary_center[0]),client.y*float(journal.layout.primary_center[1]))
 	var top := Metrics.css_rect(host.shell_header,metrics).end.y+padding
 	var bottom := Metrics.css_rect(host.shell_dock,metrics).position.y-padding
 	var position := Vector2(clampf(center.x-extent.x/2,padding,client.x-extent.x-padding),clampf(center.y-extent.y/2,top,maxf(top,bottom-extent.y)))
 	Layout.apply(primary_paper,Layout.fit_minimum(extent,Rect2(position,extent),metrics))
+	scene_visual.layout_hotspot_labels()
 
 func _primary_action() -> void:
 	var daily := GameState.daily_loop_view()
