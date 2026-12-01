@@ -47,6 +47,7 @@ var cancel_button: Button
 var _closing := false
 const TitleControl = preload("res://scripts/ui/title_control.gd")
 const TitleConfig = preload("res://scripts/ui/title_config.gd")
+var _web_packs: Node
 var title_control: Control
 var title_config_path := TitleConfig.PATH
 var title_error_panel: PanelContainer
@@ -177,7 +178,11 @@ func _ready() -> void:
 	add_child(readable)
 	motion_settings = MotionConfig.load_settings()
 	_performance_ui = PerformanceConfig.load_config().get("ui",{})
-	preload("res://scripts/shop/scene_visual.gd").warm_textures()
+	_web_packs = get_node_or_null("/root/WebResourcePacks")
+	if _web_packs == null:
+		preload("res://scripts/shop/scene_visual.gd").warm_textures()
+	else:
+		_web_packs.pack_changed.connect(_on_web_pack_changed)
 	var responsive: Dictionary = ResponsiveConfig.load_config()
 	var native_minimum: Array = responsive.get("native_minimum",shell_config.screen_minimum)
 	DisplayServer.window_set_min_size(Vector2i(native_minimum[0],native_minimum[1]))
@@ -188,6 +193,12 @@ func _ready() -> void:
 		presentation_audio = load("res://scripts/audio/shop_audio.gd").new()
 		presentation_audio.name = "ShopAudio"
 		add_child(presentation_audio)
+	if OS.has_feature("web_size_preview") and _web_packs != null:
+		var probe := preload("res://scripts/ui/web_preview_probe.gd").new()
+		probe.host = self
+		probe.audio = presentation_audio
+		probe.packs = _web_packs
+		add_child(probe)
 	_build_save_window()
 	_build_history_window()
 	workbench = DivinationWorkbench.new()
@@ -200,7 +211,7 @@ func _ready() -> void:
 	_build_people_window()
 	_build_title()
 	_warm_web_pages()
-	show_screen("exterior")
+	show_screen("exterior" if _web_packs == null or _web_packs.is_ready("world") else "front")
 	set_title_blocking(true)
 	call_deferred("_open_title_if_unresolved")
 	_web_wheel_pointer.attach()
@@ -461,7 +472,26 @@ func _layout_compact_popup(metrics: Dictionary) -> void:
 func _web_ui(flag: String) -> bool:
 	return web_ui_enabled and bool(_performance_ui.get(flag,false))
 
+func _after_world(action: Callable) -> void:
+	_web_packs.cancel_wait()
+	if await _web_packs.wait_for("world") and is_inside_tree() and not _closing:
+		action.call()
+
+func _on_web_pack_changed(id: String) -> void:
+	if _web_packs.is_ready(id):
+		if id == "music":
+			_refresh_music.call_deferred()
+		elif id in ["world", "oracle"]:
+			_refresh.call_deferred()
+
 func show_screen(which: String, silent_motion: bool = false) -> void:
+	if _web_packs != null and not _web_packs.is_ready("world"):
+		var guest_id := str(GameState.active_visit().get("npc_id","")) if which == "consultation" else ""
+		if which not in ["front","consultation"] or not guest_id in ["","npc_lin"]:
+			_after_world(show_screen.bind(which,silent_motion))
+			return
+	if _web_packs != null:
+		_web_packs.cancel_wait()
 	var perf_started := Perf.begin()
 	var perf_input := Perf.input_begin()
 	var previous := current_screen if is_instance_valid(screen) else ""
@@ -501,6 +531,8 @@ func _warm_web_pages() -> void:
 	if not _web_ui("cache_pages"): return
 	_page_cache_empty_origin = GameState.player_snapshot().is_empty()
 	for page: String in PerformanceConfig.load_config().get("pages",[]):
+		if _page_cache.has(page) or (_web_packs != null and not _web_packs.is_ready("world") and not page in ["front","consultation"]):
+			continue
 		var control: Control = (CONSULTATION if page == "consultation" else FRONT).instantiate() if page in ["front","consultation"] else load("res://scenes/shop/%s.tscn" % page).instantiate()
 		control.set("host",self)
 		control.hide()
@@ -531,7 +563,8 @@ func _prewarm_next_guest_portrait() -> void:
 		guest = GameState.divination_view().get("guest",{})
 	else:
 		guest = GameState.next_guest_portrait_view()
-	if not guest.is_empty(): _page_cache.consultation.prepare_guest_portrait(guest)
+	if not guest.is_empty() and (_web_packs == null or _web_packs.is_ready("world") or guest.get("npc_id") == "npc_lin"):
+		_page_cache.consultation.prepare_guest_portrait(guest)
 	Perf.record("prepare","next_guest_portrait",started)
 
 func _refresh() -> void:
@@ -593,6 +626,8 @@ func run_action(action_type: String, extra: Dictionary = {}, command_id: String 
 	if busy or _closing:
 		return {"success": false, "error_code": "BUSY", "message": "正在处理，请稍候。"}
 	busy = true
+	if _web_packs != null and action_type in ["new_game","load_game"]:
+		_web_packs.cancel_wait()
 	cancel_button.visible = action_type == "talk"
 	open_button.disabled = true
 	var action: Dictionary = extra.duplicate(true)
@@ -920,6 +955,9 @@ func _confirm_booking(arrival_id: String, minutes: int) -> void:
 	dialog.popup_centered()
 
 func open_people() -> void:
+	if _web_packs != null and not _web_packs.is_ready("world"):
+		_after_world(open_people)
+		return
 	if GameState.player_snapshot().is_empty():
 		show_notice("请先打开存档。")
 		return
@@ -1219,10 +1257,13 @@ func _open_public_settings() -> void:
 	box.add_child(UI.paper_heading(config.copy.title))
 	box.add_child(UI.label(config.copy.offline))
 	if is_instance_valid(presentation_audio): presentation_audio.add_settings_controls(box)
+	if _web_packs != null: _web_packs.add_music_status(box)
 	_add_motion_settings(box)
 	_add_iphone_audio_note(box)
 	_add_free_question_setting(box)
-	box.add_child(UI.button(config.copy.close,dialog.queue_free))
+	var close := UI.button(config.copy.close,dialog.queue_free)
+	close.name = "ClosePublicSettings"
+	box.add_child(close)
 	_fit_window(dialog,Vector2i(config.window_size[0],config.window_size[1]))
 	dialog.popup_centered(dialog.size)
 
@@ -1339,6 +1380,9 @@ func _clear_busy_feedback() -> void:
 	_busy_feedback_buttons.clear()
 
 func open_craft(target_id: String = "") -> bool:
+	if _web_packs != null and not _web_packs.is_ready("world"):
+		_after_world(open_craft.bind(target_id))
+		return false
 	if is_instance_valid(craft_window) and craft_window.visible: return false
 	var config := preload("res://scripts/shop/craft_config.gd").load_config(GameState.shop_view().get("catalog",{}))
 	if config.is_empty() or not GameState.active_visit().is_empty(): return false
@@ -1373,6 +1417,9 @@ func _divination_debug_learning() -> bool:
 	return GameState.learning_debug_enabled()
 
 func open_learning() -> bool:
+	if _web_packs != null and not _web_packs.is_ready("world"):
+		_after_world(open_learning)
+		return false
 	var view: Dictionary = GameState.learning_view()
 	if busy or view.is_empty(): return false
 	if not is_instance_valid(learning_window):
@@ -1408,6 +1455,9 @@ func run_learning_action(kind: String, values: Dictionary) -> Dictionary:
 	return reply
 
 func open_practice() -> bool:
+	if _web_packs != null and not _web_packs.is_ready("world"):
+		_after_world(open_practice)
+		return false
 	if not GameState.learning_view().get("practice",{}).get("enabled",false): return false
 	if is_instance_valid(learning_window): learning_window.hide()
 	if not is_instance_valid(practice_room):
@@ -1503,7 +1553,9 @@ func _build_save_window() -> void:
 	details.add_child(save_note)
 	var buttons := VBoxContainer.new()
 	details.add_child(buttons)
-	buttons.add_child(UI.button("继续所选存档", _load_selected))
+	var load_button := UI.button("继续所选存档", _load_selected)
+	load_button.name = "LoadSelectedSave"
+	buttons.add_child(load_button)
 	buttons.add_child(UI.button("从备份恢复…", _confirm_backup))
 	buttons.add_child(UI.button("刷新", _refresh_saves))
 	delete_button = UI.button("删除所选存档…", _confirm_delete_save)

@@ -169,3 +169,10 @@ Fabric Of Life.ogg｜`8622ec2d6391153a52fe53cfc278a53fa62bf03a46ca6215df98a57f63
 三份原始许可证保存在 `assets/cover/fonts/`。运行时采用志莽行书，完整字体复制到 `assets/fonts/ZhiMangXing-Regular.ttf`，对应许可证为 `assets/fonts/ZhiMangXing-OFL.md`。网页与原生导出随包提供该许可证。封面原画、字体排版与三种 favicon 的来源、提示词和版本通过中央清单绑定到 `data/art/cover.json`。
 
 两行封面的副标题采用龙藏体；运行时完整复制到 `assets/fonts/LongCang-Regular.ttf`，SHA256 同上表 `e5bf2c3f24ef2327c6f136d8f73e2f9dfdf44896fdbeb35a9515f44777bb91bc`，作者、来源 URL 与 SIL OFL 1.1 授权沿用 LongCang 行。原始许可复制为 `assets/fonts/LongCang-OFL.md`，网页与原生导出同时附带该文件。
+
+
+### 第四轮网页分包
+
+有授权曲目的网页构建先按 data/web_audio_build.json 校验已解出的源音乐，第四轮预览在隔离构建中转码为 Vorbis q4。分发载体为带内容哈希文件名的音乐资源包，授权、作者与源 SHA256 沿用上表及音频清单。本地验收版可以生成合成测试音，该构建不具备公开发布所需的曲目来源证明。
+
+首屏小图由已登记的加载封面缩放至 960×540 后以 Pillow 的 WebP quality=80、method=6 生成。原图和派生图的 SHA256 记于 web/cover-thumbnail.json，更新封面时同时更新派生图和该清单。

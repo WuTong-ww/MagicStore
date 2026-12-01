@@ -4,5 +4,38 @@
   "engine_url": "https://github.com/godotengine/godot/releases/download/4.6.3-stable/Godot_v4.6.3-stable_win64.exe.zip",
   "engine_sha256": "E39986A178D585CE7AC198FB8DE6EA436366DC0CC00E594810C2E3E104C04B90",
   "templates_url": "https://github.com/godotengine/godot/releases/download/4.6.3-stable/Godot_v4.6.3-stable_export_templates.tpz",
-  "templates_sha256": "3FBE2C0E2DEC9D537AB9EC97BCF8DA91DCF23357FC51F67092DD068D839290A8"
+  "templates_sha256": "3FBE2C0E2DEC9D537AB9EC97BCF8DA91DCF23357FC51F67092DD068D839290A8",
+  "web_size_template": {
+    "godot_tag": "4.6.3-stable",
+    "godot_commit": "35e80b3a8822a9df9be390814b62f44c0a9c69e8",
+    "emscripten_version": "4.0.11",
+    "emsdk_commit": "d49219d03a41cd12f95a33ba84273c20d41fd350",
+    "scons_version": "4.9.1",
+    "arguments": [
+      "platform=web",
+      "target=template_release",
+      "threads=no",
+      "optimize=size_extra",
+      "lto=full",
+      "debug_symbols=no",
+      "disable_3d=yes",
+      "disable_xr=yes",
+      "disable_navigation_2d=yes",
+      "disable_navigation_3d=yes",
+      "module_openxr_enabled=no",
+      "module_webxr_enabled=no",
+      "module_multiplayer_enabled=no",
+      "module_webrtc_enabled=no",
+      "module_csg_enabled=no",
+      "module_gridmap_enabled=no",
+      "module_lightmapper_rd_enabled=no",
+      "module_text_server_adv_enabled=yes"
+    ],
+    "build_profile": {
+      "path": "tools/web_engine_classes.gdbuild",
+      "sha256": "b73640e49b4838c142f9d240357ae978c21b73c4ad1bdd84c2dc0de0e3a29d60"
+    },
+    "zip_sha256": "3895df47311e8ad7194475f14ba61affa3dba7b77f44b78f50d3fedc0ae16a28",
+    "wasm_sha256": "9649654be485bfa19ec2db3b5d44ca0af709e76063afce5128629acd14580fb9"
+  }
 }

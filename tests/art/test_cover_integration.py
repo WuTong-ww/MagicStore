@@ -132,19 +132,21 @@ class CoverIntegrationTests(unittest.TestCase):
             for name in cover.ICONS:
                 self.assertIn(Path(name).name, shell)
 
-    def test_public_builder_excludes_source_directory_and_copies_only_six_files(self):
+    def test_public_builder_keeps_runtime_cover_and_verified_loading_thumbnail(self):
+        refs = web_build.references(ROOT)
         for name in ("assets/cover/loading_1920x1080.webp", "assets/cover/fonts/ZhiMangXing-Regular.ttf", "web/icons/favicon-32.png"):
-            self.assertTrue(web_build.excluded(Path(name), True, set(), False))
+            self.assertTrue(web_build.excluded(Path(name), True, refs, False))
         for name in (cover.RUNTIME, "assets/fonts/ZhiMangXing-Regular.ttf"):
-            self.assertFalse(web_build.excluded(Path(name), True, set(), False))
+            self.assertFalse(web_build.excluded(Path(name), True, refs, False))
         temporary_root = ROOT / ".tools/r4-cover/py-tests"
         temporary_root.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=temporary_root) as directory:
             web_cover.copy_public_files(Path(directory))
-            expected = web_cover.load_config()["images"] + web_cover.load_config()["icons"]
+            expected = web_cover.load_config()["images"] + web_cover.load_config()["icons"] + ["web/loading-small.webp"]
             self.assertEqual({p.name for p in Path(directory).iterdir()}, {Path(name).name for name in expected})
             for name in expected:
                 self.assertEqual((Path(directory) / Path(name).name).read_bytes(), (ROOT / name).read_bytes())
+            self.assertLessEqual((Path(directory) / "loading-small.webp").stat().st_size, 150_000)
 
 
 if __name__ == "__main__":

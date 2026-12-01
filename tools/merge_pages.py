@@ -33,10 +33,31 @@ def download(name,optional=False):
 def file_rows(folder):
     return [{'path':p.relative_to(folder).as_posix(),'bytes':p.stat().st_size,'sha256':digest(p.read_bytes())}
             for p in sorted(folder.rglob('*')) if p.is_file() and p.name!='site-manifest.json']
+def verify_build_packs(build, info):
+    packs = info.get("packs", {})
+    if packs == {}:
+        assert (build / "index.pck").is_file(), "Missing legacy core pack"
+        return
+    expected = {"core", "world", "oracle"} | ({"music"} if info["music_included"] else set())
+    assert isinstance(packs, dict) and set(packs) == expected, "Incomplete Web pack manifest"
+    names = set()
+    for group, row in packs.items():
+        assert isinstance(row, dict) and set(row) == {"file", "sha256", "bytes"}, "Malformed pack entry"
+        sha = row["sha256"]
+        assert isinstance(sha, str) and len(sha) == 64 and not set(sha) - set("0123456789abcdef")
+        name = f"{group}-{sha[:20]}.pck"
+        assert row["file"] == name
+        path = build / name
+        assert path.is_file() and path.stat().st_size == row["bytes"], "Wrong pack size: " + name
+        assert digest(path.read_bytes()) == sha, "Wrong pack digest: " + name
+        names.add(name)
+    assert {path.name for path in build.glob("*.pck")} == names, "Unexpected or duplicate Web pack"
+
+
 def merge(build,output,variant,fetch=download,bootstrap=None):
     assert variant in ('preview','main')
     build=Path(build).resolve(); output=Path(output).resolve()
-    assert build.is_dir() and (build/'index.html').is_file() and (build/'index.pck').is_file()
+    assert build.is_dir() and (build/'index.html').is_file()
     assert output != build and output not in build.parents and build not in output.parents
     assert not output.exists(), 'Use a new staging tree; never delete an arbitrary directory'
     raw=fetch('site-manifest.json',True)
@@ -60,6 +81,7 @@ def merge(build,output,variant,fetch=download,bootstrap=None):
     assert info.get('variant')==variant and type(info.get('music_included')) is bool and info.get('source_dirty') is False, 'Only clean public builds can be published'
     if info['music_included']:
         assert web_audio.proof_valid(info.get('music_provenance')), 'Music publication requires the verified selected bundle'
+    verify_build_packs(build, info)
     if variant=='preview':
         target=output/'preview'
         assert target.resolve().parent==output and target.name=='preview'

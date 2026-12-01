@@ -1,0 +1,283 @@
+"""Browser acceptance for the preview audio hooks and delayed resource packs."""
+import argparse
+from collections import Counter
+from contextlib import suppress
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import re
+from threading import Thread
+
+from playwright.sync_api import Error as PlaywrightError, sync_playwright
+
+
+SAMPLE = """
+(name) => {
+  const qa = window.magicStoreWebQA;
+  if (!qa) return null;
+  if (name) qa.sample(name); else qa.sample();
+  const {x,y,screen,world,oracle,music,pending_pack,question_round,revealed_count,case_phase,
+   audio_context,music_peak_db,sfx_peak_db,music_track_id,music_position,music_volume,sfx_volume} = qa;
+  return {x,y,screen,world,oracle,music,pending_pack,question_round,revealed_count,case_phase,
+   audio_context,music_peak_db,sfx_peak_db,music_track_id,music_position,music_volume,sfx_volume};
+}
+"""
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+
+def snapshot(page, name=None):
+    return page.evaluate(SAMPLE, name)
+
+
+def wait_until(page, condition, timeout=20_000):
+    page.wait_for_function(f"""() => {{
+      const q = window.magicStoreWebQA;
+      if (!q) return false;
+      q.sample();
+      return {condition};
+    }}""", timeout=timeout, polling=50)
+
+
+def click(page, name, *, x_offset=0, y_offset=0):
+    try:
+        page.wait_for_function("""name => {
+          const q=window.magicStoreWebQA;
+          if (!q) return false;
+          q.sample(name);
+          return q.x>=0 && q.y>=0;
+        }""", arg=name, timeout=15_000, polling=80)
+    except Exception as error:
+        raise RuntimeError(f"Control unavailable: {name}") from error
+    target = snapshot(page, name)
+    page.mouse.click(target["x"] + x_offset, target["y"] + y_offset)
+
+
+def open_door(page, url):
+    page.goto(url, wait_until="commit", timeout=90_000)
+    page.locator("#open-door").click(timeout=90_000)
+    page.wait_for_function("Boolean(window.magicStoreWebQA)", timeout=30_000)
+
+
+def errors_for(page):
+    errors = Counter()
+    page.on("pageerror", lambda error: errors.update([str(error).splitlines()[0][:250]]))
+    page.on("console", lambda msg: errors.update([msg.text.splitlines()[0][:250]])
+            if msg.type == "error" and "Failed to load resource" not in msg.text else None)
+    return errors
+
+
+def assert_sfx(page, action):
+    page.evaluate("""() => {
+      window.sampledSfx = -200;
+      const q = window.magicStoreWebQA;
+      const start=performance.now();
+      function sample(t) {
+        q.sample();
+        window.sampledSfx=Math.max(window.sampledSfx,q.sfx_peak_db);
+        if (t-start < 1500) requestAnimationFrame(sample);
+      }
+      requestAnimationFrame(sample);
+    }""")
+    action()
+    page.wait_for_function("window.sampledSfx > -60", timeout=3000)
+    return page.evaluate("window.sampledSfx")
+
+
+def audio_gameplay(page, result):
+    result["steps"]["button_sfx_db"] = assert_sfx(page, lambda: click(page, "TitleMenu_new"))
+    click(page, "TitleCreate")
+    click(page, "CloseStoryNotes")
+    wait_until(page, "q.screen === 'front' && q.music_track_id === 'sheep'")
+    first = snapshot(page)
+    click(page, "ReadMorningLetters")
+    wait_until(page, "q.screen === 'front'")
+    for page_name in ("exterior", "inventory", "workshop", "market", "gathering", "front"):
+        click(page, "Navigate_" + page_name)
+        wait_until(page, f"q.screen === '{page_name}'")
+    result["steps"]["visited_screens"] = ["exterior","inventory","workshop","market","gathering","front"]
+    wait_until(page, "q.music_track_id === 'sheep' && q.music_peak_db > -60")
+    page.evaluate("""() => {
+      window.musicDuringEntry=[];
+      const q=window.magicStoreWebQA;
+      window.recordMusicEntry=setInterval(() => {
+        q.sample();
+        window.musicDuringEntry.push([q.music_track_id,q.music_peak_db]);
+      },50);
+    }""")
+    click(page, "DrawerBookmark")
+    click(page, "DrawerBookmark")
+    if snapshot(page, "FrontPrimaryPaper")["x"] < 0:
+        click(page, "DrawerBookmark")
+    click(page, "FrontPrimaryPaper")
+    wait_until(page, "q.screen === 'consultation' && q.music_track_id === 'sheep'")
+    result["steps"]["visited_screens"].append("consultation")
+    assert snapshot(page)["music_peak_db"] > -60
+    samples = page.evaluate("() => {clearInterval(window.recordMusicEntry); return window.musicDuringEntry;}")
+    assert first["music_track_id"] == "sheep" and samples
+    assert all(track == "sheep" and peak > -60 for track, peak in samples), samples
+    result["steps"]["continuous_music_samples"] = len(samples)
+    if snapshot(page, "DismissCaseGuide")["x"] >= 0:
+        click(page, "DismissCaseGuide")
+    click(page, "CaseFlowPrimary")
+    for round_number in range(1, 4):
+        click(page, "CaseQuestion_0")
+        wait_until(page, f"q.question_round >= {round_number}")
+    click(page, "CaseFlowPrimary")
+    result["steps"]["flip_sfx_db"] = assert_sfx(page, lambda: click(page,"CaseCard_2", y_offset=-70))
+    wait_until(page, "q.revealed_count > 0")
+    for index, count in ((4,2),(3,3)):
+        click(page, f"CaseCard_{index}", y_offset=-70)
+        wait_until(page, f"q.revealed_count >= {count}")
+    click(page, "CaseFlowPrimary")
+    wait_until(page, "q.case_phase === 'deduction'")
+    materials = page.evaluate("() => {const q=window.magicStoreWebQA; q.sample(); return JSON.parse(q.case_materials);}")
+    for index, slot in enumerate(materials["slots"]):
+        evidence = next(i for i, slots in enumerate(materials["evidence"]) if slot in slots)
+        click(page, f"CaseEvidence_{evidence}")
+        click(page, f"CaseSlot_{index}", y_offset=-25)
+        choose = lambda: click(page, f"CaseSlot_{index}/CaseAnswer_0")
+        if index == 0:
+            result["steps"]["stamp_sfx_db"] = assert_sfx(page, choose)
+        else:
+            choose()
+    click(page, "CaseFlowPrimary")
+    click(page, "CaseAdvicePaper_0")
+    click(page, "CaseFlowPrimary")
+    wait_until(page, "q.case_phase === 'closed'")
+    result["steps"]["case_closed_with_mouse"] = True
+
+
+def settings_roundtrip(page, url, result):
+    click(page,"TitleMenu_settings")
+    initial = snapshot(page)
+    click(page,"Volume_music",x_offset=-115)
+    click(page,"Volume_ui",x_offset=75)
+    changed = snapshot(page)
+    assert abs(changed["music_volume"]-initial["music_volume"])>0.05
+    assert abs(changed["sfx_volume"]-initial["sfx_volume"])>0.05
+    result["steps"]["changed_volume"] = [changed["music_volume"],changed["sfx_volume"]]
+    click(page,"ClosePublicSettings")
+    click(page,"TitleMenu_new")
+    click(page,"TitleCreate")
+    click(page,"CloseStoryNotes")
+    page.wait_for_timeout(1400)
+    open_door(page,url)
+    click(page,"TitleMenu_continue")
+    click(page,"LoadSelectedSave")
+    page.wait_for_function("""() => {
+      const q=window.magicStoreWebQA; q.sample('TitleMenu_new');
+      return q.screen==='front' && q.x<0;
+    }""",timeout=15000)
+    persisted = snapshot(page)
+    for key in ("music_volume","sfx_volume"):
+        assert abs(persisted[key] - changed[key]) < 0.001, f"{key} did not persist"
+    result["steps"]["volume_survives_loading_save"] = True
+
+
+def run_engine(engine, options, url, output, name, title_only):
+    browser = engine.launch(**options)
+    context = browser.new_context(viewport={"width":1920,"height":1080})
+    result = {"version":browser.version, "steps":{}}
+    page = context.new_page()
+    errors = errors_for(page)
+    try:
+        open_door(page, url)
+        result["steps"]["native_audio_api"] = page.evaluate("typeof (window.AudioContext || window.webkitAudioContext)")
+        assert result["steps"]["native_audio_api"] == "function", "This browser build has no native AudioContext"
+        wait_until(page, "q.audio_context === 'running'", timeout=5000)
+        result["steps"]["audio_context"] = "running"
+        wait_until(page, "q.music === 'ready' && q.music_peak_db > -60 && q.music_track_id", timeout=20_000)
+        result["steps"]["opening_music"] = snapshot(page)
+        lag = page.evaluate("""() => {
+          const url = new URL(window.magicStorePackManifest.music.file, location.href).href;
+          const transfer = performance.getEntriesByName(url).at(-1);
+          return transfer ? performance.now() - transfer.responseEnd : null;
+        }""")
+        result["steps"]["music_start_ms_after_download_upper_bound"] = lag
+        assert lag is not None and lag <= 3000, "music fade started too late"
+        if not title_only:
+            try:
+                audio_gameplay(page, result)
+            except Exception as error:
+                result["gameplay_failure"] = str(error).splitlines()[0]
+                page.screenshot(path=output / f"{name}-gameplay-failure.png")
+
+        # A second origin context ensures the music file cannot arrive from HTTP cache.
+        failure_context = browser.new_context(viewport={"width":1280,"height":720})
+        failure = failure_context.new_page()
+        blocked = True
+        requests = []
+        def music_response(route):
+            requests.append(route.request.url)
+            if blocked:
+                route.fulfill(status=503, body="test offline")
+            else:
+                route.continue_()
+        failure.route(re.compile(r"/music-[0-9a-f]+\.pck$"), music_response)
+        open_door(failure, url)
+        wait_until(failure, "q.music === 'failed'")
+        assert len(requests) == 3, f"{len(requests)} music attempts"
+        click(failure, "TitleMenu_settings")
+        assert snapshot(failure, "WebMusicLoadStatus")["x"] >= 0, "music failure message missing"
+        blocked = False
+        click(failure, "WebMusicRetry")
+        wait_until(failure, "q.music === 'ready' && q.music_peak_db > -60")
+        result["steps"]["music_failure_then_manual_retry"] = len(requests)
+        failure_context.close()
+        if not title_only:
+            settings_context = browser.new_context(viewport={"width":1280,"height":720})
+            settings = settings_context.new_page()
+            open_door(settings,url)
+            try:
+                settings_roundtrip(settings,url,result)
+            except Exception as error:
+                result["settings_failure"] = str(error).splitlines()[0]
+                settings.screenshot(path=output/f"{name}-settings-failure.png")
+            settings_context.close()
+        assert not errors, dict(errors)
+        result["passed"] = "gameplay_failure" not in result and "settings_failure" not in result
+    except Exception as error:
+        result["passed"] = False
+        result["failure"] = str(error).splitlines()[0]
+        result["errors"] = dict(errors)
+        with suppress(PlaywrightError):
+            result["last_sample"] = snapshot(page)
+        with suppress(PlaywrightError):
+            page.screenshot(path=output / f"{name}-failure.png", timeout=5000)
+    finally:
+        browser.close()
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("site", type=Path)
+    parser.add_argument("report", type=Path)
+    parser.add_argument("--browser", action="append", choices=("chromium", "webkit", "firefox"))
+    parser.add_argument("--title-only", action="store_true")
+    args = parser.parse_args()
+    args.report.mkdir(parents=True, exist_ok=False)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler,directory=args.site.resolve()))
+    Thread(target=server.serve_forever,daemon=True).start()
+    reports = {}
+    try:
+        with sync_playwright() as browsers:
+            for name in args.browser or ("chromium", "webkit", "firefox"):
+                options = {"channel":"chrome","args":["--enable-unsafe-swiftshader"]} if name == "chromium" else {}
+                reports[name] = run_engine(getattr(browsers,name), options, f"http://127.0.0.1:{server.server_port}/",
+                                           args.report, name, args.title_only)
+                print(name, json.dumps(reports[name], ensure_ascii=False),flush=True)
+                (args.report/"audio.json").write_text(json.dumps(reports,ensure_ascii=False,indent=2),encoding="utf-8")
+    finally:
+        server.shutdown()
+        server.server_close()
+    return 0 if all(item["passed"] for item in reports.values()) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

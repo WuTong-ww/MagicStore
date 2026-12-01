@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "retry_count": 2,
+  "timeout_seconds": 120,
+  "copy": {
+    "loading": "正在把货搬进来…",
+    "failed": "这批货还没送到。",
+    "music_failed": "音乐未能加载",
+    "retry": "重新下载",
+    "return": "返回"
+  },
+  "paper_width": 440
+}
