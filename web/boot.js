@@ -26,6 +26,7 @@
       if (context && context.state !== "closed") {
         context.resume().catch(() => {});
       }
+      return context;
     }
     if (NativeContext) {
       global[key] = new Proxy(NativeContext, {
@@ -124,6 +125,9 @@
     const retry = document.getElementById("retry");
     const door = document.getElementById("open-door");
     const unlockAudio = audioActivation();
+    const openingMusic = global.MagicStoreOpeningMusic?.create(configuration.openingMusic, configuration.persistentPaths?.[0]);
+    global.magicStoreOpeningMusic = openingMusic;
+    if (openingMusic) afterBrowserPaint().then(openingMusic.prefetch);
     const readyLabel = door.dataset.ready || door.textContent;
     const lightingLabel = door.dataset.lighting || readyLabel;
     let ready = false;
@@ -156,6 +160,7 @@
     dropOldWebCaches().catch((error) => console.warn("Cache cleanup", error));
     retry.addEventListener("click", () => global.location.reload());
     function failed(error) {
+      openingMusic?.dismiss();
       console.error(error);
       status.hidden = false;
       status.textContent = failure;
@@ -181,7 +186,8 @@
     }
 
     door.addEventListener("click", () => {
-      unlockAudio();
+      const context = unlockAudio();
+      openingMusic?.open(context);
       openingRequested = true;
       door.disabled = true;
       if (ready) {
@@ -206,6 +212,7 @@
 
       // Present the lighting state before entering the WebAssembly main loop.
       await afterBrowserPaint();
+      await openingMusic?.beforeEngineStart();
       try {
         await Promise.all([
           new Promise((resolve) => { signalFirstFrame = resolve; }),
@@ -226,7 +233,8 @@
       }
     }
 
-    Promise.all([engine.init(configuration.executable), engine.preloadFile(mainPack, mainPack)])
+    const initialized = engine.init(configuration.executable).then(() => openingMusic?.restoreVolume());
+    Promise.all([initialized, engine.preloadFile(mainPack, mainPack)])
       .then(prepareTitle)
       .catch(failed);
   }

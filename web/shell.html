@@ -59,10 +59,12 @@
   </section>
   <script src="wheel-focus.js"></script>
   <script src="$GODOT_URL"></script>
+  <script src="opening-music.js"></script>
   <script src="boot.js"></script>
   <script>
     const configuration = $GODOT_CONFIG;
     configuration.persistentPaths = $R3_PERSISTENT_PATHS;
+    configuration.openingMusic = $WEB_OPENING_MUSIC;
     // Keep the final argument for older copies of boot.js already cached by the browser.
     MagicStoreBoot.start(configuration, $WEB_PACKS, $GODOT_THREADS_ENABLED, $R3_FAILURE_JSON, true);
   </script>

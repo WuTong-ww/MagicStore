@@ -6,6 +6,7 @@ from fontTools.ttLib import TTFont
 from pck_audit import audit_public
 import web_audio
 import web_cover
+import web_opening_music
 import web_pack_music
 from web_pack_split import split_public_pack
 from web_engine_template import select_template
@@ -156,6 +157,7 @@ def build(variant='preview',baseline=False,music=False,attempt='',fixture_music=
     user_dir='MagicStorePreviewR3' if variant=='preview' else 'ZeroHourStore'
     project=re.sub(r'config/custom_user_dir_name="[^"]*"','config/custom_user_dir_name="'+user_dir+'"',project)
     (stage/'project.godot').write_text(project,encoding='utf8')
+    opening_music = web_opening_music.build_opening_music(ROOT, stage, output, music_paths, user_dir)
     compressed=[]
     if not baseline:
         for path in (stage/'assets').rglob('*.import'):
@@ -236,6 +238,7 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
     html_text = shell_output.read_text(encoding='utf8')
     html_text = html_text.replace('$WEB_PACKS', json.dumps(packs)).replace('$WEB_WASM', 'index.wasm')
     html_text = html_text.replace('$WEB_CORE', packs.get('core', {}).get('file', 'index.pck'))
+    html_text = html_text.replace('$WEB_OPENING_MUSIC', json.dumps(opening_music))
     shell_output.write_text(html_text, encoding='utf8')
     if packs:
         manifest = area/'deferred-packs.json'
@@ -244,7 +247,7 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
                        str(ROOT/'tests/web/deferred_packs.gd'), '--', str(output), str(manifest)]
         stages.append(run_engine(engine,pack_root,env,'deferred-packs',unpack_args,area))
         monolith.replace(area/'single-pack.pck')
-    for script in ('wheel-focus.js', 'boot.js'):
+    for script in ('wheel-focus.js', 'opening-music.js', 'boot.js'):
         shutil.copy2(ROOT/'web'/script, output/script)
     export_loading_font(copy,output/'loading.woff2')
     web_cover.copy_public_files(output)
@@ -252,13 +255,16 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
     for name in ('docs/GODOT-LICENSE.txt','docs/GODOT-COPYRIGHT.txt','docs/third-party.md','assets/fonts/LXGWWenKai-OFL.txt','assets/fonts/MidnightNumeric-OFL.txt','assets/fonts/ZhiMangXing-OFL.md','assets/fonts/LongCang-OFL.md','assets/audio/KENNEY-LICENSE.txt'):
         shutil.copy2(str(ROOT/name),str(licenses/Path(name).name))
     (output/'.nojekyll').write_text('',encoding='utf8')
+    web_opening_music.verify_opening_music(output, opening_music)
     commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=str(ROOT)).decode().strip()
     files=[{'path':p.relative_to(output).as_posix(),'bytes':p.stat().st_size,'sha256':sha(p)} for p in sorted(output.rglob('*')) if p.is_file()]
     dirty=bool(subprocess.check_output(['git','status','--porcelain'],cwd=str(ROOT)).strip())
     info={'version':1,'commit':commit,'source_dirty':dirty,'engine':expected,'web_template':template_info,'threads':False,'variant':variant,'music_included':with_music,'music_fixture':fixture_music,'packs':packs,'user_dir':user_dir,'persistent_paths':mounts,'files':files}
+    info['opening_music'] = opening_music
     if music: info['music_provenance']=web_audio.proof()
     (output/'build-info.json').write_text(json.dumps(info,ensure_ascii=True,indent=2)+'\n',encoding='utf8')
     report={'variant':label,'source_commit':commit,'copied_files':copied,'excluded':skipped,'lossy_imports':compressed,'stages':stages,'web_template':template_info,'site_bytes':sum(p.stat().st_size for p in output.rglob('*') if p.is_file()),'files':files,'output':str(output),'music_included':with_music,'packs':packs,'font_source_sha256':sha(ROOT/'assets/fonts/LXGWWenKai-Regular.ttf')}
+    report['opening_music'] = opening_music
     (area/'receipt.json').write_text(json.dumps(report,ensure_ascii=True,indent=2)+'\n',encoding='utf8')
     print(json.dumps({'output':str(output),'site_bytes':report['site_bytes'],'pck_bytes':audit['file_bytes'],'core_bytes':packs.get('core',{}).get('bytes',audit['file_bytes']),'lossy_imports':len(compressed),'excluded_files':len(skipped)}),flush=True)
     return report
