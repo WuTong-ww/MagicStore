@@ -165,7 +165,9 @@ func _process(_delta: float) -> void:
 
 func _ready() -> void:
 	_initializing_web = web_ui_enabled and OS.has_feature("web")
-	if _initializing_web: await _startup_frame(0.1)
+	if _initializing_web:
+		await _startup_frame(0.1)
+		await GameState.wait_for_startup()
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	get_tree().root.gui_snap_controls_to_pixels = true
 	get_tree().node_added.connect(_units_node_added)
