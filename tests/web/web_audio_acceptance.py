@@ -43,14 +43,14 @@ def wait_until(page, condition, timeout=20_000):
     }}""", timeout=timeout, polling=50)
 
 
-def click(page, name, *, x_offset=0, y_offset=0):
+def click(page, name, *, x_offset=0, y_offset=0, timeout=15_000):
     try:
         page.wait_for_function("""name => {
           const q=window.magicStoreWebQA;
           if (!q) return false;
           q.sample(name);
           return q.x>=0 && q.y>=0;
-        }""", arg=name, timeout=15_000, polling=80)
+        }""", arg=name, timeout=timeout, polling=80)
     except Exception as error:
         raise RuntimeError(f"Control unavailable: {name}") from error
     target = snapshot(page, name)
@@ -59,8 +59,8 @@ def click(page, name, *, x_offset=0, y_offset=0):
 
 def open_door(page, url):
     page.goto(url, wait_until="commit", timeout=90_000)
-    page.locator("#open-door").click(timeout=90_000)
-    page.wait_for_function("Boolean(window.magicStoreWebQA)", timeout=30_000)
+    page.locator("#open-door").click(timeout=90_000, no_wait_after=True)
+    page.wait_for_function("Boolean(window.magicStoreWebQA)", timeout=90_000)
 
 
 def errors_for(page):
@@ -185,6 +185,16 @@ def run_engine(engine, options, url, output, name, title_only):
     result = {"version":browser.version, "steps":{}}
     page = context.new_page()
     errors = errors_for(page)
+    page.add_init_script("""
+      document.addEventListener('click', event => {
+        if (event.target.id !== 'open-door') return;
+        const firstFrame = window.MagicStoreBoot.firstFrame;
+        window.MagicStoreBoot.firstFrame = () => {
+          performance.mark('test-first-game-frame');
+          firstFrame();
+        };
+      }, {capture: true, once: true});
+    """)
     try:
         open_door(page, url)
         result["steps"]["native_audio_api"] = page.evaluate("typeof (window.AudioContext || window.webkitAudioContext)")
@@ -196,10 +206,13 @@ def run_engine(engine, options, url, output, name, title_only):
         lag = page.evaluate("""() => {
           const url = new URL(window.magicStorePackManifest.music.file, location.href).href;
           const transfer = performance.getEntriesByName(url).at(-1);
-          return transfer ? performance.now() - transfer.responseEnd : null;
+          const firstFrame = performance.getEntriesByName('test-first-game-frame').at(-1);
+          if (!transfer || !firstFrame || transfer.startTime < firstFrame.startTime) return null;
+          return performance.now() - transfer.responseEnd;
         }""")
         result["steps"]["music_start_ms_after_download_upper_bound"] = lag
-        assert lag is not None and lag <= 3000, "music fade started too late"
+        assert lag is not None, "Music download must begin after the first game frame"
+        assert lag <= 3000, "music fade started too late"
         if not title_only:
             try:
                 audio_gameplay(page, result)

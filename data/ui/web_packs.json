@@ -5,6 +5,7 @@
   "copy": {
     "loading": "正在把货搬进来…",
     "installing": "正在整理送到的货…",
+    "oracle_loading": "洗牌中…",
     "failed": "这批货还没送到。",
     "music_failed": "音乐未能加载",
     "retry": "重新下载",

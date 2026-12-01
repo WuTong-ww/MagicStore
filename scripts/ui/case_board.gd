@@ -285,14 +285,23 @@ func _button_row(node_name: String) -> HBoxContainer:
 	Units.constant(row,"separation",config.layout.question_gap,0)
 	return row
 
+func oracle_ready() -> bool:
+	var packs := get_node_or_null("/root/WebResourcePacks")
+	return packs == null or packs.is_ready("oracle")
+
+
+func wait_for_oracle() -> bool:
+	if oracle_ready():
+		return true
+	var packs := get_node("/root/WebResourcePacks")
+	var visit := str(public_view.get("visit_id", ""))
+	return await packs.wait_for("oracle") and is_visible_in_tree() and visit == str(public_view.get("visit_id", ""))
+
+
 func _build_card(index: int) -> void:
 	var button := _button("",func():
-		var packs := get_node_or_null("/root/WebResourcePacks")
-		var cases: Array = GameState.story_config.get("rules",{}).get("case_order",[])
-		var case_id := str(public_view.get("id",""))
-		if packs != null and (cases.is_empty() or case_id != str(cases.front())):
-			if not await packs.wait_for("oracle") or not is_visible_in_tree() or case_id != str(public_view.get("id","")):
-				return
+		if not await wait_for_oracle():
+			return
 		if button_card_revealed(index): show_card_zoom(index)
 		else: await _submit("case_flip_card",{"card_index":index}))
 	button.name = "CaseCard_"+str(index)

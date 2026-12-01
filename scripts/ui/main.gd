@@ -224,6 +224,10 @@ func _ready() -> void:
 func _signal_first_web_frame() -> void:
 	await RenderingServer.frame_post_draw
 	JavaScriptBridge.eval("window.MagicStoreBoot?.firstFrame?.()", true)
+	if _web_packs != null:
+		# Let the browser present that frame before scheduling the optional BGM.
+		await get_tree().process_frame
+		_web_packs.first_frame_presented()
 
 func _exit_tree() -> void:
 	_web_wheel_pointer.detach()

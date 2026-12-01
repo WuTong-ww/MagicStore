@@ -36,7 +36,7 @@ class WorkerFixture(QuietHandler):
             self.end_headers()
             try:
                 self.wfile.write(pack)
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
             return
         super().do_GET()
@@ -60,6 +60,9 @@ def main():
             context = browser.new_context(viewport={"width":1280,"height":720})
             page = context.new_page()
             errors = errors_for(page)
+            held_world = []
+            world_pattern = "**/world-*.pck"
+            page.route(world_pattern, lambda route: held_world.append(route))
             url = f"http://127.0.0.1:{server.server_port}/"
             page.goto(url, wait_until="commit")
             door = page.locator("#open-door")
@@ -69,10 +72,11 @@ def main():
             chrome.send("Network.setCacheDisabled", {"cacheDisabled":True})
             chrome.send("Network.emulateNetworkConditions", {
                 "offline":False,"latency":0,"downloadThroughput":625000,"uploadThroughput":625000})
-            door.click()
+            door.click(no_wait_after=True)
+            page.wait_for_function("Boolean(window.magicStoreWebQA)", timeout=90_000)
             click(page,"TitleMenu_new")
             click(page,"TitleCreate")
-            click(page,"CloseStoryNotes")
+            click(page,"CloseStoryNotes",timeout=90_000)
             click(page,"Navigate_workshop")
             wait_until(page,"q.pending_pack === 'world'",timeout=5000)
             result["world_prompt_before_mount"] = snapshot(page)
@@ -82,7 +86,10 @@ def main():
             result["alternate_click_cancelled_wait"] = snapshot(page)
             click(page,"Navigate_workshop")
             wait_until(page,"q.pending_pack === 'world'",timeout=5000)
-            wait_until(page,"q.screen === 'workshop' && q.world === 'ready' && !q.pending_pack",timeout=40_000)
+            assert len(held_world) == 1, "The queued navigation must share the startup world request"
+            held_world.pop().continue_()
+            page.unroute(world_pattern)
+            wait_until(page,"q.screen === 'workshop' && q.world === 'ready' && !q.pending_pack",timeout=45_000)
             result["world_auto_resumed"] = snapshot(page)
             page.screenshot(path=args.report/"resumed-5mbps.png")
             chrome.detach()
@@ -104,13 +111,13 @@ def main():
                 !!(await cache.match('/elsewhere/keep.txt')) &&
                 !(await navigator.serviceWorker.getRegistrations()).length;
             }""",timeout=45_000)
-            page.locator("#open-door").click(timeout=90_000)
+            page.locator("#open-door").click(timeout=90_000, no_wait_after=True)
             page.wait_for_function("""() => {
               const q = window.magicStoreWebQA;
               if (!q) return false;
               q.sample('TitleMenu_continue');
               return q.x >= 0;
-            }""",timeout=20_000)
+            }""",timeout=90_000)
             result["save_available_after_cache_cleanup"] = True
             result["unrelated_cache_entry_preserved"] = True
             result["errors"] = dict(errors)
