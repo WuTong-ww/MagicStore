@@ -39,6 +39,9 @@ func _sample(args: Array) -> void:
 			_report.music_track_id = str(track.get("track_id", ""))
 			_report.music_position = audio.music_players[audio.active_player].get_playback_position()
 	_report.screen = host.current_screen
+	_report.daily_phase = str(GameState.daily_loop_view().get("phase",""))
+	_report.state_version = int(GameState.player_snapshot().get("state_version",0))
+	_report.dragging = get_tree().root.gui_is_dragging()
 	_report.world = packs.pack_state("world")
 	_report.oracle = packs.pack_state("oracle")
 	_report.music = packs.pack_state("music")
@@ -49,12 +52,15 @@ func _sample(args: Array) -> void:
 	_report.revealed_count = current_case.get("cards", []).filter(func(row: Dictionary) -> bool: return row.get("revealed", false)).size()
 	_report.case_materials = JSON.stringify({
 		"slots": current_case.get("slots", []).map(func(row: Dictionary) -> String: return str(row.id)),
-		"evidence": current_case.get("evidence", []).map(func(row: Dictionary) -> Array: return row.slot_ids)
+		"evidence": current_case.get("evidence", []).map(func(row: Dictionary) -> Array: return row.slot_ids),
+		"attached": current_case.get("slots", []).map(func(row: Dictionary) -> int: return row.get("attached_ids",[]).size())
 	})
 	_report.x = -1.0
 	_report.y = -1.0
 	_report.width = 0.0
 	_report.height = 0.0
+	_report.visible_box = "[]"
+	_report.scroll_y = 0.0
 	if args.size() != 1 or not args[0] is String:
 		return
 	var target := str(args[0]).split("/", false, 1)
@@ -67,21 +73,36 @@ func _sample(args: Array) -> void:
 	var canvas = JavaScriptBridge.get_interface("document").getElementById("canvas")
 	var bounds = canvas.getBoundingClientRect()
 	var root := get_tree().root
-	var points := control.get_global_transform_with_canvas()
 	var dimensions := root.get_visible_rect().size
-	if control.get_viewport() != root:
-		points = control.get_screen_transform()
-	var center := points * (control.size * 0.5)
 	var origin := Vector2(float(bounds.left),float(bounds.top))
-	var css_scale := Vector2(float(bounds.width),float(bounds.height))/dimensions
-	var start := origin+(points*Vector2.ZERO)*css_scale
-	var end := origin+(points*control.size)*css_scale
-	var target_box := Rect2(start,end-start).abs()
+	var size := Vector2(float(bounds.width),float(bounds.height))
+	if dimensions.x <= 0.0 or dimensions.y <= 0.0 or size.x <= 0.0 or size.y <= 0.0:
+		return
+	var projection := Transform2D(Vector2(size.x/dimensions.x,0),Vector2(0,size.y/dimensions.y),origin)
+	if canvas.parentElement.hasAttribute("data-rotated"):
+		projection = Transform2D(Vector2(0,size.y/dimensions.x),Vector2(-size.x/dimensions.y,0),origin+Vector2(size.x,0))
+	var points := projection*_viewport_transform(control,root)
+	var target_box := points*Rect2(Vector2.ZERO,control.size)
 	_report.left = target_box.position.x
 	_report.top = target_box.position.y
 	_report.width = target_box.size.x
 	_report.height = target_box.size.y
+	var visible := target_box.intersection(Rect2(origin,size))
+	var ancestor := control.get_parent_control()
+	while ancestor != null:
+		if ancestor.clip_contents:
+			var clip := projection*_viewport_transform(ancestor,root)*Rect2(Vector2.ZERO,ancestor.size)
+			visible = visible.intersection(clip)
+		ancestor = ancestor.get_parent_control()
+	_report.visible_box = JSON.stringify([visible.position.x,visible.position.y,visible.size.x,visible.size.y])
+	if control is ScrollContainer:
+		_report.scroll_y = control.get_v_scroll_bar().value
 	if control is BaseButton and control.disabled:
 		return
-	_report.x = origin.x+center.x*css_scale.x
-	_report.y = origin.y+center.y*css_scale.y
+	var center := points*(control.size*0.5)
+	_report.x = center.x
+	_report.y = center.y
+
+
+func _viewport_transform(control: Control, root: Window) -> Transform2D:
+	return control.get_global_transform_with_canvas() if control.get_viewport() == root else control.get_screen_transform()

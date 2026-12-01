@@ -745,7 +745,7 @@ func _refresh_evidence() -> void:
 			_selected_evidence = str(row.id)
 			_refresh_evidence()
 			if is_instance_valid(flow): flow.refresh()
-			if ViewportMetrics.measure(self).get("compact",false):
+			if uses_compact_material_tabs():
 				_show_materials(false)
 			_scroll_to_eligible_slot.call_deferred())
 		evidence_box.add_child(token)
@@ -826,7 +826,7 @@ func _submit(action: String, values: Dictionary) -> void:
 			story_choice_saved.emit()
 		if action == "case_attach_evidence":
 			_fly_material(source_position,target,flying_text)
-			if ViewportMetrics.measure(self).get("compact",false):
+			if uses_compact_material_tabs():
 				var more := _filled_slot_count() < int(public_view.get("slots",[]).size())
 				_show_materials(more)
 				if not more: book_slot_scroll.scroll_vertical = 0
@@ -1179,16 +1179,23 @@ func _layout_material_speech() -> void:
 func _queue_material_pages() -> void:
 	_layout_material_pages.call_deferred()
 
+func uses_compact_material_tabs() -> bool:
+	var metrics := ViewportMetrics.measure(self)
+	return metrics.get("compact",false) and not metrics.get("rotated",false)
+
 func _layout_material_pages() -> void:
 	if not is_instance_valid(paper) or not is_instance_valid(book_slot_scroll): return
 	var metrics := ViewportMetrics.measure(self)
 	var compact: bool = metrics.get("compact",false)
+	var rotated: bool = metrics.get("rotated",false)
+	for token: Control in evidence_box.get_children():
+		if token is EvidenceToken: token.set_meta("touch_gesture_surface",rotated)
 	for slot: Control in slot_area.get_children():
 		var answers := slot.get_node_or_null("CaseSlotContent/CaseAnswerRow") as GridContainer
-		if answers != null: answers.columns = 2 if metrics.get("short",false) else 1
+		if answers != null: answers.columns = 2 if metrics.get("short",false) and not rotated else 1
 	for decoration: Control in [book_title,book_left_vine,book_right_vine,evidence_title]:
 		decoration.visible = not compact
-	if compact:
+	if compact and not rotated:
 		_layout_compact_book()
 		return
 	compact_selection.hide()
@@ -1207,17 +1214,19 @@ func _layout_material_pages() -> void:
 	book_title.size = Vector2(left.size.x,title_height)
 	book_left_vine.position = left.position+Vector2(0,title_height)
 	book_left_vine.size = Vector2(left.size.x,divider_height)
-	book_slot_scroll.position = left.position+Vector2(0,title_height+divider_height+gap)
-	book_slot_scroll.size = Vector2(left.size.x,maxf(1,left.size.y-title_height-divider_height-gap))
+	var left_heading := 0.0 if compact else title_height+divider_height+gap
+	book_slot_scroll.position = left.position+Vector2(0,left_heading)
+	book_slot_scroll.size = Vector2(left.size.x,maxf(1,left.size.y-left_heading))
 	book_slot_scroll.clip_contents = true
 	var evidence_heading_height: float = Units.local(self,float(config.layout.evidence_title_rect[3]))*2.0
 	evidence_title.position = right.position
 	evidence_title.size = Vector2(right.size.x,evidence_heading_height)
 	book_right_vine.position = right.position+Vector2(0,evidence_heading_height)
 	book_right_vine.size = Vector2(right.size.x,divider_height)
-	evidence_scroll.position = right.position+Vector2(0,evidence_heading_height+divider_height+gap)
-	evidence_scroll.size = Vector2(right.size.x,maxf(1,right.size.y-evidence_heading_height-divider_height-gap))
-	evidence_box.columns = maxi(1,int(floor(float(config.layout.evidence_columns)/float(guides.size()))))
+	var right_heading := 0.0 if compact else evidence_heading_height+divider_height+gap
+	evidence_scroll.position = right.position+Vector2(0,right_heading)
+	evidence_scroll.size = Vector2(right.size.x,maxf(1,right.size.y-right_heading))
+	evidence_box.columns = 1 if compact else maxi(1,int(floor(float(config.layout.evidence_columns)/float(guides.size()))))
 	if ViewportMetrics.valid(metrics):
 		var effective: Vector2 = paper.get_global_transform_with_canvas().get_scale()*metrics.css_per_local_unit
 		paper.set_meta("material_effective_css_scale",effective)

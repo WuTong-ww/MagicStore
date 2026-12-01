@@ -20,7 +20,8 @@ static func _positive(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and value > 0
 
 static func web_box_valid(value: Variant) -> bool:
-	if not value is Dictionary or value.size() != (10 if value.has("top_right_control") else 9): return false
+	if not value is Dictionary or value.size() != 9+int(value.has("top_right_control"))+int(value.has("rotated")): return false
+	if value.has("rotated") and not value.rotated is bool: return false
 	for key: String in ["width","height","dpr","backing_width","backing_height","client_width","client_height","inner_width","inner_height"]:
 		if not value.has(key) or not _positive(value[key]): return false
 	for key: String in ["backing_width","backing_height","client_width","client_height","inner_width","inner_height"]:
@@ -45,12 +46,13 @@ static func _from_sample(box: Dictionary, logical: Vector2, source: String) -> D
 		_ui_revision += 1
 	var corner: Array = box.get("top_right_control",[0,0])
 	var top_right := Vector2(corner[0],corner[1])
-	var key: Array = [source,logical,visible_css,box.dpr,box.backing_width,box.backing_height,box.client_width,box.client_height,box.inner_width,box.inner_height,top_right]
+	var rotated: bool = box.get("rotated",false)
+	var key: Array = [source,logical,visible_css,box.dpr,box.backing_width,box.backing_height,box.client_width,box.client_height,box.inner_width,box.inner_height,top_right,rotated]
 	if key != _sample_key:
 		_sample_key = key
 		_revision += 1
 	var backing := Vector2(float(box.backing_width),float(box.backing_height))
-	return {"ready":true,"visible_css":visible_css,"root_visible_css":visible_css,"logical_size":logical,"css_per_local_unit":visible_css/logical,"surface_origin_css":Vector2.ZERO,"short":visible_css.y < float(config.short_height),"compact":_compact,"source":source,"dpr":float(box.dpr),"backing_size":backing,"physical_per_css":backing/visible_css,"canvas_client_css":Vector2(float(box.client_width),float(box.client_height)),"inner_css":Vector2(float(box.inner_width),float(box.inner_height)),"ui_scale":_ui_scale,"ui_scale_revision":_ui_revision,"revision":_revision,"top_right_control":top_right}
+	return {"ready":true,"visible_css":visible_css,"root_visible_css":visible_css,"logical_size":logical,"css_per_local_unit":visible_css/logical,"surface_origin_css":Vector2.ZERO,"short":visible_css.y < float(config.short_height),"compact":_compact,"source":source,"dpr":float(box.dpr),"backing_size":backing,"physical_per_css":backing/visible_css,"canvas_client_css":Vector2(float(box.client_width),float(box.client_height)),"inner_css":Vector2(float(box.inner_width),float(box.inner_height)),"ui_scale":_ui_scale,"ui_scale_revision":_ui_revision,"revision":_revision,"top_right_control":top_right,"rotated":rotated}
 
 static func poll(root: Window) -> bool:
 	if not is_instance_valid(root) or not root.is_inside_tree(): return false
@@ -74,13 +76,16 @@ static func poll(root: Window) -> bool:
 			const canvas = document.querySelector('canvas');
 			if (!canvas) return '';
 			const rect = canvas.getBoundingClientRect();
+			const rotated = canvas.parentElement.hasAttribute("data-rotated");
+			const width = rotated ? rect.height : rect.width;
+			const height = rotated ? rect.width : rect.height;
 			const button = document.getElementById('fullscreen-toggle');
 			const bounds = button && !button.hidden ? button.getBoundingClientRect() : null;
 			const corner = bounds && bounds.width > 0 ? [
-				Math.max(0, Math.min(rect.width, rect.right - bounds.left)),
-				Math.max(0, Math.min(rect.height, bounds.bottom - rect.top))
+				Math.max(0, Math.min(width, rotated ? rect.bottom - bounds.top : rect.right - bounds.left)),
+				Math.max(0, Math.min(height, rotated ? rect.right - bounds.left : bounds.bottom - rect.top))
 			] : [0, 0];
-			return JSON.stringify({width:rect.width,height:rect.height,dpr:window.devicePixelRatio,
+			return JSON.stringify({width,height,rotated,dpr:window.devicePixelRatio,
 				backing_width:canvas.width,backing_height:canvas.height,client_width:canvas.clientWidth,
 				client_height:canvas.clientHeight,inner_width:window.innerWidth,inner_height:window.innerHeight,
 				top_right_control:corner});
