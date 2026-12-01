@@ -11,7 +11,7 @@ static func config_valid(value: Variant) -> bool:
 	for action: String in ["default","case_flip_card","case_attach_evidence","case_question","case_extra_question","case_choose_answer"]:
 		if not cues is Dictionary or cues.get(action) not in preload("res://scripts/audio/ui_sound_catalog.gd").KEYS: return false
 	var flow: Dictionary = value.flow
-	for key: String in ["back_cards","back_deduction"]:
+	for key: String in ["back_cards","back_deduction","step_locked"]:
 		if not flow.get(key) is String or flow[key].is_empty(): return false
 	if not value.get("card_view") is Dictionary: return false
 	for key: String in ["ratio","minimum_height","height_ratio","zoom_height_ratio","zoom_z","minimum_card_gap","name_height","strip_slide","strip_seconds"]:
@@ -61,7 +61,7 @@ static func config_valid(value: Variant) -> bool:
 	for path: Variant in value.assets.faces.values():
 		if not path is String or not ResourceLoader.exists(path):
 			return false
-	for key: String in ["heading","board_title","question_round","cards_instruction","deduction_instruction","closed_instruction","extra_instruction","evidence_title","evidence_empty","testimony","fact","tool","locked","attached","selected_material","sealed","seal_mark","ornament","card_back_label","card_tooltip","card_count","card_pending","suggestions","extra_question","eliminate","choose_elimination","not_related","drop_failed","saving","close_title","star","end_visit","reaction_empty","free_question","free_question_note","free_question_saved","free_question_failed","continue_board","empty_speech","board_hint"]:
+	for key: String in ["heading","board_title","question_round","cards_instruction","deduction_instruction","closed_instruction","extra_instruction","evidence_title","evidence_empty","bonus_evidence","testimony","fact","tool","locked","attached","selected_material","sealed","seal_mark","ornament","card_back_label","card_tooltip","card_count","card_pending","suggestions","extra_question","eliminate","choose_elimination","not_related","drop_failed","saving","close_title","star","end_visit","reaction_empty","free_question","free_question_note","free_question_saved","free_question_failed","continue_board","empty_speech","board_hint"]:
 		if not value.copy.get(key) is String or value.copy[key].strip_edges().is_empty():
 			return false
 	if value.copy.star != "star" or value.copy.seal_mark != "seal" or value.copy.ornament != "ornament": return false

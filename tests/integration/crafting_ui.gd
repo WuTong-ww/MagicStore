@@ -39,7 +39,16 @@ func mouse(point: Vector2, pressed: Variant = null) -> void:
 		button.button_index = MOUSE_BUTTON_LEFT; button.pressed = bool(pressed)
 		root.push_input(button,true)
 
+func reveal(target: Control) -> void:
+	var ancestor := target.get_parent_control()
+	while ancestor != null:
+		if ancestor is ScrollContainer:
+			ancestor.ensure_control_visible(target)
+		ancestor = ancestor.get_parent_control()
+	await settle()
+
 func click(button: Control) -> void:
+	await reveal(button)
 	var point := button.get_global_rect().get_center()
 	mouse(point,true)
 	await process_frame
@@ -102,6 +111,12 @@ func run() -> void:
 	check(control.draft.quantity == 2,"mouse selects two portions")
 	var water: Control = control.shelf.get_node("CraftMaterial_spring_water")
 	await click(water)
+	await click(control.quantity_buttons[2])
+	var unavailable := control.shelf.get_node("CraftMaterial_spring_water") as Button
+	check(unavailable.disabled,"another portion cannot exceed available material")
+	await click(unavailable)
+	check(control.note.text == config.ui.copy.materials_low and control.draft.ingredients.size() == 1,"touching unavailable stock explains the limit without adding material")
+	await click(control.quantity_buttons[1])
 	await create_timer(1.0).timeout
 	var herb: Control = control.shelf.get_node("CraftMaterial_lavender")
 	var start := herb.get_global_rect().get_center()
@@ -119,6 +134,7 @@ func run() -> void:
 	if control.draft.ingredients.size() != 2: await finish(); return
 	await click(control.action_button)
 	check(control.stage == "grinding","mouse starts grinding only with valid actual stock")
+	await reveal(control.mortar)
 	var elapsed := 0.0
 	var pictured := false
 	var deadline := Time.get_ticks_msec()+45000
@@ -136,6 +152,7 @@ func run() -> void:
 	check(control.stage == "heating" and pictured,"actual circular mouse motion completes the progress ring")
 	if control.stage != "heating": await finish(); return
 	check(game.snapshot() == basis,"grinding still leaves durable inventory untouched")
+	await reveal(control.fire_button)
 	pictured = false
 	var holding := false
 	deadline = Time.get_ticks_msec()+30000

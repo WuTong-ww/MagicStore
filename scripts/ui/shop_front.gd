@@ -24,6 +24,8 @@ var begin_button: Button
 var wait_button: Button
 var rest_button: Button
 var next_button: Button
+var close_hint: Label
+var front_action_hint: Label
 var history_button: Button
 var study_button: Button
 var guest_picker: CardChoice
@@ -133,13 +135,22 @@ func _ready() -> void:
 	history_button = UI.button("来客手记", func(): host.show_history())
 	history_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tools.add_child(history_button)
-	study_button = UI.button("术式研习", func(): host.open_divination("study"))
+	study_button = UI.button("术式研习", _open_study)
 	study_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tools.add_child(study_button)
+	front_action_hint = UI.label("",int(daily_fonts.status_size),UI.MUTED)
+	front_action_hint.name = "FrontActionHint"
+	column.add_child(front_action_hint)
+	front_action_hint.hide()
 	rest_button = UI.button("休息", func(): await host.run_action("rest"))
 	column.add_child(rest_button)
 	next_button = UI.button("打烊，进入下一天", _close_or_next_day)
+	next_button.name = "CloseShopAction"
 	column.add_child(next_button)
+	close_hint = UI.label("",int(daily_fonts.status_size),UI.MUTED)
+	close_hint.name = "CloseShopHint"
+	column.add_child(close_hint)
+	close_hint.hide()
 	legacy_note = UI.label("熟客的故事，会在下一次见面继续。", 15, UI.MUTED)
 	column.add_child(legacy_note)
 	today_queue = VBoxContainer.new()
@@ -243,6 +254,7 @@ func refresh() -> void:
 		scene_visual.refresh()
 	if not is_instance_valid(begin_button):
 		return
+	front_action_hint.hide()
 	var active: Dictionary = GameState.active_visit()
 	var daily: Dictionary = GameState.daily_loop_view()
 	daily_panel.visible = not no_save and daily.get("enabled",false)
@@ -264,6 +276,7 @@ func refresh() -> void:
 	begin_button.show()
 	case_label.show()
 	next_button.show()
+	close_hint.hide()
 	_set_closing_primary(false)
 	rest_button.show()
 	var previous_index := maxi(guest_picker.selected, 0)
@@ -329,7 +342,7 @@ func refresh() -> void:
 	rest_button.disabled = no_save
 	next_button.disabled = no_save
 	history_button.disabled = no_save
-	study_button.disabled = no_save or not active.is_empty()
+	study_button.disabled = no_save
 	primary_paper.text = begin_button.text
 	primary_paper.disabled = begin_button.disabled
 	get_node("FrontDrawer").balance_content_pages()
@@ -364,11 +377,14 @@ func _refresh_daily_journal(daily: Dictionary, active: Dictionary) -> void:
 		var review_id := str(letter.get("visit_id",""))
 		var echo: Dictionary = GameState.case_echo_view(review_id) if not review_id.is_empty() else {}
 		if echo.get("enabled",false):
-			var review := UI.button(str(journal.copy.review),_open_review.bind(review_id))
+			var hint := UI.label(str(journal.copy.review_unavailable),int(daily_fonts.status_size),UI.MUTED)
+			hint.hide()
+			var review := UI.button(str(journal.copy.review),_open_review.bind(review_id,hint))
 			review.name = "LetterReview_"+str(daily_letters.get_child_count())
 			review.set_meta("visit_id",review_id)
-			review.disabled = pending or not echo.get("review_available",false)
+			review.disabled = pending
 			daily_letters.add_child(review)
+			daily_letters.add_child(hint)
 	if phase == "morning" and daily.letters.is_empty():
 		daily_letters.add_child(UI.label(str(copy.letters_empty),int(daily_fonts.brand_size),UI.MUTED))
 	daily_letters.visible = phase != "closing" and daily_letters.get_child_count() > 0
@@ -386,13 +402,15 @@ func _refresh_daily_journal(daily: Dictionary, active: Dictionary) -> void:
 	case_label.text = str(copy.all_served)
 	begin_button.visible = phase == "reception" and not ready_to_close
 	begin_button.text = str(copy.resume_visit) if not active.is_empty() else str(copy.next_customer)
-	begin_button.disabled = not begin_button.visible or pending or (active.is_empty() and next_guest.is_empty())
+	begin_button.disabled = not begin_button.visible or pending
 	next_button.visible = phase != "morning"
 	next_button.text = str(copy.next_day) if phase == "closing" else str(copy.close_shop)
-	next_button.disabled = pending or not active.is_empty() or (phase == "reception" and completed < total)
+	next_button.disabled = pending
+	if close_hint.visible and close_hint.text != _closing_blocked_copy(daily,active):
+		close_hint.hide()
 	_set_closing_primary(ready_to_close)
 	history_button.disabled = pending
-	study_button.disabled = pending or not active.is_empty()
+	study_button.disabled = pending
 	daily_summary.visible = phase == "closing"
 	daily_monologue.visible = phase == "closing"
 	if phase == "closing":
@@ -412,7 +430,7 @@ func _refresh_daily_journal(daily: Dictionary, active: Dictionary) -> void:
 	# which can strand today's guest list beside the wrong page's controls.
 	for node: Control in [daily_panel,case_label,today_queue]:
 		if node.get_parent() != drawer.content: node.reparent(drawer.content,false)
-	for node: Control in [guest_profile,begin_button,next_button,history_button.get_parent(),today_notes]:
+	for node: Control in [guest_profile,begin_button,next_button,close_hint,history_button.get_parent(),front_action_hint,today_notes]:
 		if node.get_parent() != drawer.right_content: node.reparent(drawer.right_content,false)
 	guest_profile.hide()
 	var notification := str(journal.copy.new_letter) if not daily.letters.is_empty() and daily.letters.any(func(row: Dictionary) -> bool: return not row.get("revealed",true)) else (str(journal.copy.all_served) if phase == "reception" and completed >= total else "")
@@ -519,13 +537,43 @@ func _primary_action() -> void:
 		else: await _begin()
 	else: await _begin()
 
+func _closing_blocked_copy(daily: Dictionary, active: Dictionary) -> String:
+	if daily.phase != "reception":
+		return ""
+	if not active.is_empty():
+		return str(daily.copy.active_visit)
+	var remaining := int(daily.total)-int(daily.completed)
+	return str(daily.copy.close_waiting).format({"remaining":remaining}) if remaining > 0 else ""
+
 func _close_or_next_day() -> void:
 	var daily: Dictionary = GameState.daily_loop_view()
-	var kind := "close_shop" if daily.get("enabled",false) and daily.get("phase") == "reception" else "next_day"
-	await host.run_action(kind)
+	if daily.get("enabled",false) and daily.phase == "reception":
+		var reason := _closing_blocked_copy(daily,GameState.active_visit())
+		if not reason.is_empty():
+			close_hint.text = reason
+			close_hint.show()
+			return
+		await host.run_action("close_shop")
+	else:
+		await host.run_action("next_day")
 
-func _open_review(visit_id: String) -> void:
-	await host.open_case_echo(visit_id)
+func _show_front_action_hint(message: String) -> void:
+	if drawer.expanded:
+		front_action_hint.text = message
+		front_action_hint.show()
+	else:
+		drawer.set_notification(message)
+
+func _open_study() -> void:
+	if not GameState.active_visit().is_empty():
+		_show_front_action_hint(str(journal.copy.study_during_visit))
+		return
+	host.open_divination("study")
+
+func _open_review(visit_id: String, hint: Label) -> void:
+	var opened: bool = await host.open_case_echo(visit_id)
+	if not opened and is_instance_valid(hint) and not GameState.case_echo_view(visit_id).get("review_available",false):
+		hint.show()
 
 func _fit_guest_summary(entry: BoxContainer, leading: Control) -> void:
 	if not is_inside_tree() or not is_instance_valid(entry) or not is_instance_valid(leading): return
@@ -590,10 +638,13 @@ func _wait_for_guest() -> void:
 func _begin() -> void:
 	var daily: Dictionary = GameState.daily_loop_view()
 	if daily.get("enabled",false):
-		if daily.get("phase") != "reception":
+		if daily.phase != "reception":
+			_show_front_action_hint(str(daily.copy.morning_required if daily.phase == "morning" else daily.copy.already_closed))
 			return
 		if not GameState.active_visit().is_empty():
 			host.show_screen("consultation")
+		elif daily.next_guest.is_empty():
+			_show_front_action_hint(str(daily.copy.all_done if int(daily.completed) >= int(daily.total) else journal.copy.next_unavailable))
 		else:
 			await host.run_action("next_customer")
 		return

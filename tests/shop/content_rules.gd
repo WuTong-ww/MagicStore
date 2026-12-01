@@ -54,6 +54,7 @@ func run() -> void:
 	check_extension_fields()
 	check_local_components()
 	check_inspiration_and_weather()
+	check_gather_restrictions()
 	print("SHOP CONTENT: %d checks, %d failures" % [checks,failures])
 	quit(1 if failures else 0)
 
@@ -173,3 +174,48 @@ func check_inspiration_and_weather() -> void:
 	state.people.days["0"].weather = "sunny"
 	gathered = Shop.handle(state,{"type":"gather_material","site_id":"riverside","action_id":"sun_open"},data)
 	check(gathered.success,"gathering uses the already committed permitted weather")
+
+func check_gather_restrictions() -> void:
+	var data := Shop.load_config()
+	var state := fresh()
+	Shop.migrate_content(state)
+	state.clock_minutes = 585
+	var action := {"type":"gather_material","site_id":"riverside","action_id":"gather_gate"}
+	state.active_visit_id = "visit_first"
+	var before := state.duplicate(true)
+	var gate: Dictionary = Shop.view(state,data).gather_states.riverside
+	check(not gate.open and gate.get("blocked_by") == "ACTIVE_VISIT","the river reports the ongoing reception even without weather")
+	check(Shop.handle(state,action,data).error_code == "ACTIVE_VISIT" and state == before,"the ongoing reception prohibits gathering without changing state")
+	state.active_visit_id = ""
+	check(Shop.view(state,data).gather_states.riverside.open,"a site without a weather requirement stays open when weather is unknown")
+	gate = Shop.view(state,data).gather_states.railway_depot
+	check(gate.get("blocked_by") == "SITE_WEATHER_BLOCKED" and not gate.weather_known,"a weather-dependent site explains missing weather in a legacy state")
+
+	state.daily_loop = {"mode":"sequential"}
+	state.people = {"seed":123,"days":{}}
+	var weather: String = Shop.view(state,data).gather_states.riverside.weather_id
+	check(weather in ["sunny","cloudy","rainy"] and Shop.view(state,data).gather_states.riverside.weather_id == weather,"a day without a plan has one deterministic weather outcome")
+	check(state.people.days.is_empty(),"derived weather does not create an arrival plan")
+
+	state.people.days["0"] = {"weather":"rainy"}
+	state.story = {"days":{"0":{"weather_id":"sunny"}}}
+	action.site_id = "railway_depot"
+	state.clock_minutes = int(data.gather_sites.railway_depot.opening)
+	# The depot has a stricter window and cost than the river.
+	state.player.energy = 100
+	gate = Shop.view(state,data).gather_states.railway_depot
+	check(gate.open and gate.weather_id == "sunny","the depot honors the authored weather over a legacy plan")
+	check(Shop.handle(state,action,data).success,"the committed gather path uses the same authored weather as the view")
+	state.story.days["0"].weather_id = "rainy"
+	gate = Shop.view(state,data).gather_states.railway_depot
+	check(gate.get("blocked_by") == "SITE_WEATHER_BLOCKED" and gate.weather_known,"known unsuitable weather stays distinct from missing weather")
+
+	state.clock_minutes = 585
+	state.player.energy = 11
+	check(Shop.view(state,data).gather_states.riverside.get("blocked_by") == "ENERGY_LOW","the river reports the energy gate")
+	state.player.energy = 100
+	state.clock_minutes = 539
+	check(Shop.view(state,data).gather_states.riverside.get("blocked_by") == "SITE_CLOSED","the river reports the time gate")
+	state.clock_minutes = 585
+	state.shop.gather_counts["riverside_0"] = int(data.gather_sites.riverside.daily_limit)
+	check(Shop.view(state,data).gather_states.riverside.get("blocked_by") == "SITE_EXHAUSTED","the river reports its daily limit")

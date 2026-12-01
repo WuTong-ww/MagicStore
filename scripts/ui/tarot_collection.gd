@@ -17,9 +17,13 @@ static func open(host: Control, rows: Array[Dictionary]) -> void:
 	modal.close_requested.connect(func():
 		modal.hide()
 		modal.queue_free())
-	var column := modal.scroll_column("TarotCollectionScroll")
-	var scroll := column.get_parent() as ScrollContainer
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var layout := VBoxContainer.new()
+	modal.mount(layout)
+	var availability := UI.label("",int(config.layout.caption_size),UI.MUTED)
+	availability.name = "TarotCollectionAvailability"
+	availability.hide()
+	layout.add_child(availability)
+	var column := modal.scroll_column("TarotCollectionScroll",layout)
 	var grid := HFlowContainer.new()
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	Units.constant(grid,"h_separation",float(config.layout.gap),0)
@@ -33,7 +37,13 @@ static func open(host: Control, rows: Array[Dictionary]) -> void:
 		var button := UI.button("",func(): CardDetail.open(host,row,art_index))
 		button.name = ("TarotCollectionFace_" if revealed else "TarotCollectionBack_") + str(index)
 		button.disabled = not revealed
-		button.tooltip_text = str(row.name) if revealed else config.copy.unrevealed
+		if revealed:
+			button.tooltip_text = str(row.name)
+		else:
+			UI.explain_disabled(button,func(message: String):
+				availability.text = message
+				availability.show())
+			UI.set_disabled_reason(button,str(config.copy.unrevealed))
 		var bounds: Array = config.layout.card_size
 		Units.minimum(button,Vector2(bounds[0],bounds[1]))
 		grid.add_child(button)

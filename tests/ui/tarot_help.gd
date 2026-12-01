@@ -184,6 +184,17 @@ func run() -> void:
 			var backs := collection.find_children("TarotCollectionBack_*","Button",true,false)
 			check(faces.size() == 1 and backs.size() == 77,"only the one saved reveal has a face, with all other entries as anonymous backs")
 			check(backs.all(func(back: Button) -> bool: return back.disabled and back.text.is_empty()),"unrevealed cards disclose no name and cannot be opened")
+			if not backs.is_empty():
+				var back: Button = backs[0]
+				var point := back.get_global_transform_with_canvas()*(back.size*0.5)
+				var motion := InputEventMouseMotion.new()
+				motion.position = point
+				root.push_input(motion,true)
+				click(point)
+				await settle()
+				var unavailable := collection.find_child("TarotCollectionAvailability",true,false) as Label
+				check(is_instance_valid(unavailable) and unavailable.is_visible_in_tree() and unavailable.text.contains("翻"),"tapping an anonymous card explains how to collect it")
+				check(main._top_modal() == collection,"the unavailable card leaves the collection open")
 			await capture("collection",SIZES[0])
 			if faces.size() == 1:
 				faces[0].pressed.emit()

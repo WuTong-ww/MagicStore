@@ -67,11 +67,20 @@ func refresh() -> void:
 			var fee := _button(fee_text,func(): await act("pay_method_tuition",{"method_id":item.method_id}))
 			fee.name = "PayMethodTuition_"+str(item.method_id)
 			fee.disabled = not item.book_registered or item.tuition_paid or item.mastered or not item.can_practice
+			if fee.disabled and not item.tuition_paid and not item.mastered:
+				UI.set_disabled_reason(fee,str(view.copy.missing_book if not item.book_registered else item.practice_block_reason))
 			row.add_child(fee)
 			var label: String = String(view.copy.practice_count).format({"done":item.practice_completed,"required":item.practice_required})
 			var practice := _button(label,func(): await practice_course(str(item.method_id)))
 			practice.name = "PracticeMethod_"+str(item.method_id)
 			practice.disabled = not item.tuition_paid or item.mastered or not item.can_practice
+			if practice.disabled and not item.mastered:
+				var lesson_reason := str(item.practice_block_reason)
+				if lesson_reason.is_empty() and not item.book_registered:
+					lesson_reason = str(view.copy.missing_book)
+				elif lesson_reason.is_empty() and not item.tuition_paid:
+					lesson_reason = str(view.copy.missing_fee)
+				UI.set_disabled_reason(practice,lesson_reason)
 			row.add_child(practice)
 		if item.mastered:
 			title.add_child(UI.label(view.copy.completed,int(layout.font)))
@@ -90,6 +99,7 @@ func refresh() -> void:
 
 func _button(text: String, callback: Callable) -> Button:
 	var button := UI.button(text,callback)
+	UI.explain_disabled(button,func(message: String): notice.text = message)
 	button.custom_minimum_size.x = view.config.layout.cell_width
 	Units.font(button,"font_size",int(view.config.layout.font))
 	return button

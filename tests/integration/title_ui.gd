@@ -67,6 +67,18 @@ func run() -> void:
 	var original: Dictionary = game.snapshot()
 	check(title.buttons.size() == 4 and not title.buttons.has("start"),"exactly four dynamic wood-sign menu entries")
 	check(title.buttons["continue"].disabled,"continue is unavailable with no save or backup")
+	var continue_button := title.buttons["continue"] as Button
+	var continue_point := point_for(continue_button)
+	for pressed: bool in [true,false]:
+		var event := InputEventMouseButton.new()
+		event.position = continue_point
+		event.global_position = continue_point
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		event.pressed = pressed
+		root.push_input(event,true)
+	check(title.status.is_visible_in_tree() and title.status.text == config.copy.no_saves,"pressing unavailable Continue explains the missing save on screen")
+	check(game.snapshot() == original and not main.save_window.visible,"unavailable Continue does not open the save book or change state")
 	await check_modal_keyboard("title",title.buttons["credits"])
 	if input_failed or failures:
 		await finish()

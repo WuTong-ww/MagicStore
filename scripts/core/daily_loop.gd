@@ -46,6 +46,8 @@ static func config_valid(value: Dictionary) -> bool:
 			return false
 	if not copy.get("notes_empty") is String or copy.notes_empty.is_empty():
 		return false
+	if not copy.get("close_waiting") is String or not copy.close_waiting.contains("{remaining}"):
+		return false
 	if not copy.get("shopping_letter") is String or not copy.shopping_letter.contains("{item_name}"):
 		return false
 	return true

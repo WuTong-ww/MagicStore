@@ -12,7 +12,28 @@ func check(value: bool, label: String) -> void:
 	if not value: failures += 1; printerr("LEARN UI FAIL: "+label)
 func settle() -> void:
 	for frame: int in range(8): await process_frame
+func tap_locked(button: Button, phrase: String) -> void:
+	await settle()
+	check(is_instance_valid(button) and button.disabled and button.is_visible_in_tree(),"unavailable learning action remains disabled")
+	if not is_instance_valid(button): return
+	var before: Dictionary = game.snapshot()
+	var point := button.get_global_transform_with_canvas()*(button.size*0.5)
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	root.push_input(motion,true)
+	for down: bool in [true,false]:
+		var event := InputEventMouseButton.new()
+		event.position = point
+		event.global_position = point
+		event.pressed = down
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.device = InputEvent.DEVICE_ID_EMULATION
+		root.push_input(event,true)
+	await settle()
+	check(main.learning_panel.notice.is_visible_in_tree() and main.learning_panel.notice.text.contains(phrase),"unavailable learning action gives the prerequisite / "+str(button.name))
+	check(game.snapshot() == before,"unavailable learning action leaves the save untouched")
 func capture(stage: String) -> void:
+	if DisplayServer.get_name() == "headless": return
 	for dimensions: Vector2i in [Vector2i(1280,720),Vector2i(1920,1080)]:
 		root.size = dimensions
 		await settle()
@@ -38,7 +59,9 @@ func run() -> void:
 	check(main.open_learning(),"handwritten course entry opens")
 	await settle()
 	check(main.learning_panel.rows.get_child_count() == 9,"nine real course rows")
+	await tap_locked(main.learning_panel.find_child("PayMethodTuition_tarot",true,false),"入门书")
 	check((await main.learning_panel.act("purchase_method_book",{"method_id":"tarot"})).get("success",false),"actual UI book purchase")
+	await tap_locked(main.learning_panel.find_child("PracticeMethod_tarot",true,false),"学费")
 	check((await main.learning_panel.act("pay_method_tuition",{"method_id":"tarot"})).get("success",false),"actual UI tuition")
 	await capture("course-list")
 	await main.learning_panel.practice_course("tarot")

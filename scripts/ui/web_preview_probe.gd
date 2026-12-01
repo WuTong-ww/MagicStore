@@ -40,7 +40,10 @@ func _sample(args: Array) -> void:
 			_report.music_position = audio.music_players[audio.active_player].get_playback_position()
 	_report.screen = host.current_screen
 	_report.daily_phase = str(GameState.daily_loop_view().get("phase",""))
-	_report.state_version = int(GameState.player_snapshot().get("state_version",0))
+	var player := GameState.player_snapshot()
+	_report.state_version = int(player.get("state_version",0))
+	_report.clock_minutes = int(player.get("clock_minutes",0))
+	_report.energy = int(player.get("player",{}).get("energy",0))
 	_report.dragging = get_tree().root.gui_is_dragging()
 	_report.save_id = str(GameState.state.get("save_id", ""))
 	_report.save_version = int(GameState.state.get("state_version", 0))
@@ -63,15 +66,21 @@ func _sample(args: Array) -> void:
 	_report.height = 0.0
 	_report.visible_box = "[]"
 	_report.scroll_y = 0.0
+	_report.control_text = ""
+	_report.control_disabled = false
 	if args.size() != 1 or not args[0] is String:
 		return
 	var target := str(args[0]).split("/", false, 1)
-	var parent := host
-	if target.size() == 2:
-		parent = host.find_child(target[0], true, false)
-	var control := parent.find_child(target[-1], true, false) as Control if is_instance_valid(parent) and not target.is_empty() else null
-	if not is_instance_valid(control) or not control.is_visible_in_tree():
+	if target.is_empty():
 		return
+	var parent: Node = _visible_control(host,target[0]) if target.size() == 2 else host
+	var control := _visible_control(parent,target[-1])
+	if control == null:
+		return
+	if control is Label or control is Button:
+		_report.control_text = control.text
+	if control is BaseButton:
+		_report.control_disabled = control.disabled
 	var canvas = JavaScriptBridge.get_interface("document").getElementById("canvas")
 	var bounds = canvas.getBoundingClientRect()
 	var root := get_tree().root
@@ -108,3 +117,10 @@ func _sample(args: Array) -> void:
 
 func _viewport_transform(control: Control, root: Window) -> Transform2D:
 	return control.get_global_transform_with_canvas() if control.get_viewport() == root else control.get_screen_transform()
+
+func _visible_control(parent: Node, pattern: String) -> Control:
+	if is_instance_valid(parent):
+		for child: Control in parent.find_children(pattern,"Control",true,false):
+			if child.is_visible_in_tree():
+				return child
+	return null

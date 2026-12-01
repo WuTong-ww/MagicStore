@@ -3,7 +3,7 @@
   "copy": {
     "intro": "不懂塔罗也没关系：每张牌会给出一句牌示，它会成为你的线索。",
     "collection": "牌的图鉴",
-    "unrevealed": "未翻开的牌",
+    "unrevealed": "在案件中翻开这张牌后，图鉴才会收录。",
     "general": "一般含义",
     "story": "在这个故事里",
     "upright": "正位",

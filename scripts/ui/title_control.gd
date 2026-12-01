@@ -241,6 +241,7 @@ func _build() -> void:
 		button.focus_exited.connect(_set_highlight.bind(id,false,true))
 		buttons[id] = button
 	status = UI.label("",int(config.layout.notice_font),Color(config.layout.text_color))
+	UI.explain_disabled(buttons["continue"],func(message: String) -> void: status.text = message)
 	safe_ui_root.add_child(status)
 	_place(status,config.layout.notice_rect)
 	if startup_frame.is_valid(): await startup_frame.call(0.7)
@@ -384,8 +385,13 @@ func refresh_continue() -> void:
 	var entries: Array = SaveService.list_saves()
 	var blocked: bool = request_pending or entering or new_panel.visible or _credits_visible()
 	for button: Button in buttons.values(): button.disabled = blocked
-	buttons["continue"].disabled = blocked or not entries.any(func(row: Dictionary) -> bool: return row.get("valid",false) or row.get("backup_available",false))
-	buttons["continue"].tooltip_text = str(config.copy.no_saves) if buttons["continue"].disabled else str(config.menu[0].tooltip)
+	var has_save := entries.any(func(row: Dictionary) -> bool: return row.get("valid",false) or row.get("backup_available",false))
+	var continue_button: Button = buttons["continue"]
+	continue_button.disabled = blocked or not has_save
+	var reason := str(config.copy.no_saves) if not blocked and not has_save else ""
+	UI.set_disabled_reason(continue_button,reason)
+	if reason.is_empty():
+		continue_button.tooltip_text = str(config.menu[0].tooltip)
 
 func set_request_pending(value: bool, message: String = "") -> void:
 	request_pending = value

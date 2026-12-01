@@ -135,6 +135,33 @@ func click(control: Control, fraction := Vector2(0.5,0.5)) -> bool:
 	await settle()
 	return true
 
+func tap_disabled(control: Button, phrase: String, fraction := Vector2(0.5,0.5)) -> void:
+	check(control.disabled and control.is_visible_in_tree(),"unavailable button stays visibly disabled / "+str(control.name))
+	await _expose_for_touch(control,fraction)
+	var area := clipped(control)
+	var point := rect(control).position+rect(control).size*fraction
+	if not area.has_point(point): point = area.get_center()
+	if not area.has_area() or not await hit(control,point): return
+	var version := int(game.player_snapshot().state_version)
+	var current: int = board.flow.current
+	main.notice_paper.hide()
+	var lift := Vector2(0,18.0/float(Metrics.measure(main).css_per_local_unit.y))
+	await _scroll_drag(point,point-lift)
+	check(not main.notice_paper.visible,"dragging on a disabled button leaves feedback hidden / "+str(control.name))
+	await move_back_and_tap(control,fraction)
+	check(main.notice_paper.visible and main.notice.text.contains(phrase),"tapping a disabled button explains why / "+str(control.name))
+	check(int(game.player_snapshot().state_version) == version and board.flow.current == current,"disabled tap keeps the current step and save / "+str(control.name))
+
+func move_back_and_tap(control: Button, fraction: Vector2) -> void:
+	await _expose_for_touch(control,fraction)
+	var area := clipped(control)
+	var point := rect(control).position+rect(control).size*fraction
+	if not area.has_point(point): point = area.get_center()
+	if not area.has_area() or not await hit(control,point): return
+	_event_at(point,true)
+	_event_at(point,false)
+	await settle()
+
 func capture(stage: String) -> void:
 	stages += 1
 	print("MOBILE STAGE ",dimensions," / ",stage)
@@ -181,6 +208,7 @@ func play() -> void:
 	if not await click(main.screen.primary_paper): return
 	board = main.screen.case_board
 	_check_bands()
+	await tap_disabled(board.flow.steps.get_child(4),"按顺序")
 	var prelude: Node = board.flow.body.find_child("CasePreludeChoice_*",true,false)
 	if is_instance_valid(prelude) and not await click(prelude): return
 	if not await click(board.flow.primary): return
@@ -198,6 +226,7 @@ func play() -> void:
 	for index: int in [2,4,3]:
 		if not await click(board.card_nodes[index],Vector2(0.5,0.20)): return
 		check(board.public_view.cards[index].revealed,"flipped card / "+str(index))
+	await tap_disabled(board.card_nodes[0],"技法",Vector2(0.5,0.20))
 	if not await click(board.flow.primary): return
 	_check_bands()
 	await capture("deduction")

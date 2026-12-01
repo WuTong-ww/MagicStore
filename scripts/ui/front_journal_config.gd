@@ -28,6 +28,6 @@ static func config_valid(value: Variant) -> bool:
 	if shoulders[0]+shoulders[2] > 1 or shoulders[1]+shoulders[3] > 1: return false
 	for key: String in ["current","ink","muted"]:
 		if not value.colors.get(key) is String or not Color.html_is_valid(value.colors[key]): return false
-	for key: String in ["queue_heading","notes_heading","today_format","summary_pending","ledger_name","ledger_target","review","new_letter","all_served","waiting","current","served"]:
+	for key: String in ["queue_heading","notes_heading","today_format","summary_pending","ledger_name","ledger_target","review","review_unavailable","study_during_visit","next_unavailable","new_letter","all_served","waiting","current","served"]:
 		if not value.copy.get(key) is String or value.copy[key].strip_edges().is_empty(): return false
 	return true

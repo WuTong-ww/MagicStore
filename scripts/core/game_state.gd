@@ -529,10 +529,12 @@ func _sequential() -> bool:
 
 func people_view() -> Dictionary:
 	var view := PeopleBridge.public_view(state) if not state.is_empty() else {}
-	var weather: Dictionary = state.get("story",{}).get("days",{}).get(str(floori(float(state.get("clock_minutes",0))/1440.0)),{})
-	if not view.is_empty() and not weather.is_empty():
-		view["day"] = view.get("day",{}).duplicate(true)
-		view.day["weather"] = weather.get("weather_id","")
+	if not view.is_empty():
+		var day := floori(float(state.get("clock_minutes",0))/1440.0)
+		var weather := People.weather_for_day(state,day,people_config)
+		if not weather.is_empty():
+			view["day"] = view.get("day",{}).duplicate(true)
+			view.day["weather"] = weather
 	return view
 
 func departure_risk(minutes: int) -> int:
@@ -551,7 +553,7 @@ func contact_invitation() -> Dictionary:
 	return PeopleBridge.contact_invitation(state,people_config) if not state.is_empty() else {}
 
 func shop_view() -> Dictionary:
-	return Shop.view(state, shop_config) if not state.is_empty() else {}
+	return Shop.view(state, shop_config, people_config) if not state.is_empty() else {}
 
 func provider_status() -> Dictionary:
 	return dialogue_provider.status() if dialogue_provider.has_method("status") else {"mode": "offline", "reason": "本地对话"}

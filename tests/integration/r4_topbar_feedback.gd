@@ -77,7 +77,7 @@ func complete_test_day() -> bool:
 	var day: Dictionary = game.daily_loop_view()
 	var front: Control = main.screen
 	check(day.completed < day.total and front.begin_button.visible and not front.begin_button.disabled and front.begin_button.get_meta("material_role") == "wax","unfinished reception keeps the main next-customer button")
-	check(front.next_button.visible and front.next_button.disabled and front.next_button.get_meta("material_role") == "paper_tag","unfinished reception keeps closing secondary and disabled")
+	check(front.next_button.visible and not front.next_button.disabled and front.next_button.get_meta("material_role") == "paper_tag","unfinished reception keeps closing secondary and available for guidance")
 	front.drawer.set_expanded(true,false)
 	await settle()
 	await capture("front-journal-reception")

@@ -43,6 +43,7 @@
     "active_visit": "请先结束当前接待。",
     "all_done": "今天的来客已经接待完了。",
     "not_done": "还有约好的来客，请接待后再打烊。",
+    "close_waiting": "今天还有 {remaining} 位来客没接待。请接待完再打烊。",
     "closed": "账本已收好，今天辛苦了。",
     "already_closed": "今天已经打烊了。",
     "closing_required": "先接待今天的来客，再打烊进入下一天。",
