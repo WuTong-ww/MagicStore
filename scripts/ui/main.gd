@@ -737,7 +737,7 @@ func _build_title() -> void:
 	notebook.name = "OpenStoryNotes"
 	notebook.set_meta("chrome_role","notes")
 	_header_notes = notebook
-	_header_notes.visible = not _compact_chrome
+	_header_notes.visible = not _header_menu.visible
 	shell_header.get_child(0).add_child(notebook)
 
 func _build_title_unavailable() -> void:
@@ -1987,20 +1987,21 @@ func _layout_presentation_chrome() -> void:
 	if _closing or not is_instance_valid(shell_header) or not is_instance_valid(shell_dock): return
 	var metrics := presentation_metrics()
 	if not ViewportMetrics.valid(metrics): return
-	_set_compact_chrome(bool(metrics.compact))
+	var client: Vector2 = metrics.visible_css
+	var compact_chrome := bool(metrics.compact)
+	_set_compact_header(compact_chrome or client.x < float(_compact_config.header_width))
+	_set_compact_chrome(compact_chrome)
 	Units.ensure_tree(shell_header)
 	Units.ensure_tree(shell_dock)
 	if _compact_chrome:
 		_layout_compact_chrome(metrics)
 		return
-	var client: Vector2 = metrics.visible_css
 	var pad := Units.local(self,float(readability_config.horizontal_padding))
 	var actions: Array[Button] = []
 	var needed := 0.0
 	var header_row := shell_header.get_child(0) as HBoxContainer
 	for child: Control in header_row.get_children():
-		if child == _header_menu: continue
-		if child is Button:
+		if child is Button and child != _header_menu and child.visible:
 			child.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			actions.append(child)
 			if not child.has_meta("chrome_full_text"): child.set_meta("chrome_full_text",child.text)
@@ -2038,16 +2039,21 @@ func _layout_presentation_chrome() -> void:
 	var dock_box := Rect2(Vector2(margin,client.y-dock_height),Vector2(client.x-margin*2.0,dock_height))
 	shell_dock.set_anchors_preset(Control.PRESET_TOP_LEFT,true)
 	ResponsiveLayout.apply(shell_dock,ResponsiveLayout.fit_minimum(dock_box.size,dock_box,metrics,Vector2(0.5,1),true))
+	_layout_compact_popup(metrics)
+
+func _set_compact_header(in_menu: bool) -> void:
+	if in_menu == _header_menu.visible: return
+	_header_menu.visible = in_menu
+	_header_settings.visible = not in_menu
+	open_button.visible = not in_menu
+	if is_instance_valid(_header_notes): _header_notes.visible = not in_menu
+	if not in_menu and _menu_kind == "header": _close_compact_menu()
 
 func _set_compact_chrome(compact: bool) -> void:
 	if compact == _compact_chrome: return
 	_compact_chrome = compact
-	if not compact: _close_compact_menu()
+	if not compact and _menu_kind == "navigation": _close_compact_menu()
 	_header_brand.visible = not compact
-	_header_settings.visible = not compact
-	if is_instance_valid(_header_notes): _header_notes.visible = not compact
-	open_button.visible = not compact
-	_header_menu.visible = compact
 	if is_instance_valid(_save_next_name): _save_next_name.visible = compact
 	_nav_menu.hide()
 	if is_instance_valid(status_strip): status_strip.set_compact(compact)

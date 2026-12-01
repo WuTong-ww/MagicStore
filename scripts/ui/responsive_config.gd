@@ -44,10 +44,11 @@ static func config_valid(value: Variant) -> bool:
 	return true
 
 static func _compact_valid(value: Variant, short_height: int) -> bool:
-	var lengths := ["width","height","tap_target","drag_threshold","gap","step_height","portrait_height","reply_height","icon_size","primary_width","menu_width","title_width","title_font","hint_width"]
+	var lengths := ["width","height","header_width","tap_target","drag_threshold","gap","step_height","portrait_height","reply_height","icon_size","primary_width","menu_width","title_width","title_font","hint_width"]
 	if not _keys(value,lengths+["hold_seconds","case_left_ratio","portrait_visible_ratio","copy"]): return false
 	for key: String in lengths:
 		if not _integer(value[key]): return false
+	if value.header_width < value.width: return false
 	if value.height >= short_height or value.tap_target > value.step_height+value.gap*2 or value.step_height > value.tap_target or value.drag_threshold >= value.tap_target: return false
 	if not _positive(value.hold_seconds): return false
 	for key: String in ["case_left_ratio","portrait_visible_ratio"]:

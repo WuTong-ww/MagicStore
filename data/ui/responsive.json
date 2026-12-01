@@ -13,6 +13,7 @@
   "compact": {
     "width": 760,
     "height": 480,
+    "header_width": 900,
     "tap_target": 44,
     "drag_threshold": 10,
     "hold_seconds": 0.5,

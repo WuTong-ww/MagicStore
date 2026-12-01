@@ -82,6 +82,7 @@ func run() -> void:
 	check(empty_energy != null and not empty_energy.is_visible_in_tree() and not main.energy_bar.is_visible_in_tree(), "empty save hides numeric energy and its bar together")
 	check((await main.run_action("new_game", {"name":"界面边界回归"})).success, "create isolated save")
 	await check_header()
+	await check_header_menu()
 	await check_popups()
 	await check_drawer()
 	await check_cancel()
@@ -144,11 +145,15 @@ func check_header() -> void:
 		check(main.resources.size.y + 1 >= main.resources.get_line_count() * main.resources.get_line_height(), "every status line has its full height / " + str(dimensions))
 		for child: Node in main.shell_header.find_children("*","Button",true,false):
 			var button := child as Button
+			if not button.is_visible_in_tree(): continue
 			var physical: Vector2 = preload("res://scripts/ui/readability.gd").css_scale(button)
 			var title: String = button.tooltip_text
 			check(button.get_theme_font_size("font_size")*physical.y >= float(main.readability_config.button_font) and button.size.y*physical.y+1 >= float(main.readability_config.button_height),"header action meets the physical button type and hit size / "+title+" / "+str(dimensions))
 			check(header.encloses(button.get_global_rect()),"header action fits / "+title+" / "+str(dimensions))
-			check(not title.is_empty() and (button.text == title or (button.text.is_empty() and button.icon != null)),"header text or its compact icon retains the full accessible label / "+title)
+			var labeled := button.text == title or (button.text.is_empty() and button.icon != null)
+			if button == main._header_menu: labeled = button.text == "≡"
+			check(not title.is_empty() and labeled,"header action retains its accessible label / "+title)
+		check_header_entries(dimensions.x == 800)
 		if energy != null:
 			check(energy.is_visible_in_tree() and energy.text == main.shell_config.energy_format % [int(game.state.player.energy),int(game.content.rules.max_energy)], "energy text uses the actual snapshot and configured maximum / " + str(dimensions))
 			check(energy.get_theme_font_size("font_size") == expected_size and header.encloses(energy.get_global_rect()) and header.encloses(main.energy_bar.get_global_rect()), "energy label and bar fit at the same font size / " + str(dimensions))
@@ -163,6 +168,36 @@ func check_header() -> void:
 	check(main._header_brand.is_visible_in_tree(), "header title returns when the desktop window has room")
 	check(game.snapshot() == before, "header relayout never changes saved game state")
 	root.size = Vector2i(800,600)
+	root.content_scale_size = root.size
+	await settle()
+
+func check_header_entries(in_menu: bool) -> void:
+	check(main._header_menu.is_visible_in_tree() == in_menu, "header menu visibility / " + str(root.size))
+	for button: Button in [main.open_button, main._header_settings, main._header_notes]:
+		check(button.is_visible_in_tree() != in_menu, "header entry visibility / " + str(button.name) + " / " + str(root.size))
+
+func check_header_menu() -> void:
+	var before: Dictionary = game.snapshot()
+	var menu: Button = main._header_menu
+	check(main.shell_dock.find_child("Navigate_front", true, false).is_visible_in_tree(), "800x600 keeps the desktop navigation")
+	if menu.is_visible_in_tree():
+		await click(menu)
+	var popup := main.find_child("CompactMenuOptions", false, false) as Control
+	check(popup != null and popup.is_visible_in_tree(), "real header click opens the menu at 800x600")
+	if popup != null:
+		var labels: Array[String] = []
+		for option: Button in popup.find_children("*", "Button", true, false):
+			if option.is_visible_in_tree(): labels.append(option.text)
+		check(labels == [main.shell_config.save_label, main.shell_config.settings_label, "笔记"], "menu exposes save, settings, and notes")
+	for width: int in [899, 900]:
+		root.size = Vector2i(width, 600)
+		root.content_scale_size = root.size
+		await settle()
+		check_header_entries(width == 899)
+		if width == 900:
+			check(not is_instance_valid(popup) or not popup.is_visible_in_tree(), "widening to 900 closes the open header menu")
+	check(game.snapshot() == before, "opening and resizing the header menu does not change the save")
+	root.size = Vector2i(800, 600)
 	root.content_scale_size = root.size
 	await settle()
 
