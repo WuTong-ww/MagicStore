@@ -5,6 +5,7 @@ const MAIN := preload("res://scenes/main.tscn")
 const SCENE_ART := preload("res://scripts/shop/scene_visual.gd")
 const TEARDOWN := preload("res://tests/ui_teardown.gd")
 const MOUSE := preload("res://tools/demo/demo_pointer.gd")
+const UNITS := preload("res://scripts/ui/ui_units.gd")
 
 @onready var game: Node = get_node("/root/GameState")
 @onready var window: Window = get_tree().root
@@ -13,7 +14,6 @@ var main: Control
 var overlay: CanvasLayer
 var card: Control
 var pointer: Control
-var visual: TextureRect
 var markers: Array[Dictionary] = []
 var fps: int
 var point: Vector2
@@ -28,7 +28,7 @@ var routes := {
 	"opening_notes": opening_notes, "first_guest": first_guest, "questions": questions,
 	"cards": cards, "deductions": deductions, "advice": advice, "echo_night": echo_night,
 	"echo": echo, "commission": commission, "market": market, "gather": gather_material,
-	"craft": craft, "study": study, "inventory": inventory, "exterior_daily": exterior_daily,
+	"craft": craft, "study": study, "exterior_daily": exterior_daily,
 	"teaser": teaser, "cover_close": cover_close,
 }
 
@@ -58,7 +58,7 @@ func direct() -> void:
 	window.gui_embed_subwindows = true
 	window.size = Vector2i(plan.width,plan.height)
 	window.content_scale_size = window.size
-	point = Vector2(window.size)*Vector2(0.68,0.72)
+	point = rest_point()
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 	game.configure_api("","","")
 	game.set_people_generation_options(false)
@@ -133,13 +133,17 @@ func direct() -> void:
 func valid_plan(content: Variant) -> bool:
 	if not content is Dictionary or content.get("version") != 1:
 		return false
-	if content.get("width") != 1280 or content.get("height") != 720 or content.get("fps") != 30:
+	if content.get("width") != 1920 or content.get("height") != 1080 or content.get("fps") != 30:
 		return false
 	if not content.get("shots") is Array or content.shots.size() != routes.size():
 		return false
 	if not content.get("seed") is float or str(content.get("creation_id","")).is_empty():
 		return false
 	if not content.get("cover") is Dictionary or not FileAccess.file_exists(str(content.cover.get("image",""))):
+		return false
+	if str(content.cover.get("cta","")).is_empty() or content.cover.get("title_seconds",0.0) <= 0.0 or content.cover.get("seal_seconds",0.0) <= 0.0:
+		return false
+	if not content.get("questions") is Array or content.questions.size() != 3 or not content.questions.all(func(text: Variant) -> bool: return text is String and not text.is_empty()):
 		return false
 	var insert: Variant = content.get("teaser")
 	if not insert is Dictionary or not insert.get("box_crop") is Array or insert.box_crop.size() != 4:
@@ -232,6 +236,14 @@ func glide(destination: Vector2, seconds: float) -> void:
 		mouse(from.lerp(destination,smoothstep(0.0,1.0,u)))
 		await frames(1)
 
+func rest_point() -> Vector2:
+	return Vector2(window.size)*Vector2(0.984,0.971)
+
+func park_pointer() -> void:
+	await frames(2 if probe else maxi(0,ceili(float(plan.cursor_ring)*fps)-6))
+	await glide(rest_point(),0.18)
+	pointer.hide()
+
 func click(control: Control, label: String, at := Vector2(0.5,0.5)) -> bool:
 	if not check(is_instance_valid(control) and control.is_visible_in_tree() and not (control is BaseButton and control.disabled),"visible control "+label):
 		return false
@@ -246,7 +258,9 @@ func click(control: Control, label: String, at := Vector2(0.5,0.5)) -> bool:
 	await frames(1)
 	mouse(center,false)
 	await settle()
-	return await wait_for(ui_idle,"settled UI "+label)
+	var idle := await wait_for(ui_idle,"settled UI "+label)
+	await park_pointer()
+	return idle
 
 func ui_idle() -> bool:
 	if main.busy: return false
@@ -259,6 +273,7 @@ func drag(token: Control, destination: Control) -> bool:
 		return false
 	await expose(token)
 	var origin := target_point(token)
+	pointer.show()
 	await glide(origin,float(plan.cursor_move))
 	mouse(origin,true)
 	await frames(1)
@@ -266,7 +281,9 @@ func drag(token: Control, destination: Control) -> bool:
 	mouse(point,false)
 	pointer.ripple()
 	await settle()
-	return await wait_for(func() -> bool: return not main.busy,"settled evidence drop")
+	var idle := await wait_for(func() -> bool: return not main.busy,"settled evidence drop")
+	await park_pointer()
+	return idle
 
 func cue(key: String) -> void:
 	if is_instance_valid(main.presentation_audio): main.presentation_audio.play_ui(key)
@@ -275,6 +292,8 @@ func clear_card() -> void:
 	for child: Node in card.get_children():
 		card.remove_child(child)
 		child.queue_free()
+	card.scale = Vector2.ONE
+	card.modulate.a = 1.0
 	pointer.hide()
 
 func image(path: String, parent: Control) -> TextureRect:
@@ -306,15 +325,12 @@ func push(layer: Control, factor: float, seconds: float) -> void:
 	create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT).tween_property(layer,"scale",Vector2.ONE*factor,seconds)
 
 func exterior_open() -> void:
-	visual = exterior("closed")
-	push(visual,1.10,7.0)
+	exterior("closed")
+	push(card,1.12,7.0)
 	await pause(4.0)
 	var night := image(str(SCENE_ART.load_config().scenes.S01.night),card)
-	night.scale = visual.scale
-	night.pivot_offset = visual.pivot_offset
-	# Both exposures share the same optical move during the lamp dissolve.
-	push(night,1.10,3.0)
 	dissolve(night,1.5)
+	cue("entry_chime")
 	await pause(2.8)
 
 func make_label(text: String, box: Rect2, pixels: int, font_path: String, color: Color = Color("#f6ead0")) -> Label:
@@ -327,7 +343,7 @@ func make_label(text: String, box: Rect2, pixels: int, font_path: String, color:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.text = text
 	label.add_theme_font_override("font",load(font_path))
-	label.add_theme_font_size_override("font_size",pixels)
+	label.add_theme_font_size_override("font_size",roundi(pixels*dimensions.y/720.0))
 	label.add_theme_color_override("font_color",color)
 	label.add_theme_color_override("font_outline_color",Color("#3a2416"))
 	label.add_theme_constant_override("outline_size",3)
@@ -347,12 +363,9 @@ func cover(closing: bool) -> void:
 	image(cover_plan.image,card)
 	var first := make_label(cover_plan.title[0],Rect2(0.075,0.12,0.31,0.17),108,cover_plan.title_font)
 	var second := make_label(cover_plan.title[1],Rect2(0.075,0.27,0.31,0.20),108,cover_plan.title_font)
-	dissolve(first,0.8)
-	dissolve(second,1.0)
-	await pause(1.0)
 	if closing:
 		make_label(cover_plan.tagline,Rect2(0.02,0.51,0.49,0.08),32,cover_plan.font)
-		make_label(cover_plan.cta,Rect2(0.09,0.62,0.32,0.07),36,cover_plan.font)
+		make_label(cover_plan.cta,Rect2(0.035,0.62,0.50,0.07),31,cover_plan.font)
 		var panel := ColorRect.new()
 		panel.color = Color(0.09,0.06,0.05,0.72)
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -362,19 +375,25 @@ func cover(closing: bool) -> void:
 		for index: int in range(cover_plan.credits.size()):
 			make_label(cover_plan.credits[index],Rect2(0.11,0.81+index*0.05,0.78,0.06),24,cover_plan.font)
 	else:
+		dissolve(first,float(cover_plan.title_seconds))
+		dissolve(second,float(cover_plan.title_seconds))
+		await pause(float(cover_plan.seal_seconds))
 		var seal := make_label(cover_plan.seal,Rect2(0.36,0.39,0.055,0.06),30,cover_plan.font)
 		var red := StyleBoxFlat.new()
 		red.bg_color = Color("#8d3930")
 		red.border_color = Color("#daaa81")
 		red.set_border_width_all(2)
 		seal.add_theme_stylebox_override("normal",red)
-		dissolve(seal,0.28)
+		var rest := seal.position
+		seal.position.y -= Vector2(window.size).y*0.022
+		create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN).tween_property(seal,"position",rest,0.10 if not probe else 0.01)
 		cue("stamp")
 
 func title() -> void:
 	clear_card()
 	main.show()
-	await pause(1.9)
+	mouse(rest_point())
+	await pause(1.2)
 	if not await click_named(main,"TitleMenu_new"): return
 	var name_field := find(main,"TitleNewName") as LineEdit
 	if not check(name_field != null,"new game name field"): return
@@ -397,38 +416,44 @@ func opening_notes() -> void:
 	await pause(2.0)
 	if notes.get_v_scroll_bar().max_value > notes.get_v_scroll_bar().page:
 		create_tween().tween_property(notes.get_v_scroll_bar(),"value",notes.get_v_scroll_bar().max_value,2.0 if not probe else 0.06)
-	await pause(4.25)
-	await click_named(main.title_control,"CloseStoryNotes")
+	await pause(4.8)
 
 func front_primary() -> Control:
 	var front: Control = main.screen
 	return front.begin_button if front.drawer.expanded else front.primary_paper
 
 func first_guest() -> void:
+	cue("page")
+	if not await click_named(main.title_control,"CloseStoryNotes"): return
 	if not await click_named(main.screen,"ReadMorningLetters"): return
-	await pause(0.9)
+	await pause(0.4)
 	if not await click(front_primary(),"ShopFront.begin_button"): return
 	if not await wait_for(func() -> bool: return main.current_screen == "consultation" and game.active_visit().get("npc_id") == "npc_lin","committed first arrival"): return
 	visit_id = str(game.active_visit().visit_id)
-	await pause(2.0)
-	await click_named(main.screen,"CaseFlowPrimary")
+	await pause(1.8)
 
 func questions() -> void:
-	for index: int in range(3):
-		await pause(1.0)
-		if not await click_named(main.screen,"CaseQuestion_*"): return
+	if find(main.screen,"CaseQuestion_*") == null and not await click_named(main.screen,"CaseFlowPrimary"): return
+	for index: int in range(plan.questions.size()):
+		await pause(0.7)
+		var choice: Button
+		for button: Node in main.screen.find_children("CaseQuestion_*","Button",true,false):
+			if button.visible and button.text == plan.questions[index]:
+				choice = button
+				break
+		if not await click(choice,str(plan.questions[index])): return
 		if not check(game.case_board_view().phase == ("cards" if index == 2 else "questions"),"saved question %d" % (index+1)): return
-		if index < 2: await pause(3.7)
+		await pause(2.9)
 
 func cards() -> void:
 	if not await click_named(main.screen,"CaseFlowPrimary"): return
 	Engine.time_scale = 0.5
 	for index: int in [0,2,4]:
-		await pause(1.1)
+		await pause(0.65)
 		var target := find(main.screen,"CaseCard_"+str(index))
 		if not await click(target,"CaseCard_"+str(index),Vector2(0.5,0.15)): break
 		if not check(game.case_board_view().cards[index].revealed,"saved card %d" % index): break
-		await pause(0.75)
+		await pause(0.6)
 	Engine.time_scale = 1.0
 
 func deductions() -> void:
@@ -459,7 +484,6 @@ func advice() -> void:
 	if not await click_named(main.screen,"CaseAdvicePaper_0"): return
 	if not await click_named(main.screen,"CaseFlowPrimary"): return
 	if not check(game.case_board_view().get("closed",false),"saved first-case advice"): return
-	if not await click_named(main.screen,"CaseFlowPrimary"): return
 	pointer.hide()
 
 func command(action: String, data: Dictionary = {}) -> bool:
@@ -495,9 +519,10 @@ func echo() -> void:
 	if not await click(review,"LetterReview for first case"): return
 	if not await wait_for(func() -> bool: return is_instance_valid(main.echo_window) and main.echo_window.visible,"saved echo opens"): return
 	await pause(2.5)
-	await click_named(main.echo_page,"CloseCaseEcho")
 
 func commission() -> void:
+	# The departure takes two buttons in the first-case reply waterfall.
+	if main.current_screen == "consultation" and not await click_named(main.screen,"CaseFlowPrimary"): return
 	if not await click_named(main.screen,"CaseFlowPrimary"): return
 	if not check(main.current_screen == "front","send off the first guest"): return
 	if not await click(front_primary(),"ShopFront.begin_button / commission"): return
@@ -519,6 +544,8 @@ func navigate(page: String, hotspot: String = "") -> bool:
 	return await click(target,"open "+page+" notebook")
 
 func market() -> void:
+	if is_instance_valid(main.echo_window) and main.echo_window.visible:
+		if not await click_named(main.echo_page,"CloseCaseEcho"): return
 	if not await navigate("market","DrawerBookmark"): return
 	var before: int = game.player_snapshot().player.coins
 	if not await click_named(main.screen,"BuyMaterial_lavender"): return
@@ -540,18 +567,12 @@ func craft() -> void:
 	var stock_before: int = game.player_snapshot().player.items.get("calming_incense",0)
 	var tools: Control = find(main,"CraftControl")
 	if not check(tools != null,"production craft window"): return
-	# At 720p the normal responsive sizing leaves the footer below the viewport.
-	# Fit the complete production modal as one piece for the recording.
-	var modal: Window = main.craft_window
-	var design_size: Vector2i = modal.get_meta("responsive_design_size",modal.size)
-	var fit := minf(float(modal.size.x)/design_size.x,float(modal.size.y)/design_size.y)
-	modal.content_scale_size = design_size
-	modal.size = Vector2i((Vector2(design_size)*fit).floor())
-	modal.position = (window.size-modal.size)/2
-	# Keep the paper surface and the footer on the same logical canvas.
-	for child: Node in modal.get_children():
-		if child is Control:
-			child.size = Vector2(design_size)
+	# Leave text at its production CSS size and reserve vertical room for
+	# the full footer by reducing only the illustrated work surfaces.
+	var board_size := float(tools.config.ui.layout.board_size)*0.62
+	UNITS.minimum(tools.disk,Vector2.ONE*board_size)
+	UNITS.minimum(tools.mortar,Vector2.ONE*board_size)
+	UNITS.minimum(tools.fire,Vector2(board_size,board_size*0.25))
 	await settle()
 	for material: String in ["spring_water","lavender"]:
 		var before: int = tools.draft.ingredients.size()
@@ -559,6 +580,7 @@ func craft() -> void:
 		if not check(tools.draft.ingredients.size() == before+1,"ingredient deposited "+material): return
 	if not await click_named(tools,"CraftAdvance"): return
 	if not check(tools.stage == "grinding","enter grinding from %s (%s)" % [tools.stage,tools.note.text]): return
+	pointer.show()
 	var remainder := 0.0
 	var started := false
 	for _i: int in range(30*fps):
@@ -596,25 +618,10 @@ func study() -> void:
 	if not check(is_instance_valid(main.learning_window) and main.learning_window.visible,"open actual lessons list"): return
 	var learning: Control = main.learning_panel
 	_highlights.study = Engine.get_frames_drawn()
-	for path: String in ["BuyMethodBook_tarot","PayMethodTuition_tarot"]:
-		var entry := find(learning,path)
-		if entry != null and not await click(entry,path): return
-	if not await click_named(learning,"PracticeMethod_tarot"): return
-	if not check(is_instance_valid(main.practice_room) and main.practice_room.visible,"actual tarot practice room"): return
-	var room: Control = main.practice_room
-	var before: int = game.learning_view().practice.get("round",0)
-	if not await click_named(room,"CaseFlowPrimary"): return
-	if not await click_named(room,"CaseQuestion_*"): return
-	if not check(int(game.learning_view().practice.get("round",0)) > before,"saved tarot practice question"): return
-	await pause(0.8)
-	if not await click_named(main,"ClosePracticeRoom"): return
+	if not check(learning.find_child("*tarot",true,false) != null,"visible tarot lesson"): return
+	cue("page")
+	await pause(3.05)
 	main.learning_window.close_requested.emit()
-
-func inventory() -> void:
-	if not await navigate("inventory","Hotspot_cabinet"): return
-	if not check(int(game.player_snapshot().player.items.get("calming_incense",0)) > 0,"cabinet holds saved product"): return
-	var target := find(main.screen,"ItemTarget_calming_incense")
-	if target != null and not await click(target,"ItemTarget_calming_incense"): return
 
 func exterior_daily() -> void:
 	exterior("day")
@@ -624,9 +631,9 @@ func exterior_daily() -> void:
 
 func teaser() -> void:
 	var insert: Dictionary = plan.teaser
-	push(exterior("night"),1.04,float(insert.outside_seconds))
+	var outside := exterior("night")
+	push(outside,1.03,float(insert.outside_seconds))
 	await pause(float(insert.outside_seconds))
-	clear_card()
 	var box := image(str(main.title_control.config.assets.background),card)
 	if not check(box.texture != null,"title art for rain window and music-box insert"): return
 	var crop: Array = insert.box_crop
@@ -636,9 +643,9 @@ func teaser() -> void:
 	atlas.region = Rect2(Vector2(crop[0],crop[1])*native,Vector2(crop[2],crop[3])*native)
 	atlas.filter_clip = true
 	box.texture = atlas
+	dissolve(box,float(plan.fade))
 	push(box,1.025,float(insert.box_seconds))
 	await pause(float(insert.box_seconds))
-	clear_card()
 	# Public notebook only. Repeat the unlocked first page beside the locked tabs.
 	if not check(main.open_story_notes(),"opened public teaser notebook"): return
 	var notes: Control = main.people_panel.story_notes
@@ -646,4 +653,5 @@ func teaser() -> void:
 	for name: String in ["StoryNotePage_3","StoryNotePage_4"]:
 		var tab := notes.find_child(name,true,false) as Button
 		if not check(tab != null and tab.disabled,"locked teaser tab "+name): return
-	await pause(float(insert.notes_seconds))
+	create_tween().tween_property(card,"modulate:a",0.0,float(plan.fade) if not probe else 0.06)
+	await pause(float(insert.notes_seconds)-0.20)

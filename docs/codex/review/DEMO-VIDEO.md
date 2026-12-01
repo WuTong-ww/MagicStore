@@ -1,4 +1,30 @@
-# 《零点杂货铺》演示视频试录
+# 《零点杂货铺》正式演示视频
+
+源版本为 `origin/codex/round4` 的 `70b7eb9`，包含文字与素材清晰度改动。主片 104 秒，2026-12-01 策划分镜的时间点、字幕位置、取景和抽帧时间记录在 `tools/demo/plan.json`。
+
+## 正式版重现
+
+```powershell
+& ./.tools/godot/Godot_v4.6.3-stable_win64_console.exe --headless --path . --import
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/demo/record.ps1 -Probe
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/demo/record.ps1
+python -X utf8 -B tools/demo/edit.py
+```
+
+剪辑需使用登记的本地 FFmpeg 7.1 和 `D:/MagicStore/Cozy Tunes/Audio/Music/` 内的 Cozy Tunes 原始 `Evening Harmony.ogg`、`Sheep.ogg`。脚本核对两首原曲的游戏配置与哈希，从原位置读取，两处等功率交叉淡化各 1.2 秒，末尾淡出 2 秒。窗口响度差按 50 ms RMS 统计，翻牌、推理和揭晓的有效音效窗口中位数目标为比背景音乐高 3.5 dB，其余为低 2 dB。
+
+录制与编码均为 1920×1080、30 fps。主片使用 H.264 High、CRF 18、slow、yuv420p 及 256 kb/s AAC，启用 faststart。视频、联系表、关键帧、响度回执、字幕和解码日志位于忽略目录 `.tools/demo/out/`。30 秒竖版在主片确认后制作。
+
+## 2026-12-01 验收记录
+
+- Movie Maker 通过 196 项检查并完整写入 19 个录制区段。主片 3,120 帧，45,689,797 字节，响度 -16.04 LUFS，真峰值 -1.74 dBTP。
+- 翻牌保留 1.35 倍取景。推理近景单独取手记区域。来意、建议和回音使用保全文字的原取景，开场笔记保留整页。S01 当前合入版没有独立紫藤动效层，片头标题采用透明度淡显。
+- `shop_ui.gd` 通过 1,457 项，C7 本地素材溯源失败 1 项，生成 22 张截图。
+- 交付时在干净的 `70b7eb9` 复现 4 个回归目标的失败。`drawer_defaults.gd` 6 项、`polish_layout.gd` 20 项、`polish_notebook_pages.gd` 2 项、`polish_windows.gd` 25 项。完整回归继续运行后又报告 `story_ui.gd`、`names_ui.gd` 和 `event_notebook_ui.gd` 失败。演示分支的游戏生产脚本、数据、项目设置及回归用例与上游相同。策划已确认主片并放行演示提交。
+
+## 720p 试录记录
+
+本节记录 `e12d336` 的试录，命令与素材标记以该提交为准。
 
 并行分支 `codex/r4-demo`。本轮的交付是离线导演、时间标记与剪辑脚本，以及目前界面的 720p 主片试样。正式渲染在清晰度与结局变更合并后重跑。
 
