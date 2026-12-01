@@ -11,6 +11,9 @@ func check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	call_deferred("run")
 func run() -> void:
+	# This fixture authors scroll rectangles in CSS pixels.
+	root.size = Vector2i(1280,720)
+	root.content_scale_size = root.size
 	var window := Window.new()
 	window.visible = false
 	root.add_child(window)

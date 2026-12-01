@@ -230,6 +230,7 @@ func check_source_audit(renderer: Script, settings: Dictionary, entry: Dictionar
 func check_real_pages(config: Dictionary, settings: Dictionary) -> void:
 	var production_hash := FileAccess.get_sha256("res://data/shop/visuals.json")
 	var production: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/shop/visuals.json"))
+	var hotspots: Dictionary = preload("res://scripts/shop/scene_visual.gd").load_hotspot_settings().drawer_targets
 	var game := root.get_node("GameState")
 	root.get_node("SaveService").base_dir = "res://.tools/item-visual-saves/"+game.make_id("run")
 	var main: Control = load("res://scenes/main.tscn").instantiate()
@@ -247,8 +248,13 @@ func check_real_pages(config: Dictionary, settings: Dictionary) -> void:
 		main.screen.refresh()
 		for frame: int in range(8):
 			await process_frame
-		for field: String in ["scene_settings","scene_pages","scenes"]:
+		for field: String in ["scene_settings","scene_pages"]:
 			check(main.screen.scene_visual.config.get(field) == production.get(field),"item override retains the active v3 scene branch / "+page+" / "+field)
+		var expected_scenes: Dictionary = production.scenes.duplicate(true)
+		var hotspot: Dictionary = hotspots.get(page,{})
+		if not hotspot.is_empty():
+			expected_scenes[production.scene_pages[page]].hotspots[hotspot.hotspot] = hotspot
+		check(main.screen.scene_visual.config.scenes == expected_scenes,"item override retains the active v3 art and journal hotspot / "+page)
 		var icons: Array[Node] = main.screen.find_children("ItemVisual_*","",true,false)
 		check(not icons.is_empty(),"actual page uses shared icon controls / "+page)
 		for wrapper: Control in icons:

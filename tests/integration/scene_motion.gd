@@ -162,16 +162,22 @@ func check_shelf(settings: Dictionary) -> void:
 	var item: Node2D = shelf.get_item_node("moon_dust")
 	var shadow: Node2D = shelf.find_child("ItemShadow_moon_dust",true,false)
 	var original_target: Rect2 = shelf.get_hit_rect("moon_dust")
-	shelf.set_item_motion("moon_dust",Vector2(2,-4),0.0)
+	var shelf_layout: Dictionary = visuals.scenes.S04.shelf_layout
+	var projection := stage.native_scale(shelf_layout.native_size,shelf_layout.source_crop)
+	var lift := Vector2(0,float(shelf_layout.selection_lift_px))
+	var selected := (pivot-lift)*projection
+	var motion := Vector2(2,-4)
+	var projected_offset := (motion-lift)*projection
+	shelf.set_item_motion("moon_dust",motion,0.0)
 	shelf.select_item("moon_dust")
 	await create_timer(0.06).timeout
 	for frame: int in range(8):
 		await process_frame
-	if not item.position.is_equal_approx(pivot+Vector2(2,-10)):
-		print("SCENE MOTION POSE DIAGNOSTIC: actual=",item.position," expected=",pivot+Vector2(2,-10)," lifts=",shelf.get("_selection_lifts"))
-	check(item.position.is_equal_approx(pivot+Vector2(2,-10)),"selection tween and motion offset compose without fighting over node.position")
-	check(shadow.position.is_equal_approx(pivot),"shadow stays at its original contact under combined pose")
-	var projected_offset := Vector2(2,-10)*stage.native_scale(visuals.scenes.S04.shelf_layout.native_size,visuals.scenes.S04.shelf_layout.source_crop)
+	var expected_pose := pivot*projection+projected_offset
+	if not item.position.is_equal_approx(expected_pose):
+		print("SCENE MOTION POSE DIAGNOSTIC: actual=",item.position," expected=",expected_pose," lifts=",shelf.get("_selection_lifts"))
+	check(item.position.is_equal_approx(expected_pose),"selection tween and motion compose in the shelf's projected coordinates")
+	check(shadow.position.is_equal_approx(pivot*projection),"shadow stays at its original projected contact under combined pose")
 	check(shelf.get_hit_rect("moon_dust").position.is_equal_approx(original_target.position+projected_offset),"actual mouse target follows the composed translation")
 	placement.pivot = Vector2.ZERO
 	check(shelf.item_placement("moon_dust").pivot == pivot,"placement API does not expose mutable layout ownership")
@@ -186,16 +192,16 @@ func check_shelf(settings: Dictionary) -> void:
 	controller.bind_shelf(shelf)
 	check(shelf.item_added.get_connections().size() == 1 and shelf.item_removed.get_connections().size() == 1,"repeated binding connects shelf deltas once")
 	shelf.update_inventory(inventory(2),snapshot(2),true)
-	check(item.position.y < pivot.y-float(visuals.scenes.S04.shelf_layout.selection_lift_px),"committed addition starts above the selected baseline")
+	check(item.position.y < selected.y,"committed addition starts above the selected baseline")
 	wind.reduce(true)
-	check(is_equal_approx(item.position.y,pivot.y-float(visuals.scenes.S04.shelf_layout.selection_lift_px)-float(settings.shelf.drop_px)*float(settings.reduced.event_factor)),"enabling reduced motion halves an already active drop immediately")
+	check(is_equal_approx(item.position.y,selected.y-float(settings.shelf.drop_px)*float(settings.reduced.event_factor)*projection),"enabling reduced motion halves an already active drop immediately")
 	wind.reduce(false)
 	shelf.update_inventory(inventory(1),snapshot(3),true)
-	check(item.position.is_equal_approx(pivot-Vector2(0,float(visuals.scenes.S04.shelf_layout.selection_lift_px))),"partial removal clears the retained item's old drop pose rather than leaving it suspended")
+	check(item.position.is_equal_approx(selected),"partial removal clears the retained item's old drop pose rather than leaving it suspended")
 	shelf.update_inventory(inventory(2),snapshot(4),true)
 	for index: int in range(600):
 		controller.step(1.0/120.0)
-	check(absf(item.position.y-(pivot.y-float(visuals.scenes.S04.shelf_layout.selection_lift_px))) < 0.1,"drop spring returns to the exact selected baseline")
+	check(absf(item.position.y-selected.y) < 0.1*projection,"drop spring returns to the exact selected baseline")
 	check(absf(item.rotation_degrees) <= float(settings.limits.indoor_max_degrees),"base micro-rotation plus motion respects the total angle limit")
 	var removed_placement: Array = []
 	shelf.item_removed.connect(func(id: String,_quantity: int,node: Node2D):

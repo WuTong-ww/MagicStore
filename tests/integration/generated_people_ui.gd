@@ -45,7 +45,10 @@ func run() -> void:
 	discarded.queue_free()
 	await settle()
 	check(not is_instance_valid(discarded),"queued button can be freed before layout")
-	check(moved.has_meta("r4_requested_font") and moved.custom_minimum_size.y >= float(main.readability_config.button_height),"reparented button is registered and sized again")
+	var units := preload("res://scripts/ui/ui_units.gd")
+	var font_sources: Dictionary = moved.get_meta(units.FONT_SOURCES,{})
+	check(font_sources.has("font_size") and moved.get_theme_font_size("font_size") >= int(main.readability_config.button_font)
+		and moved.custom_minimum_size.y >= float(main.readability_config.button_height),"reparented button retains a readable size and registered font source")
 	moved.queue_free()
 	check((await main.run_action("new_game",{"name":"新来客界面检查"})).success,"create isolated UI save")
 	for suffix: String in ["first","second"]:

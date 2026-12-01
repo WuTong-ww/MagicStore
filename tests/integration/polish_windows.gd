@@ -27,7 +27,11 @@ func inspect(window: Window, label: String) -> void:
 	var css_per_unit := Vector2(root.size)/logical
 	var bounds := Rect2(Vector2(window.position)*css_per_unit,Vector2(window.size)*css_per_unit)
 	check(Rect2(Vector2(-1,-1),Vector2(root.size)+Vector2(2,2)).encloses(bounds),"complete modal fits actual client / "+label)
-	check(window.content_scale_mode == Window.CONTENT_SCALE_MODE_VIEWPORT and window.content_scale_size.x > 0 and window.content_scale_size.y > 0,"modal retains an independent complete design basis and scales the entire paper / "+label)
+	var css_basis := Vector2i(bounds.size.round()).max(Vector2i.ONE)
+	check(window.content_scale_mode == Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+		and is_equal_approx(window.content_scale_factor,1.0)
+		and window.content_scale_size == css_basis,
+		"modal lays out its controls in its own measured CSS basis / "+label)
 	var inner: Vector2 = window.get_visible_rect().size
 	var minimum: Vector2 = window.get_contents_minimum_size().max(Vector2(window.min_size))
 	check(inner.x+1 >= minimum.x and inner.y+1 >= minimum.y,"content is uniformly fitted without squeezing its combined minimum / "+label)

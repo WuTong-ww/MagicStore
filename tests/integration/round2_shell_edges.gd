@@ -128,14 +128,16 @@ func check_config_edges() -> void:
 func check_header() -> void:
 	var energy := main.find_child("EnergyText", true, false) as Label
 	check(energy != null, "header has a genuine numeric energy label")
-	var expected_size := int(main.shell_config.layout.status_size)
+	var design_font := float(main.shell_config.layout.status_size)
 	var before: Dictionary = game.snapshot()
 	for dimensions: Vector2i in [Vector2i(1280,720),Vector2i(1920,1080),Vector2i(2560,1080),Vector2i(800,600)]:
 		root.size = dimensions
 		root.content_scale_size = dimensions
 		await settle()
 		var header: Rect2 = main.shell_header.get_global_rect()
-		check(is_equal_approx(header.size.y,float(main.shell_config.top_height)), "header retains configured height / " + str(dimensions))
+		var ui_scale := float(main.presentation_metrics().ui_scale)
+		var expected_size := roundi(design_font*ui_scale)
+		check(is_equal_approx(header.size.y,float(main.shell_config.top_height)*ui_scale), "header retains its configured scaled height / " + str(dimensions))
 		check(Rect2(Vector2.ZERO,Vector2(dimensions)).encloses(header), "header fits viewport / " + str(dimensions))
 		check(main.resources.get_theme_font_size("font_size") == expected_size and expected_size >= 16, "coins reputation date queue keep one readable font / " + str(dimensions))
 		check(header.encloses(main.resources.get_global_rect()) and main.resources.get_visible_line_count() >= main.resources.get_line_count(), "status wraps completely within header without clipping / " + str(dimensions))
@@ -155,6 +157,10 @@ func check_header() -> void:
 			await RenderingServer.frame_post_draw
 			DirAccess.make_dir_recursive_absolute("res://.tools/A3R-tail-header/captures")
 			check(root.get_texture().get_image().save_png("res://.tools/A3R-tail-header/captures/header-%dx%d.png" % [dimensions.x,dimensions.y]) == OK, "capture actual header pixels / " + str(dimensions))
+	root.size = Vector2i(1280,720)
+	root.content_scale_size = root.size
+	await settle()
+	check(main._header_brand.is_visible_in_tree(), "header title returns when the desktop window has room")
 	check(game.snapshot() == before, "header relayout never changes saved game state")
 	root.size = Vector2i(800,600)
 	root.content_scale_size = root.size

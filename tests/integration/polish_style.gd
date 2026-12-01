@@ -31,7 +31,7 @@ func mixed_face(font: Font) -> bool:
 		return false
 	if font.base_font.get_font_name() != "Midnight Numeric": return false
 	if font.fallbacks.size() != 1 or not font.fallbacks[0] is FontFile: return false
-	if not font.fallbacks[0].get_font_name().contains("WenKai"): return false
+	if font.fallbacks[0].get_font_name() != "Midnight Body": return false
 	return font.has_char(0x96F6) and font.has_char(0x5E97)
 
 func mono(font: Font) -> bool:
@@ -53,7 +53,7 @@ func run() -> void:
 	var slots := {"Label":["font"],"Title":["font"],"Button":["font"],"OptionButton":["font"],"CheckButton":["font"],"CheckBox":["font"],"LineEdit":["font"],"TextEdit":["font"],"ItemList":["font"],"PopupMenu":["font"],"TabBar":["font"],"Tree":["font"],"Window":["title_font"],"ProgressBar":["font"],"RichTextLabel":["normal_font","bold_font","italics_font","bold_italics_font","mono_font"],"Dialogue":["normal_font"]}
 	for name: String in ["paper","chrome","midnight"]:
 		var theme: Theme = load("res://themes/"+name+".tres")
-		check(mixed_face(theme.default_font),name+" default is bundled mono ASCII plus WenKai Chinese")
+		check(mixed_face(theme.default_font),name+" default is bundled mono ASCII plus Midnight Body Chinese")
 		for type_name: String in slots:
 			for slot: String in slots[type_name]:
 				var font: Font = theme.get_font(slot,type_name)

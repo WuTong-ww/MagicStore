@@ -15,8 +15,8 @@ class LoadingFont(unittest.TestCase):
             export_loading_font(copy,one); export_loading_font(copy,two)
             self.assertEqual(one.read_bytes(),two.read_bytes())
             font=TTFont(str(one)); cmap=font.getBestCmap()
-            required={ord(ch) for text in copy['copy'].values() for ch in text if not ch.isspace()}
-            self.assertTrue(required.issubset(cmap))
+            required=set(range(32,127)) | {ord(ch) for text in copy['copy'].values() for ch in text}
+            self.assertEqual(set(cmap),required)
             for record in font['name'].names:
                 if record.nameID==6:
                     name=record.toUnicode()

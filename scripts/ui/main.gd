@@ -28,6 +28,7 @@ var energy_label: Label
 var energy_group: VBoxContainer
 var status_strip: Control
 var shell_header: PanelContainer
+var _header_brand: Label
 var presentation_audio: Node
 var cancel_button: Button
 var _closing := false
@@ -256,6 +257,7 @@ func _build_shell() -> void:
 	var brand := UI.label(shell_config.brand,int(shell_config.layout.brand_size),Color("f3e9d6"))
 	brand.autowrap_mode = TextServer.AUTOWRAP_OFF
 	header.add_child(brand)
+	_header_brand = brand
 	location = UI.label("",int(shell_config.layout.status_size),Color("f3e9d6"))
 	location.visible = false
 	header.add_child(location)
@@ -1778,14 +1780,15 @@ func _layout_presentation_chrome() -> void:
 	var pad := Units.local(self,float(readability_config.horizontal_padding))
 	var actions: Array[Button] = []
 	var needed := 0.0
-	for child: Control in shell_header.get_child(0).get_children():
+	var header_row := shell_header.get_child(0) as HBoxContainer
+	for child: Control in header_row.get_children():
 		if child is Button:
 			child.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			actions.append(child)
 			if not child.has_meta("chrome_full_text"): child.set_meta("chrome_full_text",child.text)
 			needed += child.get_theme_font("font").get_string_size(str(child.get_meta("chrome_full_text")),HORIZONTAL_ALIGNMENT_LEFT,-1,child.get_theme_font_size("font_size")).x+pad*2
-		elif child.visible: needed += child.get_combined_minimum_size().x
-	needed += Units.local(self,float(shell_config.layout.gap))*shell_header.get_child(0).get_child_count()
+		elif child.visible or child == _header_brand: needed += child.get_combined_minimum_size().x
+	needed += Units.local(self,float(shell_config.layout.gap))*header_row.get_child_count()
 	var compact: bool = needed*metrics.css_per_local_unit.x > client.x
 	for button: Button in actions:
 		var full := str(button.get_meta("chrome_full_text"))
@@ -1797,6 +1800,15 @@ func _layout_presentation_chrome() -> void:
 		button.icon = Icons.texture(str(readability_config.header_icons.get(button.get_meta("chrome_role",""),"nav_archive"))) if compact else null
 		button.custom_minimum_size.x = Units.local(self,float(readability_config.header_icon_size))+pad*2+button.get_theme_constant("h_separation") if compact else button.get_theme_font("font").get_string_size(full,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x+pad*2
 		button.custom_minimum_size.y = maxf(button.custom_minimum_size.y,Units.local(self,float(readability_config.button_height)))
+	# Keep the numeric status and existing hit targets usable at the minimum desktop width.
+	var width_with_brand := shell_header.get_theme_stylebox("panel").get_minimum_size().x
+	var visible_children := 0
+	for child: Control in header_row.get_children():
+		if child.visible or child == _header_brand:
+			width_with_brand += child.get_combined_minimum_size().x
+			visible_children += 1
+	width_with_brand += maxi(0,visible_children-1)*header_row.get_theme_constant("separation")
+	_header_brand.visible = width_with_brand*metrics.css_per_local_unit.x <= client.x
 	var header_minimum: Vector2 = shell_header.get_combined_minimum_size()*metrics.css_per_local_unit
 	var header_height := maxf(Units.css(self,float(shell_config.top_height)),header_minimum.y)
 	var header_box := Rect2(Vector2.ZERO,Vector2(client.x,header_height))

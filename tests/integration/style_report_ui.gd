@@ -266,7 +266,9 @@ func test_real_history(authored_report: Dictionary) -> void:
 		main._fit_window(main.people_window,Vector2i(main.shell_config.dialogs.people[0],main.shell_config.dialogs.people[1]))
 		var fitted: Vector2i = main.people_window.size
 		var desired := Vector2i(main.shell_config.dialogs.people[0],main.shell_config.dialogs.people[1])
-		check(fitted == desired and Vector2(main.size).x >= fitted.x and Vector2(main.size).y >= fitted.y,"real Main fit returns the configured window inside this viewport / "+str(dimensions))
+		var metrics: Dictionary = main.presentation_metrics()
+		var expected_size := Vector2i((Vector2(desired)*float(metrics.ui_scale)/metrics.css_per_local_unit).round())
+		check(fitted == expected_size and Vector2(main.size).x >= fitted.x and Vector2(main.size).y >= fitted.y,"real Main fit keeps the scaled configured window inside this viewport / "+str(dimensions))
 		print("STYLE LAYOUT BEFORE POPUP: Main=%s fit_window=%s root_visible=%s" % [main.size,main.people_window.size,root.get_visible_rect()])
 		main.open_people()
 		if DisplayServer.get_name() == "headless":

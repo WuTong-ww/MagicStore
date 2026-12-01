@@ -352,8 +352,11 @@ func _layout_consultation() -> void:
 	if not ViewportMetrics.valid(metrics) or responsive.is_empty(): return
 	var client_size: Vector2 = metrics.visible_css
 	_layout_material_nameplate()
-	if dialogue_panel.visible:
-		_render_history(GameState.active_visit().get("dialogue",[]),GameState.divination_view().get("guest",{}),_new_clue_turn)
+	if dialogue_panel.is_visible_in_tree():
+		var visit := GameState.active_visit()
+		# A cached page can be laid out before refresh assigns the new visit's visible controls.
+		if not _web_cached_ui() or _rendered_visit_id == str(visit.get("visit_id","")):
+			_render_history(visit.get("dialogue",[]),GameState.divination_view().get("guest",{}),_new_clue_turn)
 	var maximum_height: float = client_size.y*float(responsive.dialogue_max_ratio)
 	var available: Rect2
 	var minimum: Vector2
@@ -535,7 +538,7 @@ func refresh() -> void:
 		_new_clue_turn = visit.get("dialogue", []).size() - 1
 	_rendered_clue_count = clue_count
 	perf_part = Perf.begin()
-	if not _web_cached_ui() or dialogue_panel.visible:
+	if not _web_cached_ui() or dialogue_panel.is_visible_in_tree():
 		_render_history(visit.get("dialogue",[]),guest,_new_clue_turn)
 	Perf.section("consultation.history",perf_part)
 	clue_label.text = layout_config.copy.clues % (view.get("clues", []).size() + view.get("services", []).size())

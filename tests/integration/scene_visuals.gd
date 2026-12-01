@@ -117,8 +117,15 @@ func check_hotspot_cards(visual_script: Script, config: Dictionary) -> void:
 			check(Rect2(Vector2.ZERO,Vector2(dimensions)).encloses(label.get_global_rect()),"whole hotspot paper stays inside the viewport including 800px / "+key)
 			if paper != null and not settings.is_empty():
 				var text_width := label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size")).x
-				check(label.size.x+1 >= text_width+2*settings.padding[0],"paper width includes complete text and both horizontal paddings / "+key)
-				check(paper.get_border_width(SIDE_LEFT) == 1 and paper.border_color.is_equal_approx(Color(settings.border_color)) and paper.corner_radius_top_left == settings.corner_radius,"paper uses a rounded 1px lamp-gold border / "+key)
+				var metrics := preload("res://scripts/ui/viewport_metrics.gd").measure(label)
+				var ui_scale := float(metrics.ui_scale)
+				var horizontal_units := ui_scale/float(metrics.css_per_local_unit.x)
+				var vertical_units := ui_scale/float(metrics.css_per_local_unit.y)
+				check(label.size.x+1 >= text_width+2*float(settings.padding[0])*horizontal_units,"paper width includes complete text and both scaled horizontal paddings / "+key)
+				check(paper.get_border_width(SIDE_LEFT) == roundi(float(settings.border_width)*horizontal_units)
+					and paper.border_color.is_equal_approx(Color(settings.border_color))
+					and paper.corner_radius_top_left == roundi(float(settings.corner_radius)*vertical_units),
+					"paper uses the scaled rounded lamp-gold border / "+key)
 				check(paper.bg_color.a > 0 and paper.bg_color.a < 1 and is_equal_approx(label.modulate.a,1.0) and is_equal_approx(label.get_theme_color("font_color").a,1.0),"only paper is translucent; ink stays opaque / "+key)
 				check(label.get_theme_color("font_color").is_equal_approx(Color(settings.font_color)) and label.get_theme_constant("shadow_outline_size") == 0,"hotspot ink replaces the former pale outlined text / "+key)
 		await capture_hotspots(dimensions)

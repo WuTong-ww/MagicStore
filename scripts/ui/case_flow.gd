@@ -127,7 +127,7 @@ func _ready() -> void:
 	action_bar.move_child(board.utility_buttons,1)
 	card_scroll = ScrollContainer.new()
 	card_scroll.name = "CaseCardsScroll"
-	card_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	card_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	content.add_child(card_scroll)
 	# A hidden/no-visit board may never sort its VBox. Keep its scroll viewport
 	# valid until the visible middle band supplies the final CSS rectangle.
@@ -433,7 +433,7 @@ func layout() -> void:
 	var work := Rect2(area.position+Vector2(lane+margin,0),Vector2(maxf(1,area.size.x-lane-margin),area.size.y))
 	var card_gap := Units.css(board,float(board.config.layout.card_gap))
 	var minimum_card_height := Units.css(board,float(board.config.card_view.minimum_height))
-	var minimum_cards_width: float = minimum_card_height*float(board.config.card_view.ratio)*float(board.config.card_view.strip_width_ratio)*board.card_nodes.size()+card_gap*(board.card_nodes.size()-1)
+	var minimum_cards_width: float = minimum_card_height*float(board.config.card_view.ratio)*board.card_nodes.size()+card_gap*(board.card_nodes.size()-1)
 	var speech_width := minf(Units.css(board,float(f.speech_width)),work.size.x*float(f.speech_ratio))
 	if current == 2: speech_width = minf(speech_width,maxf(1,work.size.x-minimum_cards_width-margin))
 	var questions := Rect2(work.position,Vector2(maxf(1,work.size.x-speech_width-margin),work.size.y))
@@ -475,15 +475,10 @@ func layout() -> void:
 	board.speech_panel.set_meta("material_effective_css_scale",effective)
 	board.speech_panel.set_meta("material_effective_font_sizes",{"body":board.speech_label.get_theme_font_size("normal_font_size")*effective.y,"name":board.speech_name.get_theme_font_size("font_size")*effective.y})
 	Layout.apply(question_scroll,Layout.fit_minimum(questions.size,questions,metrics))
-	var name_height := Units.css(board,float(board.config.layout.card_name_height))
-	var strip_height := Units.css(board,float(board.config.card_view.strip_height))
-	var card_height: float = minimum_card_height
-	var strip_ratio := float(board.config.card_view.strip_width_ratio)
-	var card_width: float = minf(card_height*float(board.config.card_view.ratio),(card_area.size.x-card_gap*(board.card_nodes.size()-1))/(board.card_nodes.size()*strip_ratio))
-	card_height = card_width/float(board.config.card_view.ratio)
-	var row_size := Vector2(card_width*strip_ratio*board.card_nodes.size()+card_gap*(board.card_nodes.size()-1),card_height+name_height+strip_height)
 	Layout.apply(card_scroll,Layout.fit_minimum(card_area.size,card_area,metrics,Vector2.ZERO,true))
-	board.layout_card_faces(card_width,card_height)
+	var scrollbar_width: float = card_scroll.get_v_scroll_bar().get_combined_minimum_size().x
+	var available_width: float = (card_scroll.size.x-scrollbar_width)*metrics.css_per_local_unit.x
+	var row_size: Vector2 = board.layout_card_faces(available_width,minimum_card_height)
 	board.cards_row.custom_minimum_size = row_size/metrics.css_per_local_unit
 	board._queue_material_pages()
 	var portrait: Control = board.get_parent().get("guest_portrait")

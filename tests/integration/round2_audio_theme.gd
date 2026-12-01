@@ -76,7 +76,7 @@ func run() -> void:
 	var polish_style: Dictionary = load("res://scripts/ui/style_config.gd").load_config()
 	check(chrome.get_stylebox("panel", "PanelContainer").bg_color.is_equal_approx(Color(polish_style.colors.night)), "chrome uses the configured night teal")
 	var dialogue_font: Font = paper.get_font("normal_font", "Dialogue")
-	check(dialogue_font is FontVariation and dialogue_font.fallbacks.size() == 1 and dialogue_font.fallbacks[0] is FontFile and dialogue_font.fallbacks[0].get_font_name().contains("WenKai") and not dialogue_font.fallbacks[0].allow_system_fallback, "dialogue uses explicitly bundled WenKai")
+	check(dialogue_font is FontVariation and dialogue_font.fallbacks.size() == 1 and dialogue_font.fallbacks[0] is FontFile and dialogue_font.fallbacks[0].get_font_name() == "Midnight Body" and not dialogue_font.fallbacks[0].allow_system_fallback, "dialogue uses explicitly bundled Midnight Body")
 	var button_font: Font = paper.get_font("font", "Button")
 	check(button_font == dialogue_font and button_font.base_font is FontFile and button_font.base_font.get_font_name() == "Midnight Numeric" and not button_font.base_font.allow_system_fallback, "buttons share the bundled Chinese font and monospaced digits")
 	check(await audio.shutdown_async(), "audio releases mixer-owned handles before scene teardown")

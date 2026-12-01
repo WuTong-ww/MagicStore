@@ -31,6 +31,9 @@ func run() -> void:
 	broken.copy.locked = ""
 	check(not StoryUI.config_valid(broken),"empty locked-page guidance is rejected")
 	check(StoryUI.public_lines([{"id":"public","text":"公开片段"},{"id":"private","truth":"隐藏内容"}]) == ["公开片段"],"only explicit public text fields reach narrative rendering")
+	# Build the standalone reader in its first supported viewport.
+	root.size = Vector2i(1280,720)
+	root.content_scale_size = root.size
 	var notes := Notes.new()
 	root.add_child(notes)
 	notes.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

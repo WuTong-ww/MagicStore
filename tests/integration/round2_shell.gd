@@ -106,7 +106,9 @@ func check_fullscreen(page: String,dimensions: Vector2i) -> void:
 			var entry: Dictionary = visual.config.scenes[visual.scene_id].hotspots[key]
 			var hotspot: Button = visual.get_node("Hotspot_"+key)
 			check(hotspot.get_meta("decorative_hotspot",false),"hotspot has explicit decorative hit-target metadata / "+key)
-			check(hotspot.get_rect().is_equal_approx(visual.projected_rect(entry.rect)),"hotspot uses shared cover projection / "+key)
+			var projected: Rect2 = visual.projected_rect(entry.rect)
+			var hit_bounds := Rect2(projected.position,projected.size.max(hotspot.get_combined_minimum_size()))
+			check(hotspot.get_rect().is_equal_approx(hit_bounds),"hotspot uses shared cover projection and retains its minimum hit size / "+key+" / "+str(dimensions))
 			if entry.get("display","button") != "transparent":
 				var label := visual.get_node_or_null("HotspotLabel_"+key) as Label
 				check(label != null,"hotspot label is independent of click target / "+key)

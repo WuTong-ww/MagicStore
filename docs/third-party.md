@@ -1,6 +1,6 @@
 # 素材与第三方许可
 
-网页版加载页使用既有霞鹜文楷的本地WOFF2子集，构建时由fontTools生成并改名Midnight Loading；作者、来源URL、OFL及源TTF SHA沿用下方文楷登记。没有加入另一套外部字体，派生文件SHA逐包记录于build-info.json，并分发原OFL。源字体不裁剪，Godot界面继续嵌入完整文楷及等宽数字字体。
+网页版加载页由 fontTools 从 Midnight Body 生成本地 WOFF2，改名 Midnight Loading，收录 `web/copy.json` 的加载文案和 95 个可打印 ASCII 字符。作者、上游来源及许可沿用文楷登记。`build-info.json` 记录载入源 TTF 的 SHA256，随包附原 SIL OFL 1.1。
 
 ## 引擎
 
@@ -12,9 +12,20 @@ Godot Engine **4.6.3.stable.official.7d41c59c4**，MIT。官方引擎与 Windows
 
 ## 中文字体
 
-`assets/fonts/NotoSansSC.ttf` 为 Google Fonts 仓库的 `ofl/notosanssc/NotoSansSC[wght].ttf`，SIL Open Font License 1.1；同目录 `OFL.txt` 保留完整版权与许可文字。
+Adobe 的 Noto Sans SC 可变字体取自 Google Fonts，SIL OFL 1.1。原版 SHA256 为 `a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da`，原版权与许可保存于 `assets/fonts/OFL.txt`。原生资源保留其子集 Midnight Sans，沿用已有资源路径和字重轴。游戏正文的中文由 Midnight Body 提供，优化网页包按既有规则排除 Noto。 [Google Fonts 上游](https://github.com/google/fonts/tree/main/ofl/notosanssc)
 
-来源：https://github.com/google/fonts/tree/main/ofl/notosanssc 。文件 SHA256：`A3041811A78C361B1DE50F953C805E0244951C21C5BD412F7232EF0D899AF0DA`。本工程使用 FontVariation 固定 400 字重，字体完整随工程分发，无需安装到操作系统。
+### 第四轮运行字体子集
+
+运行文件沿用原路径以保留资源引用和导入设置。子集覆盖游戏文案、通用规范汉字和排版用标点。正文和原生保留字体各含 8,262 个字符。志莽行书只收录游戏标题、制作名单标题及分段标题和 ASCII。龙藏体只收录副标题和 ASCII。许可文件为未改动的上游版权和 SIL OFL 1.1 声明。
+
+| 运行文件 | 派生字体名 | 字符数 | 派生 SHA256 | 随附原许可 |
+| --- | --- | ---: | --- | --- |
+| `assets/fonts/LXGWWenKai-Regular.ttf` | Midnight Body | 8,262 | `2e70e51a55f70cbaf3bb2e525c2dd7e349d49dc7157b1f776533e16ce81c5f62` | `LXGWWenKai-OFL.txt` |
+| `assets/fonts/NotoSansSC.ttf` | Midnight Sans | 8,262 | `13cdec400211024006d19688db9821e5eb83adb92f2293b1bce7a994676e7c1d` | `OFL.txt` |
+| `assets/fonts/ZhiMangXing-Regular.ttf` | Midnight Brush | 118 | `2556a3280d324910717862c187801281f30869535c3135c9950cf7a81e76f846` | `ZhiMangXing-OFL.md` |
+| `assets/fonts/LongCang-Regular.ttf` | Midnight Subtitle | 110 | `ed117536c0b08cf245d636db7a2ac7ec1d3e62a232e2ae29bfd7e1c2e5416572` | `LongCang-OFL.md` |
+
+规范字表由 Unicode, Inc. 的 Unihan 17.0.0 数据按 `kTGH` 的 2013 年索引取出 8,105 个 Unicode 字符，索引顺序保存在 `tools/fonts/tgh-2013.txt`。原始压缩包 SHA256 为 `f7a48b2b545acfaa77b2d607ae28747404ce02baefee16396c5d2d7a8ef34b5e`。采用 Unicode License v3，原授权书随字表放在 `tools/fonts/UNICODE-LICENSE.txt`。 [Unihan 压缩包](https://www.unicode.org/Public/17.0.0/ucd/Unihan.zip) [kTGH 说明](https://www.unicode.org/reports/tr38/#kTGH) [Unicode 许可](https://www.unicode.org/license.txt)
 
 ## 项目占位资源
 
@@ -31,11 +42,11 @@ Godot Engine **4.6.3.stable.official.7d41c59c4**，MIT。官方引擎与 Windows
 
 ## A3R 字体与界面音效（2026-11-21）
 
-霞鹜文楷：作者 LXGW；上游字形来自 The Klee Project Authors / Fontworks。来源：[官方仓库](https://github.com/lxgw/LxgwWenKai)，下载 [Regular TTF](https://raw.githubusercontent.com/lxgw/LxgwWenKai/main/fonts/TTF/LXGWWenKai-Regular.ttf)，许可 SIL Open Font License 1.1。保留原始字体与完整许可，不做子集、字形修改或单独售卖。
+霞鹜文楷：作者 LXGW；上游字形来自 The Klee Project Authors / Fontworks。来源：[官方仓库](https://github.com/lxgw/LxgwWenKai)，下载 [Regular TTF](https://raw.githubusercontent.com/lxgw/LxgwWenKai/main/fonts/TTF/LXGWWenKai-Regular.ttf)，许可 SIL Open Font License 1.1。下表的 SHA256 对应上游原版。运行子集的版本和许可见第四轮字体登记。
 
 | 文件 | SHA256 |
 | --- | --- |
-| `assets/fonts/LXGWWenKai-Regular.ttf` | `2D73EEA94AD808999D90C0000C239A84A33B09D4BC6AB6C5B8BBF1EDA8A7FC8B` |
+| 霞鹜文楷 Regular TTF 原版 | `2D73EEA94AD808999D90C0000C239A84A33B09D4BC6AB6C5B8BBF1EDA8A7FC8B` |
 | `assets/fonts/LXGWWenKai-OFL.txt` | `CB973995026E28C931886A1D127397152187E03E53B2F71864E86CEE8C25E54A` |
 
 界面音效：作者 Kenney；来源 [Interface Sounds 1.0 官方页](https://kenney.nl/assets/interface-sounds)，Creative Commons Zero（CC0 1.0）。从官方免费包抽取以下六个未修改的 Ogg 文件，仅重命名；许可保留于 `assets/audio/KENNEY-LICENSE.txt`（SHA256 `F7966C773BBED0ECA6A9C75081C44A178B38EAE112724DBB5FDFBD4192D118A9`）。
@@ -90,7 +101,7 @@ Fabric Of Life.ogg｜`8622ec2d6391153a52fe53cfc278a53fa62bf03a46ca6215df98a57f63
 
 数字及ASCII标点使用本项目从霞鹜文楷等宽 Regular v1.530 制作的子集，作者 LXGW / The Klee Project Authors；[固定版本原字体](https://raw.githubusercontent.com/lxgw/LxgwWenKai/v1.530/fonts/TTF/LXGWWenKaiMono-Regular.ttf)，[原许可](https://raw.githubusercontent.com/lxgw/LxgwWenKai/v1.530/OFL.txt)，SIL Open Font License 1.1。原字体SHA256 `895ce1d2fa00d5ca3bec0329d38e3190454f4b5fa7b4733f491c419faf9753a1`，仅保留U+0020–U+007E的95字形，统一原有500 advance；衍生字体改名Midnight Numeric以避开保留名称，原版权通知完整保留。
 
-项目字体 `assets/fonts/MidnightNumeric-Regular.ttf`（30944B）SHA256 `ff3dd9fce45675922f803bae772f0260e4fe126031862a0262a2c0bdcafde8d0`；完整许可 `assets/fonts/MidnightNumeric-OFL.txt` SHA256 `1a25e35da1031c6c3436fde545bb9cb5aca954e9873afe510c834b8b79bd21a0`。中文继续使用前述完整霞鹜文楷，两个FontFile均关闭系统字体回退；未向系统安装字体。
+项目字体 `assets/fonts/MidnightNumeric-Regular.ttf`（30944B）SHA256 `ff3dd9fce45675922f803bae772f0260e4fe126031862a0262a2c0bdcafde8d0`；完整许可 `assets/fonts/MidnightNumeric-OFL.txt` SHA256 `1a25e35da1031c6c3436fde545bb9cb5aca954e9873afe510c834b8b79bd21a0`。中文使用 Midnight Body。两套 FontFile 在正文字体组合中关闭系统字体回退。
 
 ## 第四轮 B2 界面音效（2026-11-28）
 

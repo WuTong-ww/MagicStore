@@ -113,7 +113,10 @@ func check_modal_frame() -> void:
 		var dimmer_layer := canvas_layer_number(dimmer)
 		var header_layer := canvas_layer_number(main.shell_header)
 		var above_header: bool = dimmer_layer > header_layer or (dimmer_layer == header_layer and dimmer.z_index > main.shell_header.z_index)
-		check(mask.get_global_rect().encloses(main.shell_header.get_global_rect()) and dimmer.get_global_rect().encloses(main.shell_header.get_global_rect()) and above_header,"actual shared dimmer covers and draws above the parent top bar")
+		var visible_header: Rect2 = main.shell_header.get_global_rect().intersection(Rect2(Vector2.ZERO,Vector2(dimensions)))
+		check(visible_header.has_area() and mask.get_global_rect().encloses(visible_header)
+			and dimmer.get_global_rect().encloses(visible_header) and above_header,
+			"actual shared dimmer covers and draws above the visible parent top bar")
 		check(mask.mouse_filter == Control.MOUSE_FILTER_STOP and dimmer.mouse_filter == Control.MOUSE_FILTER_STOP and dimmer.visible and dimmer.color.a > 0.0 and dimmer.color.a < 1.0,"backdrop blocks parent clicks and its shared dimmer retains the scene through translucency")
 		check(close.get_parent() is HBoxContainer and close.get_parent().get_global_rect().encloses(close.get_global_rect()),"close control belongs inside the paper header")
 		if DisplayServer.get_name() != "headless":

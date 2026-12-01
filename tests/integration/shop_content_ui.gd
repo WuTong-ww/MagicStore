@@ -40,6 +40,8 @@ func settle() -> void:
 		await process_frame
 
 func run() -> void:
+	root.size = Vector2i(1280,720)
+	root.content_scale_size = root.size
 	game = root.get_node("GameState")
 	# Explicit legacy debug coverage; normal player path stays three-step.
 	game.shop_config.debug_one_click = true
@@ -189,6 +191,8 @@ func check_waiting_product_layout() -> void:
 	var projected: Dictionary = game.shop_view()
 	projected.items.patience_charm = 1
 	for dimensions: Vector2 in [Vector2(1280,720),Vector2(1920,1080)]:
+		root.size = Vector2i(dimensions)
+		root.content_scale_size = root.size
 		screen.size = dimensions
 		screen.drawer.set_expanded(true,false)
 		for child: Node in screen.body.get_children():
@@ -217,7 +221,9 @@ func check_waiting_product_layout() -> void:
 		check(contained,"waiting product sell/target/use remain horizontally inside actual body / "+str(dimensions))
 	check(game.snapshot() == before and host.commands.size() == command_count,"public waiting-product layout fixture performs no state-changing action")
 	check(save_file_fingerprints() == disk_before,"public waiting-product layout fixture leaves all isolated save bytes unchanged")
-	screen.size = Vector2(1280,720)
+	root.size = Vector2i(1280,720)
+	root.content_scale_size = root.size
+	screen.size = Vector2(root.size)
 
 func check_public_use_targets(module: Variant, settings: Dictionary) -> void:
 	var view: Dictionary = game.shop_view()

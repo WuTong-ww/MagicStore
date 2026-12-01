@@ -327,9 +327,20 @@ func display_checkpoints() -> void:
 			root.content_scale_size=root.size
 			main.show_screen("front")
 			await settle()
-			if not check(main.screen.daily_panel.visible and main.screen.guest_name.is_visible_in_tree() and main.screen.guest_name.text==row.birth_identity.name,"default front retains the actual committed name"): return
+			var front: Control = main.screen
+			front.drawer.set_expanded(true,false)
+			await settle()
+			var current_label: Label
+			var expected := "%s · %s"%[row.birth_identity.name,front.journal.copy.current]
+			for entry: Node in front.today_queue.get_children():
+				if not entry.get_meta("current",false): continue
+				for label: Label in entry.find_children("*","Label",true,false):
+					if label.text.get_slice("\n",0)==expected:
+						current_label = label
+						break
+			if not check(front.daily_panel.is_visible_in_tree() and current_label!=null and current_label.is_visible_in_tree(),"the open daily journal displays the actual committed guest's name"): return
 			if DisplayServer.get_name()!="headless":
-				if not check(Rect2(Vector2.ZERO,Vector2(root.size)).encloses(main.screen.guest_name.get_global_rect()),"actual default-front name fits the GPU viewport"): return
+				if not check(Rect2(Vector2.ZERO,Vector2(root.size)).encloses(current_label.get_global_rect()),"actual daily journal name fits the GPU viewport"): return
 			main.open_people()
 			await settle()
 			var panel: Control = main.people_panel

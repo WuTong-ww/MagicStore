@@ -24,6 +24,10 @@ NEW_PATHS={
 }
 STYLE_PATH='assets/generated_scenes/v3_final/style_reference.png'
 LEGACY_EXPANDED_SHA='6ae576ccf84ca152736ba3ac1e206370127d6b8beae71f8b30e0a0e9ceef7606'
+ORIGINAL_BODY_FONT_SHA={
+    'assets/fonts/LXGWWenKai-Regular.ttf':'2d73eea94ad808999d90c0000c239a84a33b09d4bc6ab6c5b8bbf1eda8a7fc8b',
+    'assets/fonts/NotoSansSC.ttf':'a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da',
+}
 TITLE_CATALOG_LF_SHA='9825e110b2a60390c55a55efb36ae0bbe40a213593dba20c187303f488b1b7af'
 PROTECTED_FUNCTIONS={
     'expand_compact_metadata':'ede9e03d9b129b367ed858638578aa0d0f70b886dbcb99c8753d54650a8a4d13',
@@ -113,6 +117,13 @@ class PolishManifestTests(unittest.TestCase):
                             pipeline.resolve_material_provenance(ROOT,row) if row['path'] in historical_material_rows else row
                             for row in expanded['assets'] if row['path'] not in set(NEW_PATHS.values())|material_paths|mounts|cover_runtime]
         self.assertEqual(len(expanded['assets']),370)
+        legacy_rows = {row['path']: row for row in expanded['assets']}
+        for path, original_sha in ORIGINAL_BODY_FONT_SHA.items():
+            font = legacy_rows[path]
+            self.assertEqual(font['sha256'], digest(ROOT/path), path)
+            self.assertNotEqual(font['sha256'], original_sha, path)
+            # Compare historical metadata using the full face it originally registered.
+            font['sha256'] = original_sha
         self.assertEqual(hashlib.sha256(canonical(expanded)).hexdigest(),LEGACY_EXPANDED_SHA)
         style=next(row for row in rows if row['path']==STYLE_PATH)
         self.assertNotIn('version',style,'do not invent a version on the historical style row')

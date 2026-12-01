@@ -425,6 +425,8 @@ func _layout() -> void:
 	art_root.scale = Vector2.ONE*(fitted.size.x/native.x)
 	var metrics: Dictionary = ViewportMetrics.measure(self)
 	if not ViewportMetrics.valid(metrics): return
+	for button: Button in buttons.values():
+		Units.ensure_tree(button)
 	Units.ensure_tree(overlay_root)
 	var available: Rect2 = ResponsiveLayout.safe_box(metrics,Units.css(self,float(responsive_config.safe_margin)))
 	# The title's 1920x1080 canvas describes composition in the supplied art.
