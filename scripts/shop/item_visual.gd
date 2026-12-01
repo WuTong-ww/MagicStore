@@ -4,6 +4,7 @@ extends RefCounted
 ## only measures and displays committed inventory; it never changes game state.
 const CONFIG_PATH := "res://data/shop/visuals.json"
 const SETTINGS_PATH := "res://data/ui/item_visuals.json"
+const OPTIONAL_LOCAL_SOURCE_ROOTS := ["assets/_incoming/a2r_v3/", "assets/_incoming/g4_v3/"]
 
 static func _integer(value: Variant, low: int, high: int) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and value == floor(float(value)) and value >= low and value <= high
@@ -196,7 +197,7 @@ static func source_status(row: Dictionary) -> Dictionary:
 		audit.status = "invalid_source_directory"
 		return audit
 	if not FileAccess.file_exists(path):
-		if relative.begins_with("assets/_incoming/a2r_v3/"):
+		if OPTIONAL_LOCAL_SOURCE_ROOTS.any(func(root: String) -> bool: return relative.begins_with(root)):
 			audit.passed = true
 			audit.status = "skipped_missing_local_source"
 		else:
