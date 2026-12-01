@@ -63,10 +63,12 @@ INSTALL = r"""
       const gain = c.createGain;
       c.createGain = function() {
         const node = gain.call(c);
-        const metadata = {id: (q.nodeCount ?? 0) + 1, context: c};
+        // Keep the AudioParam wrapper alive with its live node. WebKit can
+        // recreate an unreferenced wrapper before this voice later fades out.
+        const metadata = {id: (q.nodeCount ?? 0) + 1, context: c, param: node.gain};
         q.nodeCount = metadata.id;
         q.nodes.set(node, metadata);
-        params.set(node.gain, metadata);
+        params.set(metadata.param, metadata);
         return node;
       };
       const source = c.createBufferSource;
@@ -106,7 +108,8 @@ INSTALL = r"""
           }
           q.starts.push({
             time: c.currentTime, when, offset, loop: node.loop, gain: metadata.output,
-            hertz: Math.round(crossings * node.buffer.sampleRate / n)
+            hertz: Math.round(crossings * node.buffer.sampleRate / n),
+            duration: node.buffer.duration
           });
           return start.apply(node, arguments);
         };
