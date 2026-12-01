@@ -540,6 +540,7 @@ func show_screen(which: String, silent_motion: bool = false) -> void:
 			"consultation": screen = load(CONSULTATION_PATH).instantiate()
 			_: screen = load("res://scenes/shop/%s.tscn" % which).instantiate()
 		screen.set("host", self)
+		if which == "front": screen.defer_opening_refresh = _page_cache_empty_origin
 		var staged := which == "consultation" and OS.has_feature("web")
 		if staged:
 			_screen_preparing = true
@@ -573,6 +574,8 @@ func _discard_web_pages() -> void:
 	# save; every later new/load operation must discard the previous save's UI.
 	if _page_cache_empty_origin:
 		_page_cache_empty_origin = false
+		var front: Control = _page_cache.get("front")
+		if is_instance_valid(front): front.defer_opening_refresh = false
 		return
 	if _page_cache.is_empty(): return
 	for page: Control in _page_cache.values():
