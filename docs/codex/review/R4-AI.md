@@ -15,7 +15,7 @@
 | `deepseek-ai/DeepSeek-R1-0528` | R1 推理模型，列在魔搭官方客户端的离线清单中。[DeepSeek 发布说明](https://api-docs.deepseek.com/news/news250528/) · [魔搭客户端清单](https://github.com/modelscope/hermes-modelscope-api#fallback-model-catalog) |
 | `deepseek-ai/DeepSeek-V4.1-Flash` | 如日后选用魔搭 API-Inference，可先核对这个支持非思考模式的型号。[魔搭模型卡](https://modelscope.cn/models/deepseek-ai/DeepSeek-V4.1-Flash) · [DeepSeek 模型说明](https://api-docs.deepseek.com/news/news260910/) |
 
-模型卡与离线清单能确认 ID。本次调研使用公开文档，模型的在线推理权限和可用量留待实际账号确认。当前网关使用策划自备的兼容服务，部署模板推荐 `DEEPSEEK_MODEL=deepseek-v4.1-flash`。DeepSeek 官方直连接口使用的别名是 `deepseek-flash`。[DeepSeek 官方模型及价格](https://api-docs.deepseek.com/quick_start/pricing/)
+模型卡与离线清单能确认 ID。本次调研使用公开文档，模型的在线推理权限和可用量留待实际账号确认。当前网关使用策划自备的兼容服务，部署模板推荐 `DEEPSEEK_MODEL=deepseek-v4.1-flash-1017`。DeepSeek 官方直连接口使用的别名是 `deepseek-flash`。[DeepSeek 官方模型及价格](https://api-docs.deepseek.com/quick_start/pricing/)
 
 ## 本地部署包与限额
 

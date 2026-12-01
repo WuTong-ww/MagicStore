@@ -1056,7 +1056,7 @@ def make_handler(config, topics, limits, model=call_model, profile_model=call_pr
 
 def main():
     config = {"url": os.environ.get("MAGIC_AI_URL", "https://token.pjlab.org.cn/v1/chat/completions"),
-              "model": os.environ.get("MAGIC_AI_MODEL", "deepseek-v4.1-flash"),
+              "model": os.environ.get("MAGIC_AI_MODEL", "deepseek-v4.1-flash-1017"),
               "api_key": os.environ.get("MAGIC_AI_KEY", ""),
               "gateway_token": os.environ.get("MAGIC_GATEWAY_TOKEN", ""), "timeout": 12}
     if not config["api_key"] or not config["gateway_token"]:
