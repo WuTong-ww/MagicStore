@@ -67,7 +67,14 @@ var _leaves: CPUParticles2D
 var _wind: Node
 var _time := 0.0
 
+var startup_frame: Callable
+
+
 func _ready() -> void:
+	if not startup_frame.is_valid(): await prepare()
+
+
+func prepare() -> void:
 	config = Config.load_config(config_path)
 	responsive_config = ResponsiveConfig.load_config()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -78,7 +85,7 @@ func _ready() -> void:
 		return
 	z_index = int(responsive_config.title_z)
 	_wind = get_node_or_null("/root/WindField")
-	_build()
+	await _build()
 	resized.connect(_layout)
 	get_tree().root.size_changed.connect(_on_client_resized)
 	_layout()
@@ -151,6 +158,7 @@ func _build() -> void:
 			glass.shader = GlassShader
 			glass.set_shader_parameter("glass_mask",ImageTexture.create_from_image(window_mask_image))
 			window_glow.material = glass
+	if startup_frame.is_valid(): await startup_frame.call(0.6)
 	var descriptors: Dictionary = {}
 	var decorative_layers: Array = ["hanging_sign","tree_canopy"] if config.version == 1 else []
 	for key: String in decorative_layers:
@@ -237,12 +245,9 @@ func _build() -> void:
 	overlay_root = Control.new()
 	overlay_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(overlay_root)
+	if startup_frame.is_valid(): await startup_frame.call(0.7)
 	_build_new_panel()
-	credits_panel = Credits.new()
-	credits_panel.configure(config)
-	overlay_root.add_child(credits_panel)
-	credits_panel.close_requested.connect(_close_credits)
-	credits_panel.hide()
+	if not startup_frame.is_valid(): _build_credits()
 	notes_panel = _panel(config.layout.notes_rect)
 	opening_notes = Notes.new()
 	_opening_notes_layout = _box(notes_panel)
@@ -351,8 +356,20 @@ func _build_new_panel() -> void:
 	box.add_child(new_cancel)
 	new_panel.hide()
 
+func _build_credits() -> void:
+	credits_panel = Credits.new()
+	credits_panel.configure(config)
+	overlay_root.add_child(credits_panel)
+	credits_panel.close_requested.connect(_close_credits)
+	credits_panel.hide()
+
+
+func _credits_visible() -> bool:
+	return is_instance_valid(credits_panel) and credits_panel.visible
+
+
 func _activate(id: String) -> void:
-	if request_pending or entering or new_panel.visible or credits_panel.visible: return
+	if request_pending or entering or new_panel.visible or _credits_visible(): return
 	match id:
 		"continue": continue_requested.emit()
 		"new":
@@ -367,6 +384,9 @@ func _activate(id: String) -> void:
 			else: new_name.grab_focus()
 		"settings": settings_requested.emit()
 		"credits":
+			if not is_instance_valid(credits_panel):
+				_build_credits()
+				_layout()
 			credits_panel.open()
 			refresh_continue()
 
@@ -378,7 +398,7 @@ func _close_credits() -> void:
 func refresh_continue() -> void:
 	if config.is_empty() or not buttons.has("continue"): return
 	var entries: Array = SaveService.list_saves()
-	var blocked: bool = request_pending or entering or new_panel.visible or credits_panel.visible
+	var blocked: bool = request_pending or entering or new_panel.visible or _credits_visible()
 	for button: Button in buttons.values(): button.disabled = blocked
 	buttons["continue"].disabled = blocked or not entries.any(func(row: Dictionary) -> bool: return row.get("valid",false) or row.get("backup_available",false))
 	buttons["continue"].tooltip_text = str(config.copy.no_saves) if buttons["continue"].disabled else str(config.menu[0].tooltip)
@@ -509,7 +529,8 @@ func _layout() -> void:
 		ResponsiveLayout.apply(panel,ResponsiveLayout.fit_minimum(minimum,modal_area,metrics,Vector2(0.5,0.5),compact))
 	# Credits keep CSS body size; overflow belongs to their inner scroll view.
 	var credits_size := Units.css_vector(self,Vector2(config.layout.credits_rect[2],config.layout.credits_rect[3])).min(available.size)
-	ResponsiveLayout.apply(credits_panel,ResponsiveLayout.fit_minimum(credits_size,modal_area,metrics,Vector2(0.5,0.5),compact))
+	if is_instance_valid(credits_panel):
+		ResponsiveLayout.apply(credits_panel,ResponsiveLayout.fit_minimum(credits_size,modal_area,metrics,Vector2(0.5,0.5),compact))
 
 func _layout_compact_menu(available: Rect2, metrics: Dictionary) -> void:
 	var compact: Dictionary = responsive_config.compact
@@ -558,7 +579,7 @@ func finish_entry(result: Dictionary, is_new: bool, command_id: String) -> void:
 	entering = true
 	safe_ui_root.hide()
 	new_panel.hide()
-	credits_panel.hide()
+	if is_instance_valid(credits_panel): credits_panel.hide()
 	for button: Button in buttons.values(): button.disabled = true
 	var had_title := visible and art_root.visible
 	show()

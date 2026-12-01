@@ -277,7 +277,7 @@ func refresh() -> void:
 		var expression := str(appearance_config.get("default_mood","neutral"))
 		if active_view.get("guest",{}).get("npc_id") == guest.get("npc_id"):
 			expression = str(active_view.guest.get("mood",expression))
-		portrait.configure(Appearance.for_display(guest.get("appearance",{}),str(guest.npc_id),appearance_config),expression,appearance_config)
+		portrait.configure(Appearance.for_display(guest.get("appearance",{}),str(guest.npc_id),appearance_config),expression,appearance_config,OS.has_feature("web"))
 	case_label.text = guest.get("case_title", "还没有来客，先翻翻档案，或者安静等一会儿。")
 	var already_today: bool = guest.get("visited_today", false)
 	begin_button.text = "继续原接待" if not active.is_empty() else "请入咨询区"
@@ -397,7 +397,8 @@ func _refresh_daily_journal(daily: Dictionary, active: Dictionary) -> void:
 		drawer.set_notification(notification)
 
 func _refresh_journal(daily: Dictionary) -> void:
-	var signature := JSON.stringify([daily.get("queue",[]),daily.get("today",{})])
+	var staged := OS.has_feature("web")
+	var signature := JSON.stringify([daily.get("queue",[]),daily.get("today",{}),Portrait.world_art_ready(self) if staged else true])
 	if signature == _journal_signature: return
 	_journal_signature = signature
 	for box: VBoxContainer in [today_queue,today_notes]:
@@ -417,7 +418,7 @@ func _refresh_journal(daily: Dictionary) -> void:
 		avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		avatar.custom_minimum_size = Vector2(journal.layout.avatar[0],journal.layout.avatar[1])
 		line.add_child(avatar)
-		avatar.configure(row.get("appearance",{}),"neutral")
+		avatar.configure(row.get("appearance",{}),"neutral",{},staged)
 		var state_text := str(journal.copy.current if row.get("current",false) else (journal.copy.served if row.get("completed",false) else journal.copy.waiting))
 		var label := UI.label(str(row.get("name",""))+" · "+state_text+"\n"+str(row.get("opening",row.get("intent",""))),int(journal.layout.body_font))
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL

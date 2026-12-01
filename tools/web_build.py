@@ -213,7 +213,11 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
     engine=ROOT/'.tools/godot/Godot_v4.6.3-stable_win64_console.exe'
     expected=json.loads((ROOT/'scripts/dev/toolchain.json').read_text())['version_output']
     assert subprocess.check_output([str(engine),'--version'],env=env).decode().strip()==expected
-    stages=[run_engine(engine,stage,env,'import',['--import'],area),run_engine(engine,stage,env,'export',['--export-release','Web Public',str(output/'index.html')],area)]
+    stages=[run_engine(engine,stage,env,'import',['--import'],area)]
+    if not baseline:
+        stages.append(run_engine(engine,stage,env,'startup-cache',
+                                 ['--script',str(ROOT/'tools/web_startup_cache.gd')],area))
+    stages.append(run_engine(engine,stage,env,'export',['--export-release','Web Public',str(output/'index.html')],area))
     monolith=output/'index.pck'
     audit=audit_public(monolith,allow_music=with_music,music_sources=music_paths if with_music else None)
     (area/'package-audit.json').write_text(json.dumps(audit,indent=2)+'\n',encoding='utf8')

@@ -50,3 +50,86 @@
 - `scripts/ui/case_flow.gd` 和 `scripts/ui/case_board.gd` 在翻牌步骤及旧档恢复时等候牌包。
 - `tests/web/web_startup_acceptance.py`、`tests/web/web_oracle_acceptance.py` 和 `tests/web/web_audio_acceptance.py` 覆盖实际点击路径和资源加载时序。
 - `docs/features.md` 记录当前网页行为。
+
+## 首帧初始化优化
+
+分阶段资源包沿用上一节的行为。本轮以 `7000055` 为冷缓存对照，以 `c3e3ff7` 为函数追踪入口。在同一台机器使用 Chrome 158.0.8127.37 的独立浏览器上下文，1920×1080，禁用 HTTP 缓存，使用 Godot 4.6.3 官方单线程 Web 模板和相同合成音乐夹具。
+
+### 函数定位
+
+函数时间包含其同步子调用，同一列中的父函数和子函数不能相加。临时探针的 Godot 单调时钟与 Chrome 的首帧事件对齐。原始记录位于 `.tools/initperf/profile-7000055/chrome.json` 和 `.tools/initperf/profile-c3e3ff7/chrome.json`。探针导出用于定位，时间对比表使用无函数探针的导出。
+
+| 点击「开门」至首帧，`c3e3ff7` 前十 | 文件 | 耗时 | 工作 |
+|---|---|---:|---|
+| `_ready` | `scripts/ui/main.gd` | 37.584 s | 创建主界面、标题、各辅助窗口和前台 |
+| `_build_people_window` | `scripts/ui/main.gd` | 16.693 s | 实例化档案窗口与人物控制树 |
+| `_build_title` | `scripts/ui/main.gd` | 8.171 s | 创建标题控制并接菜单信号 |
+| `_ready` | `scripts/ui/title_control.gd` | 8.160 s | 读取配置、绘制标题与检查资源 |
+| `_build` | `scripts/ui/title_control.gd` | 4.320 s | 创建标题图层、菜单和纸面窗口 |
+| `_build_save_window` | `scripts/ui/main.gd` | 4.230 s | 创建存档簿和确认弹窗 |
+| `show_screen` | `scripts/ui/main.gd` | 3.877 s | 实例化初始前台，连接界面并刷新 |
+| `missing_resources` | `scripts/ui/title_config.gd` | 3.752 s | 核对标题资源、字体和灯光像素 |
+| `_build_shell` | `scripts/ui/main.gd` | 3.674 s | 建顶栏、底部导航和操作反馈控件 |
+| `_ready` | `scripts/ui/shop_front.gd` | 3.634 s | 建前台背景、手账和营业入口 |
+
+标题制作名单的 `scripts/ui/title_credits.gd::_ready` 为 3.624 秒。历史记录窗口 `scripts/ui/main.gd::_build_history_window` 在 `7000055` 为 1.233 秒。工坊预热在这两轮被 world 未就绪条件跳过。工坊的页面创建现归入实际导航路径。
+
+旧的 14.85 秒采样没有记录输入标签或函数栈。沿同一路径重放 `c3e3ff7` 后，观察到「新建」触发的 13.782 秒长任务和「接待首客」触发的 11.516 秒长任务，下面按可定位的任务报告。
+
+| 首帧后新建存档长任务，`c3e3ff7` 前十 | 文件 | 耗时 | 工作 |
+|---|---|---:|---|
+| `execute_action_async` | `scripts/core/game_state.gd` | 7.093 s | 异步入口调用现有保存事务 |
+| `execute_action` | `scripts/core/game_state.gd` | 7.092 s | 分派新建动作 |
+| `_new_game` | `scripts/core/game_state.gd` | 7.064 s | 生成存档并同步通知界面 |
+| `_refresh` | `scripts/ui/main.gd` | 5.847 s | 刷新主界面及前台 |
+| `refresh` | `scripts/ui/shop_front.gd` | 5.818 s | 刷新前台营业状态 |
+| `_refresh_journal` | `scripts/ui/shop_front.gd` | 4.241 s | 重建手账队列和头像行 |
+| `_prewarm_next_guest_portrait` | `scripts/ui/main.gd` | 3.795 s | 同步预拼咨询区的首客头像 |
+| `prepare_guest_portrait` | `scripts/ui/consultation.gd` | 3.790 s | 选择首客外观与表情 |
+| `configure` | `scripts/people/portrait.gd` | 3.782 s | 查找头像部件并组装图层 |
+| `_rebuild` | `scripts/people/portrait.gd` | 2.751 s | 创建图层、绘制纹理与表情覆盖 |
+
+接待首客的主要调用为 `scripts/core/game_state.gd::_commit`（7.906 秒）、`scripts/ui/main.gd::_refresh`（7.490 秒）和 `scripts/ui/shop_front.gd::_refresh_journal`（7.396 秒）。保存成功后的同步通知会先重建即将离开的前台，紧接着 `show_screen` 又渲染咨询区（2.264 秒）。此外首帧后后台预热咨询区的 `scripts/ui/consultation.gd::_ready` 单次耗时 6.116 秒。
+
+### 改动收益
+
+- 延迟辅助窗口。旧追踪中的档案 16.693 秒、存档簿 4.230 秒、历史窗口 0.811 秒及制作名单 3.624 秒都移出了首帧路径。候选追踪在首帧前没有这些调用。工坊与其他非首屏页面只在首次导航时创建，随后复用当前存档的页面缓存。
+- 导出期查表。标题资源检查从 3,751.7 ms 降至候选追踪的 9.6 ms。导出器生成 151 个头像部件源校验和，运行时用于缓存键。旧追踪中 `_source_digest` 单次最高 147.8 ms，候选追踪未记录到达到 5 ms 门槛的同名调用。最终导出相对 `7000055` 的 core 增加 27,056 字节，三个延迟包的体积一致。
+- 移走同步肖像预热。新建过程中移除了旧版 3.795 秒的 `_prewarm_next_guest_portrait` 调用。可见头像按层分帧准备，等待期间显示剪影。
+- 合并已提交后的刷新。首客入座路径的 `_commit` 从旧追踪的 7.906 秒降到候选追踪的 0.789 秒。旧版在该调用内用于即将离开的前台手账的 7.396 秒刷新，在候选对应窗口中未再出现。
+- 分帧处理主界面、标题、资源等待卡、咨询区和案板。只拆首屏阶段的第一轮中，首客入座后的最长任务是 6.31 秒。加入咨询区和案板分帧后，中间版同一路径测得 2.75 秒，最终包首轮测得 4.60 秒，仍有超标样本。初始化进度来自浏览器实际观察到的加载卡变化。
+
+这些数值来自不同诊断轮次，且部分函数时间相互包含。可复查的候选函数追踪位于 `.tools/initperf/profile-initperf-v3/chrome.json`。
+
+### 本地冷缓存与限速对比
+
+自动化从浏览器收到「开门」鼠标按下事件开始计时。首帧取加载页收到的游戏首帧回调。前台可操作取实际新建存档、关闭店规与阅读早报后，前台接待按钮（`FrontPrimaryPaper`）首次可点击，自动化没有加入人工停顿。最长任务取 Chrome Long Tasks，统计区间为开门至前台可操作。5 Mbps 由 Chrome DevTools Protocol 从网页导航起限速。
+
+| 网络与指标 | 基线 `7000055` | 最终版 | 最终版复测 |
+|---|---:|---:|---:|
+| 本地冷缓存 · 开门至首帧 | 32.89 s | 19.57 s | 17.95 s |
+| 本地冷缓存 · 开门至前台可操作 | 47.14 s | 33.84 s | 32.45 s |
+| 本地冷缓存 · 开门至前台最长任务 | 32.89 s | 8.77 s | 6.41 s |
+| 5 Mbps · 开门至首帧 | 29.36 s | 14.58 s | — |
+| 5 Mbps · 开门至前台可操作 | 42.77 s | 22.09 s | — |
+| 5 Mbps · 开门至前台最长任务 | 29.36 s | 6.40 s | — |
+| 5 Mbps · 导航至前台可操作 | 130.69 s | 110.17 s | — |
+
+最终包的两次本地冷缓存采样均未达到 3 秒主线程阻塞和 15 秒前台可操作目标。首次咨询区在两次最终包采样中的最长任务为 4.60 和 4.49 秒。中间候选版曾测得 3.73 秒最长任务和 19.21 秒前台可操作，最终包读数以上表为准。浏览器在首帧前实际收到了 20%、30%、40%、50%、60%、70%、80%、100% 的进度值。长任务仍会暂停进度卡的重绘。
+
+原始记录在 `.tools/initperf/7000055-local.json`、`.tools/initperf/7000055-5mbps.json`、`.tools/initperf/v4-local.json`、`.tools/initperf/v4-repeat.json` 和 `.tools/initperf/v4-5mbps.json`。
+
+### 验证
+
+- 原生专项共 1,572 项通过、0 失败。第二案夹具 802 项、标题 531 项、头像 170 项、网页初始化 56 项、重启读档 13 项。第二案夹具在两种窗口尺寸下通过了原先的委托反馈遮挡断言。
+- Web 静态和分包检查共 590 项通过、0 失败。Python 检查 28 项、滚轮 19 项、合成音乐包 24 项、运行时资源 487 项、延迟包 16 项、无音乐导出 16 项。
+- Chromium 启动、翻牌和标题音频三项验收通过。5 Mbps 下可取消等待并复用原 world 下载，挂载后自动进入工坊，清缓存后可继续存档。首案在 world 未就绪时可完成 oracle 加载，第二案可从存档恢复并翻牌。合成音乐在首帧后请求，可在自动失败后手动重试。翻牌验收复查了路径和状态，3.13 秒为分阶段版本上一节的独立等待计时。
+- 工坊 GPU 测试 11 项通过、2 项失败。两项鼠标研磨失败在 `c3e3ff7` 用同一 GPU 重现，日志在 `.tools/initperf/test-crafting_ui-gpu.log` 和 `.tools/initperf/test-crafting_ui-c3e3ff7.log`。
+- 1280×720 的 world 等候截图在 `.tools/initperf/startup-acceptance/waiting-5mbps.png`。1920×1080 的 oracle 等候截图在 `.tools/initperf/oracle-acceptance/first-oracle-waiting.png`。
+
+### 改动文件
+
+- 加载进度和界面初始化涉及 `web/boot.js`、`scripts/ui/main.gd`、`scripts/ui/title_control.gd`、`scripts/ui/consultation.gd`、`scripts/ui/case_board.gd`、`scripts/ui/web_resource_packs.gd`、`scripts/ui/performance_config.gd` 和 `data/ui/performance.json`。
+- 头像和导出期查表涉及 `scripts/people/portrait.gd`、`scripts/ui/shop_front.gd`、`scripts/ui/title_config.gd`、`scripts/ui/web_startup_cache.gd`、`tools/web_startup_cache.gd` 和 `tools/web_build.py`。
+- 委托反馈布局涉及 `scripts/ui/commission_panel.gd` 和前述 `scripts/ui/main.gd`。
+- 专项验证涉及 `tests/ui/web_performance.gd`、`tests/web/export_check.py` 和 `tests/web/runtime_resources.gd`。文档更新在 `docs/features.md` 和本报告。

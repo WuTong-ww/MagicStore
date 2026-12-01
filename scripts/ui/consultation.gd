@@ -138,9 +138,11 @@ func _web_cached_ui() -> bool:
 	return is_instance_valid(host) and host.has_method("_web_ui") and host._web_ui("cache_pages")
 
 func prepare_guest_portrait(guest: Dictionary) -> void:
-	var key := {"appearance":guest_appearance(guest),"mood":presentation_mood(guest)}
+	var staged := OS.has_feature("web")
+	var key := {"appearance":guest_appearance(guest),"mood":presentation_mood(guest),
+		"world_art_ready":Portrait.world_art_ready(self) if staged else true}
 	if not _web_cached_ui() or _portrait_key != key:
-		guest_portrait.configure(key.appearance,key.mood)
+		guest_portrait.configure(key.appearance,key.mood,{},staged)
 		_portrait_key = key.duplicate(true)
 		portrait_preparations += 1
 
@@ -156,7 +158,14 @@ func _refresh_busy() -> void:
 		if index < questions.get_child_count():
 			questions.get_child(index).disabled = _last_busy or not _question_rows[index].get("enabled",false)
 
+var staged_startup := false
+
+
 func _ready() -> void:
+	if not staged_startup: await prepare()
+
+
+func prepare() -> void:
 	layout_config = load_layout_config()
 	if layout_config.is_empty():
 		return
@@ -186,6 +195,7 @@ func _ready() -> void:
 	var occlusion: CanvasItem = room_art.layer_nodes.get(layout_config.portrait_occlusion_layer)
 	if occlusion != null:
 		_fit_portrait_occlusion(occlusion)
+	if staged_startup: await get_tree().process_frame
 
 	dialogue_panel = UI.panel()
 	dialogue_panel.name = "PaperConversation"
@@ -246,6 +256,7 @@ func _ready() -> void:
 	keyboard_hint = hint
 	hint.autowrap_mode = TextServer.AUTOWRAP_OFF
 	conversation.add_child(hint)
+	if staged_startup: await get_tree().process_frame
 
 	drawer_panel = UI.panel()
 	drawer_panel.name = "ConsultationDrawer"
@@ -300,11 +311,14 @@ func _ready() -> void:
 	drawer_toggle.name = "ConsultationBookmark"
 	drawer_toggle.z_index = int(layout_config.drawer_z) + 1
 	add_child(drawer_toggle)
+	if staged_startup: await get_tree().process_frame
 	case_board = CaseBoard.new()
 	case_board.name = "CaseBoard"
 	case_board.host = host
 	case_board.story_choice_saved.connect(_refresh_case_board)
+	case_board.staged_startup = staged_startup
 	add_child(case_board)
+	if staged_startup: await case_board.prepare()
 	case_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	commission_panel = CommissionPanel.new()
 	commission_panel.name = "CommissionPanel"
@@ -324,7 +338,8 @@ func _ready() -> void:
 			var chrome := host.get(property) as Control
 			if is_instance_valid(chrome): chrome.item_rect_changed.connect(_queue_layout)
 	conversation.minimum_size_changed.connect(_queue_layout)
-	refresh()
+	if not staged_startup: refresh()
+	staged_startup = false
 	_queue_layout()
 
 func _drawer_page(tabs: TabContainer, caption: String) -> VBoxContainer:

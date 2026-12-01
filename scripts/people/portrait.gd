@@ -16,13 +16,31 @@ var render_plan_data: Dictionary = {}
 var layer_canvas: Control
 var missing_label: Label
 var _signature := ""
+var _staged_request: Array = []
+var _generation := 0
+var _show_placeholder := false
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(_layout)
 	_rebuild()
 
-func configure(value: Dictionary, expression: String = "neutral", catalog: Dictionary = {}) -> void:
+func configure(value: Dictionary, expression: String = "neutral", catalog: Dictionary = {}, staged: bool = false) -> void:
+	if staged:
+		var request := [value, expression, world_art_ready(self)]
+		if _staged_request == request: return
+		_staged_request = request.duplicate(true)
+	else:
+		_staged_request.clear()
+	_generation += 1
+	var generation := _generation
+	_show_placeholder = staged and not value.is_empty()
+	if _show_placeholder:
+		if is_instance_valid(layer_canvas): layer_canvas.hide()
+		if is_instance_valid(missing_label): missing_label.hide()
+		queue_redraw()
+		await get_tree().process_frame
+		if generation != _generation: return
 	config = catalog.duplicate(true) if not catalog.is_empty() else Appearance.load_config()
 	if not Appearance.config_valid(config):
 		config = {}
@@ -34,9 +52,27 @@ func configure(value: Dictionary, expression: String = "neutral", catalog: Dicti
 	for record: Dictionary in records:
 		sources.append([record.layer,record.path,record.available,_source_digest(record.path) if record.available else ""])
 	var signature := JSON.stringify([appearance,mood,config,render_plan_data.get("digest",""),sources])
-	if signature != _signature:
+	if signature != _signature or (staged and _show_placeholder):
+		await _rebuild(generation if staged else -1)
+		if generation != _generation: return
 		_signature = signature
-		_rebuild()
+	_show_placeholder = false
+	if is_instance_valid(layer_canvas): layer_canvas.show()
+	queue_redraw()
+
+
+static func world_art_ready(node: Node) -> bool:
+	var packs := node.get_node_or_null("/root/WebResourcePacks")
+	return packs == null or packs.is_ready("world")
+
+
+func _draw() -> void:
+	if not _show_placeholder: return
+	var extent := minf(size.x,size.y)
+	var color := get_theme_color("font_disabled_color","Button")
+	draw_circle(size*Vector2(0.5,0.28), extent*0.15, color)
+	draw_circle(size*Vector2(0.5,0.66), extent*0.25, color)
+
 
 func set_mood(value: String) -> void:
 	configure(appearance,value,config)
@@ -68,6 +104,9 @@ static func _image(path: String) -> Image:
 	return null
 
 static func _source_digest(path: String) -> String:
+	if OS.has_feature("web"):
+		var digests: Dictionary = preload("res://scripts/ui/web_startup_cache.gd").load_data().get("portrait_digests",{})
+		if digests.has(path): return digests[path]
 	if FileAccess.file_exists(path):
 		return FileAccess.get_sha256(path)
 	var source := _image(path)
@@ -135,7 +174,7 @@ static func _overlay_texture(kind: String, record: Dictionary, value: Dictionary
 	_trim_cache(int(catalog.cache.max_entries))
 	return texture
 
-func _rebuild() -> void:
+func _rebuild(generation: int = -1) -> void:
 	if not is_node_ready():
 		return
 	_trim_cache(int(config.get("cache",{}).get("max_entries",1)))
@@ -149,6 +188,7 @@ func _rebuild() -> void:
 	layer_canvas.name = "PortraitLayers"
 	layer_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer_canvas.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	layer_canvas.visible = not _show_placeholder
 	add_child(layer_canvas)
 	var available := 0
 	var missing := 0
@@ -156,6 +196,9 @@ func _rebuild() -> void:
 	for entry: Dictionary in records:
 		if entry.layer == "face_shape": face_record = entry
 	for record: Dictionary in records:
+		if generation >= 0:
+			await get_tree().process_frame
+			if generation != _generation: return
 		var layer := TextureRect.new()
 		layer.name = record.get("node_name",record.layer)
 		layer.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -214,6 +257,7 @@ func _rebuild() -> void:
 	_layout()
 
 func _layout() -> void:
+	if _show_placeholder: queue_redraw()
 	if not is_instance_valid(layer_canvas):
 		return
 	var canvas: Array = records[0].canvas if not records.is_empty() else config.get("canvas",[1,1])

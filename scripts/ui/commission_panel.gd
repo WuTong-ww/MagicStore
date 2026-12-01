@@ -314,6 +314,8 @@ func layout() -> void:
 	var bounds := Rect2(Vector2(edge+portrait_width+gap,top),Vector2(width,maxf(1,bottom-top)))
 	_content_bounds = bounds
 	Layout.apply(paper,Layout.fit_minimum(bounds.size,bounds,metrics))
+	if is_visible_in_tree() and is_instance_valid(host) and host.has_method("_queue_notice_layout"):
+		host._queue_notice_layout()
 	var close_size := Units.css_vector(self,Vector2(float(f.primary_width),float(f.button_height)))
 	var close_bounds := Rect2(Vector2(bounds.end.x-close_size.x,bounds.position.y),close_size)
 	Layout.apply(chat_return,Layout.fit_minimum(close_size,close_bounds,metrics))

@@ -89,6 +89,7 @@ func _ready() -> void:
 	for id in PACK_IDS:
 		if _packs.has(id):
 			_states[id] = "queued"
+	await get_tree().process_frame
 	_build_prompt(float(config.paper_width))
 	_start.call_deferred("world")
 

@@ -39,6 +39,13 @@ func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var inventory: Variant = JSON.parse_string(FileAccess.get_file_as_string(args[0])) if args.size() == 1 else null
 	check(inventory_valid(inventory), "valid source inventory")
+	var startup := preload("res://scripts/ui/web_startup_cache.gd").load_data()
+	var title = preload("res://scripts/ui/title_config.gd")
+	check(not startup.is_empty(), "derived Web startup data is in the package")
+	if not startup.is_empty():
+		var config: Dictionary = title.load_config()
+		check(startup.title.key == title.resource_key(config), "derived title data matches the exported config")
+		check(startup.title.missing == title.missing_resources(config), "derived title validation matches actual exported resources")
 	if failures == 0:
 		for path: String in inventory.data:
 			var reader := JSON.new()
