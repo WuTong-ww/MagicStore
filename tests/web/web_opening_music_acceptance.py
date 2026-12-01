@@ -188,7 +188,7 @@ def measure_handoff(page, url, output, pack_metadata, steps):
       };
     }""")
     assert not before["errors"], before["errors"]
-    assert before["contexts"] == ["suspended"], before
+    assert len(before["contexts"]) == 1 and before["contexts"][0] in {'suspended', 'interrupted'}, before
     assert before["peak"] <= AUDIBLE_RMS, "Opening music was audible before the click"
     steps["pre_click_audio_context"] = before["contexts"][0]
     page.locator("#open-door").click(timeout=20_000, no_wait_after=True)

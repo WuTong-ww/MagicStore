@@ -51,34 +51,28 @@ jobs:
     name: Measure opening music in Linux WebKit
     needs: fixture
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    container: mcr.microsoft.com/playwright/python:v1.65.2-noble
+    timeout-minutes: 18
     env:
       LIBGL_ALWAYS_SOFTWARE: '1'
+      # Route WebKit's GStreamer output to a clocked virtual sink. The meter taps PCM upstream.
+      GST_PLUGIN_FEATURE_RANK: 'fakeaudiosink:512'
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
       - uses: actions/download-artifact@v4
         with:
           name: opening-music-fixture
           path: ${{ runner.temp }}/opening-music-fixture
-      - name: Install WebKit and a virtual audio output
-        run: |
-          python -m pip install playwright==1.65.2
-          python -m playwright install --with-deps webkit
-          sudo apt-get install -y pulseaudio
-          pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=magicstore
-          pactl set-default-sink magicstore
+      - name: Install the Playwright Python driver
+        run: python3 -m pip install --timeout 20 --retries 2 playwright==1.65.2
       - name: Measure audible PCM and handoff
-        run: xvfb-run -a python -B tests/web/web_opening_music_acceptance.py "$RUNNER_TEMP/opening-music-fixture" "$RUNNER_TEMP/opening-music-webkit" --browser webkit --headed
+        run: xvfb-run -a python3 -B tests/web/web_opening_music_acceptance.py "$RUNNER_TEMP/opening-music-fixture" "$RUNNER_TEMP/opening-music-webkit" --browser webkit --headed
       - name: Report WebKit measurements
         if: always()
         run: |
-          python - <<'PY'
+          python3 - <<'PY'
           import json
           import os
           from pathlib import Path
