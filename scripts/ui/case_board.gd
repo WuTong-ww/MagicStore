@@ -590,11 +590,8 @@ func button_card_revealed(index: int) -> bool:
 
 func show_card_zoom(index: int) -> void:
 	if not button_card_revealed(index): return
-	if is_instance_valid(card_zoom): card_zoom.queue_free()
-	card_zoom = CardZoom.new()
-	card_zoom.board = self
-	card_zoom.row = public_view.cards[index].duplicate(true)
-	add_child(card_zoom)
+	if is_instance_valid(card_zoom): card_zoom.close_requested.emit()
+	card_zoom = CardZoom.open(host,public_view.cards[index],card_art_index)
 
 func _refresh_questions() -> void:
 	if _method_open:

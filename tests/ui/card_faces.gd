@@ -1,6 +1,7 @@
 extends SceneTree
 const Art = preload("res://scripts/ui/case_card_art.gd")
 const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
+const Modal = preload("res://scripts/ui/modal_panel.gd")
 var checks := 0
 var failures := 0
 var board: Control
@@ -11,6 +12,14 @@ class Host extends Control:
 	var shell_header: Control
 	var shell_dock: Control
 	func show_notice(_text: String) -> void: pass
+	func make_modal(node_name: String, title: String, design: Vector2) -> Control:
+		var modal := Modal.new()
+		modal.name = node_name
+		modal.title = title
+		modal.design_size = design
+		modal.hide()
+		add_child(modal)
+		return modal
 func _initialize() -> void: call_deferred("run")
 func check(ok: bool, text: String) -> void:
 	checks += 1
@@ -39,7 +48,7 @@ func run() -> void:
 	board.host = host
 	board.public_view_getter = func() -> Dictionary: return view.duplicate(true)
 	board.command_submitter = func(_action: String, values: Dictionary) -> Dictionary:
-		view.cards[int(values.card_index)].merge({"revealed":true,"enabled":false,"deck_id":"star","name":"星星","mark":"XVII","text":LONG_CLUE,"face":"upright"},true)
+		view.cards[int(values.card_index)].merge({"revealed":true,"enabled":false,"deck_id":"star","name":"星星","mark":"XVII","text":LONG_CLUE+" "+str(values.card_index),"face":"upright"},true)
 		return {"success":true}
 	host.add_child(board)
 	board.card_art_index = {}
@@ -104,12 +113,10 @@ func run() -> void:
 	check(board.card_nodes[0].get_node("CardName").text == "星星" and board.card_nodes[0].get_node("CardRank").text == "XVII","fallback includes card name and Roman numeral")
 	board.show_card_zoom(0)
 	await settle()
-	check(is_instance_valid(board.card_zoom) and board.card_zoom.face.size.y >= root.size.y*0.69,"revealed card expands to 70 percent of screen height")
-	check(LONG_CLUE in board.card_zoom.description.text,"zoom shows the entire unabridged clue")
-	var event := InputEventMouseButton.new()
-	event.button_index = MOUSE_BUTTON_LEFT
-	event.pressed = true
-	board.card_zoom._gui_input(event)
+	check(is_instance_valid(board.card_zoom) and root.get_visible_rect().encloses(board.card_zoom.get_global_rect()),"revealed card opens a detail paper within the canvas")
+	var detail_clue: Label = board.card_zoom.find_child("TarotStoryClue",true,false)
+	check(is_instance_valid(detail_clue) and detail_clue.text == view.cards[0].text,"detail shows the entire unabridged clue")
+	board.card_zoom.paper_close.pressed.emit()
 	await settle()
 	check(not is_instance_valid(board.card_zoom),"click closes zoom")
 	for card_index: int in range(5):
@@ -127,7 +134,8 @@ func run() -> void:
 		while board._pending: await process_frame
 		await settle()
 		if was_revealed:
-			check(is_instance_valid(board.card_zoom) and int(board.card_zoom.row.index) == card_index,"a real click opens zoom for the correct card")
+			var clue: Label = board.card_zoom.find_child("TarotStoryClue",true,false) if is_instance_valid(board.card_zoom) else null
+			check(is_instance_valid(clue) and clue.text == view.cards[card_index].text,"a real click opens the detail for the correct card")
 			if is_instance_valid(board.card_zoom): board.card_zoom.queue_free()
 			await settle()
 		else:
@@ -143,7 +151,8 @@ func run() -> void:
 		check(narrow_card.get_node("CardName").visible and not narrow_card.get_node("CardClueStrip").visible,"when six readable glyphs cannot fit only the name remains")
 		check(narrow_card.tooltip_text == narrow_card.get_node("CardName").text,"narrow card tooltip also keeps the clue in zoom")
 	board.show_card_zoom(0)
-	check(LONG_CLUE in board.card_zoom.description.text,"narrow card retains its full clue in zoom")
+	detail_clue = board.card_zoom.find_child("TarotStoryClue",true,false)
+	check(is_instance_valid(detail_clue) and detail_clue.text == view.cards[0].text,"narrow card retains its full clue in the detail")
 	board.card_zoom.queue_free()
 	await settle()
 	board.card_art_index = index

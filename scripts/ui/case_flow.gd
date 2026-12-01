@@ -36,8 +36,13 @@ var _page_signature := ""
 var _last_progress := -1
 var _guide_seen: Dictionary = {}
 var _guide_step := -1
+var _tarot_copy: Dictionary
+var _tarot_intro_visible := false
+var _tarot_intro_pending := false
+var _tarot_intro_attempted := false
 
 func _ready() -> void:
+	_tarot_copy = preload("res://scripts/divination/tarot_reference.gd").load_config().get("copy",{})
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	z_index = int(board.config.flow.z_index)
 	stack = VBoxContainer.new()
@@ -205,6 +210,8 @@ func refresh() -> void:
 		_last_progress = -1
 		_guide_seen.clear()
 		_guide_step = -1
+		_tarot_intro_visible = false
+		_tarot_intro_attempted = false
 	var progress := _progress()
 	if current < 0:
 		current = progress
@@ -358,10 +365,37 @@ func refresh() -> void:
 	if current != _guide_step:
 		if _guide_step >= 0: _guide_seen[_guide_step] = true
 		_guide_step = current
-	guide.visible = bool(view.get("show_guide",false)) and not view.get("closed",false) and not bool(view.get("guide_dismissed",false)) and not _guide_seen.has(current) and current not in view.get("guide_seen",[]) and utility_mode.is_empty()
-	guide_text.text = str(board.config.flow.guides[current])
+		_tarot_intro_visible = false
+		_tarot_intro_attempted = false
+	var tarot_step := _can_show_tarot_intro()
+	if tarot_step and not _tarot_intro_attempted and not _tarot_intro_pending and not _tarot_copy.is_empty():
+		_tarot_intro_attempted = true
+		var receipt := GameState.pending_tarot_intro_receipt()
+		if not receipt.is_empty():
+			_tarot_intro_pending = true
+			_save_tarot_intro.call_deferred(receipt,identity)
+	var tarot_intro := tarot_step and _tarot_intro_visible
+	guide.visible = tarot_intro or (not (tarot_step and _tarot_intro_pending) and bool(view.get("show_guide",false)) and not view.get("closed",false) and not bool(view.get("guide_dismissed",false)) and not _guide_seen.has(current) and current not in view.get("guide_seen",[]) and utility_mode.is_empty())
+	guide_text.text = str(_tarot_copy.intro) if tarot_intro else str(board.config.flow.guides[current])
 	guide_arrow.visible = guide.visible and not compact_layout.active
 	layout()
+
+func _can_show_tarot_intro() -> bool:
+	return current == 2 and board.public_view.get("phase") == "cards" and not board._extra_open and not board._method_open and not board._pending and not board.host.busy and is_visible_in_tree()
+
+func _save_tarot_intro(receipt: String, visit_id: String) -> void:
+	if is_queued_for_deletion() or identity != visit_id or not _can_show_tarot_intro() or GameState.pending_tarot_intro_receipt() != receipt:
+		_tarot_intro_pending = false
+		return
+	# The existing preference receipt is a saved no-op with a per-slot ID.
+	var result := await GameState.execute_action_async({
+		"type":"set_free_question", "enabled":GameState.free_question_enabled(), "action_id":receipt,
+		"expected_version":GameState.player_snapshot().get("state_version",0),
+	})
+	_tarot_intro_pending = false
+	if result.get("success",false) and identity == visit_id and _can_show_tarot_intro():
+		_tarot_intro_visible = true
+	refresh()
 
 func _refresh_steps() -> void:
 	var compact: Dictionary = board.responsive_config.compact
@@ -480,6 +514,11 @@ func advance() -> void:
 		await board._submit("case_close",{"advice_id":selected_advice})
 
 func dismiss_guide() -> void:
+	if _tarot_intro_visible:
+		_tarot_intro_visible = false
+		_guide_seen[current] = true
+		refresh()
+		return
 	# Existing no-op preference receipt records dismissal without extending saves.
 	var result: Dictionary = await board.host.run_action("set_free_question",{"enabled":GameState.free_question_enabled()},str(board.public_view.get("guide_receipt","")))
 	if result.get("success",false):

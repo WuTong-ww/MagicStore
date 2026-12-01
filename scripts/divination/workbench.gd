@@ -147,6 +147,11 @@ func _run(kind: String, extra: Dictionary = {}) -> bool:
 	return outcome.get("success", false)
 
 func _study() -> void:
+	var tarot := preload("res://scripts/divination/tarot_reference.gd").load_config()
+	if not tarot.is_empty():
+		var collection := UI.button(tarot.copy.collection,func(): host.open_tarot_collection())
+		collection.name = "TarotCollectionTab"
+		body.add_child(collection)
 	_info("研习消耗游戏时间。学完后，可在适用的案例中用它安排正式服务。")
 	for row: Dictionary in GameState.divination_study():
 		var line := HBoxContainer.new()
