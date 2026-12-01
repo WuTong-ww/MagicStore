@@ -1,4 +1,4 @@
-/* Optional title audio played by the browser until Godot has the music pack. */
+/* Web Audio music playback with a Godot fallback for unavailable tracks. */
 (function (global) {
   "use strict";
 
@@ -56,27 +56,38 @@
   }
 
   function create(config, mount) {
-    if (!config?.file) return null;
+    if (!config?.tracks) return null;
 
-    let phase = "waiting";
+    const unavailableTracks = new Set();
+    const timeoutMs = config.timeout_seconds * 1000;
+    let automaticTitle = true;
+    let opened = false;
     let context;
-    let payload;
+    let prefetchedTitle;
+    let pending;
     let decoding;
-    let controller;
-    let requested = false;
+    let active;
+    let retiring;
+    let master;
     let preference = Promise.resolve();
     let synchronizedVolume = false;
     let level = config.volume;
-    let source;
-    let fade;
-    let volume;
-    let startedAt;
-    let onTitleStart;
-    let handoffTimer = null;
+
+    function assetFor(trackId) {
+      if (typeof trackId !== "string" || !Object.hasOwn(config.tracks, trackId)) return null;
+      const asset = config.tracks[trackId];
+      return typeof asset?.file === "string" && asset.file && Number.isInteger(asset.bytes) && asset.bytes > 4
+        ? asset
+        : null;
+    }
+
+    function fadeLength(seconds) {
+      return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+    }
 
     function applyVolume(value) {
       level = value;
-      if (volume) volume.gain.setValueAtTime(level, context.currentTime);
+      if (master) master.gain.setValueAtTime(level, context.currentTime);
     }
 
     function setVolume(value, muted) {
@@ -91,149 +102,219 @@
       }).catch(() => {});
     }
 
-    function dismiss() {
-      phase = "finished";
-      onTitleStart = undefined;
-      global.clearTimeout(handoffTimer);
-      handoffTimer = null;
-      controller?.abort();
-      payload = undefined;
-      if (source && startedAt !== undefined) {
-        volume.gain.setValueAtTime(0, context.currentTime);
-        source.stop(context.currentTime);
+    function rampGain(voice, target, seconds, now) {
+      const { ramp } = voice;
+      let current = 0;
+      if (ramp) {
+        const fraction = now >= ramp.end ? 1 : (now - ramp.start) / (ramp.end - ramp.start);
+        current = ramp.from + (ramp.to - ramp.from) * Math.max(0, fraction);
+      }
+      const gain = voice.fade.gain;
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(seconds ? current : target, now);
+      if (seconds) gain.linearRampToValueAtTime(target, now + seconds);
+      voice.ramp = { from: current, to: target, start: now, end: now + seconds };
+    }
+
+    function releaseVoice(voice) {
+      voice.source.onended = null;
+      voice.source.disconnect();
+      voice.fade.disconnect();
+      if (retiring === voice) retiring = undefined;
+      if (active === voice) active = undefined;
+    }
+
+    function retireCurrent(seconds, now) {
+      if (!active && seconds) return;
+      if (retiring) {
+        retiring.source.stop(now);
+        releaseVoice(retiring);
+      }
+      if (!active) return;
+      retiring = active;
+      active = undefined;
+      rampGain(retiring, 0, seconds, now);
+      retiring.source.stop(now + seconds);
+      if (!seconds) releaseVoice(retiring);
+    }
+
+    function startVoice(request, buffer) {
+      const now = context.currentTime;
+      if (!master) {
+        master = context.createGain();
+        master.gain.setValueAtTime(level, now);
+        master.connect(context.destination);
+      }
+
+      const source = context.createBufferSource();
+      const fade = context.createGain();
+      const voice = { trackId: request.trackId, source, fade };
+      source.buffer = buffer;
+      source.loop = true;
+      source.onended = () => releaseVoice(voice);
+      try {
+        retireCurrent(request.fadeOut, now);
+        source.connect(fade);
+        fade.connect(master);
+        rampGain(voice, 1, request.fadeIn, now);
+        source.start(now);
+        active = voice;
+      } catch (error) {
+        releaseVoice(voice);
+        throw error;
       }
     }
 
-    function unavailable() {
-      if (phase === "finished") return;
-      const start = onTitleStart;
-      dismiss();
-      if (start) global.queueMicrotask(() => start(0, 0));
+    function clearDownload(request) {
+      global.clearTimeout(request.timer);
+      request.controller = undefined;
     }
 
-    function scheduleHandoff() {
-      if (phase !== "playing" || !onTitleStart || handoffTimer !== null) return;
-      const remaining = Math.max(0, startedAt + config.fade_in_seconds - context.currentTime);
-      handoffTimer = global.setTimeout(() => {
-        handoffTimer = null;
-        if (context.currentTime < startedAt + config.fade_in_seconds) {
-          scheduleHandoff();
-          return;
-        }
-        const start = onTitleStart;
-        onTitleStart = undefined;
-        phase = "handoff";
-        start((context.currentTime - startedAt) % source.buffer.duration, config.crossfade_seconds);
-      }, Math.ceil(remaining * 1000));
+    function cancel(request) {
+      if (!request) return;
+      request.controller?.abort();
+      clearDownload(request);
+      request.bytes = undefined;
     }
 
-    function acknowledgeHandoff() {
-      if (phase !== "handoff") return;
-      const now = context.currentTime;
-      const end = now + config.crossfade_seconds;
-      fade.gain.setValueAtTime(1, now);
-      fade.gain.linearRampToValueAtTime(0, end);
-      source.stop(end);
-      phase = "finished";
+    function isCurrent(request) {
+      return request === pending || request === prefetchedTitle;
     }
 
-    function waitForTitle(trackId, start) {
-      if (phase === "finished") return false;
-      if (trackId !== config.track_id) {
-        dismiss();
+    function failed(request, notify) {
+      if (!isCurrent(request)) return;
+      unavailableTracks.add(request.trackId);
+      cancel(request);
+      if (request === prefetchedTitle) prefetchedTitle = undefined;
+      if (request !== pending) return;
+      pending = undefined;
+      if (context && context.state !== "closed") retireCurrent(request.fadeOut, context.currentTime);
+      if (notify && typeof request.onUnavailable === "function") request.onUnavailable();
+    }
+
+    function decodePending(notify = true) {
+      const request = pending;
+      if (!context || decoding || !request?.bytes) return true;
+      let prepared;
+      try {
+        prepared = context.decodeAudioData(request.bytes);
+      } catch {
+        failed(request, notify);
         return false;
       }
-      onTitleStart = start;
-      scheduleHandoff();
+      request.bytes = undefined;
+
+      // Only one current decode can retain audio data here. Old results cannot start voices.
+      let timer;
+      const deadline = new Promise((_, reject) => {
+        timer = global.setTimeout(() => reject(new Error("Music decode timed out")), timeoutMs);
+      });
+      decoding = Promise.race([
+        Promise.resolve(prepared).then(async (buffer) => {
+          await preference;
+          return buffer;
+        }),
+        deadline,
+      ]).then((buffer) => {
+        if (request !== pending) return;
+        startVoice(request, buffer);
+        pending = undefined;
+      }).catch(() => failed(request, true)).finally(() => {
+        global.clearTimeout(timer);
+        decoding = undefined;
+        decodePending();
+      });
       return true;
     }
 
-    function startBrowserAudio(buffer) {
-      const now = context.currentTime;
-      source = context.createBufferSource();
-      source.buffer = buffer;
-      source.loop = true;
-      fade = context.createGain();
-      volume = context.createGain();
-      source.connect(fade);
-      fade.connect(volume);
-      volume.connect(context.destination);
-      source.onended = () => {
-        source.disconnect();
-        fade.disconnect();
-        volume.disconnect();
-        source = undefined;
-        fade = undefined;
-        volume = undefined;
-      };
-      fade.gain.setValueAtTime(0, now);
-      fade.gain.linearRampToValueAtTime(1, now + config.fade_in_seconds);
-      volume.gain.setValueAtTime(level, now);
-      source.start(now);
-      startedAt = now;
-      phase = "playing";
-      scheduleHandoff();
-    }
-
-    function decodeIfReady() {
-      if (phase !== "waiting" || !context || !payload) return;
-      phase = "decoding";
-      // Invoke from the click task itself whenever the payload is already available.
-      let timer;
+    function download(request, priority) {
+      const controller = new AbortController();
+      request.controller = controller;
+      request.timer = global.setTimeout(() => failed(request, true), timeoutMs);
       try {
-        const prepared = context.decodeAudioData(payload).then(async (buffer) => {
-          await preference;
-          if (phase === "decoding") startBrowserAudio(buffer);
-        });
-        const deadline = new Promise((resolve) => {
-          timer = global.setTimeout(() => {
-            unavailable();
-            resolve();
-          }, config.timeout_seconds * 1000);
-        });
-        decoding = Promise.race([prepared, deadline]).catch(unavailable).finally(() => {
-          global.clearTimeout(timer);
-        });
+        global.fetch(new URL(request.asset.file, global.location.href), {
+          priority, signal: controller.signal,
+        }).then((response) => {
+          if (!response.ok) throw new Error("Music is unavailable");
+          return response.arrayBuffer();
+        }).then((binary) => {
+          if (!isCurrent(request)) return;
+          request.bytes = decodePayload(binary, request.asset.bytes);
+          decodePending();
+        }).catch(() => failed(request, true)).finally(() => clearDownload(request));
+        return true;
       } catch {
-        unavailable();
+        failed(request, false);
+        return false;
       }
-      payload = undefined;
     }
 
     function prefetch() {
-      if (requested || phase === "finished") return;
-      requested = true;
-      controller = new AbortController();
-      const timeout = global.setTimeout(() => controller?.abort(), config.timeout_seconds * 1000);
-      global.fetch(new URL(config.file, global.location.href), { priority: "low", signal: controller.signal })
-        .then((response) => {
-          if (!response.ok) throw new Error("Opening music is unavailable");
-          return response.arrayBuffer();
-        }).then((binary) => {
-          if (phase === "finished") return;
-          payload = decodePayload(binary, config.bytes);
-          decodeIfReady();
-        }).catch(unavailable).finally(() => {
-          global.clearTimeout(timeout);
-          controller = undefined;
-        });
+      const trackId = config.track_id;
+      const asset = assetFor(trackId);
+      if (!asset || !automaticTitle || prefetchedTitle || unavailableTracks.has(trackId)) return;
+      prefetchedTitle = { trackId, asset };
+      download(prefetchedTitle, "low");
+    }
+
+    function play(trackId, fadeInSeconds, fadeOutSeconds, onUnavailable) {
+      const openingSelection = automaticTitle && trackId === config.track_id;
+      automaticTitle = false;
+      if (pending && pending.trackId === trackId) {
+        pending.onUnavailable = onUnavailable;
+        return true;
+      }
+
+      cancel(pending);
+      pending = undefined;
+      const fadeOut = fadeLength(fadeOutSeconds);
+      if (active && active.trackId === trackId && context?.state !== "closed") return true;
+
+      const asset = assetFor(trackId);
+      const candidate = prefetchedTitle;
+      prefetchedTitle = undefined;
+      if (candidate && candidate.trackId !== trackId) cancel(candidate);
+      if (!asset || unavailableTracks.has(trackId) || (opened && (!context || context.state === "closed"))) {
+        cancel(candidate);
+        if (context && context.state !== "closed") retireCurrent(fadeOut, context.currentTime);
+        return false;
+      }
+
+      const warmTitle = candidate?.trackId === trackId;
+      pending = warmTitle ? candidate : { trackId, asset };
+      pending.fadeIn = fadeLength(openingSelection ? config.fade_in_seconds : fadeInSeconds);
+      pending.fadeOut = fadeOut;
+      pending.onUnavailable = onUnavailable;
+      return warmTitle ? decodePending(false) : download(pending, trackId === config.track_id ? "low" : "auto");
+    }
+
+    function stop(fadeOutSeconds) {
+      automaticTitle = false;
+      cancel(prefetchedTitle);
+      cancel(pending);
+      prefetchedTitle = undefined;
+      pending = undefined;
+      if (context && context.state !== "closed") retireCurrent(fadeLength(fadeOutSeconds), context.currentTime);
     }
 
     function open(audioContext) {
-      if (phase !== "waiting") return;
-      if (!audioContext) {
-        unavailable();
+      if (opened) return;
+      if (automaticTitle) prefetch();
+      opened = true;
+      context = audioContext;
+      if (!context || context.state === "closed") {
+        if (pending) failed(pending, true);
+        stop(0);
         return;
       }
-      context = audioContext;
-      prefetch();
-      decodeIfReady();
+      if (automaticTitle) play(config.track_id, config.fade_in_seconds, 0);
+      else decodePending();
     }
 
-    // If the player already clicked with the complete payload, schedule the audio
-    // before WebAssembly's synchronous entry can block the decode continuation.
+    // If the click occurred on the lighting screen, give the already-started
+    // decode a bounded chance to schedule before the synchronous WASM entry.
     async function beforeEngineStart() {
-      if (phase !== "decoding") return;
+      if (!decoding) return;
       let timer;
       try {
         await Promise.race([decoding, new Promise((resolve) => {
@@ -244,7 +325,7 @@
       }
     }
 
-    return { prefetch, restoreVolume, open, beforeEngineStart, setVolume, waitForTitle, acknowledgeHandoff, dismiss };
+    return { prefetch, restoreVolume, open, beforeEngineStart, play, stop, setVolume };
   }
 
   global.MagicStoreOpeningMusic = { create };

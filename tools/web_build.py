@@ -333,6 +333,8 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
     html_text = shell_output.read_text(encoding='utf8')
     html_text = html_text.replace('$WEB_PACKS', json.dumps(packs)).replace('$WEB_WASM', 'index.wasm')
     html_text = html_text.replace('$WEB_CORE', packs.get('core', {}).get('file', 'index.pck'))
+    if html_text.count('$WEB_OPENING_MUSIC') != 1:
+        raise ValueError('Expected one Web music metadata placeholder in the export shell')
     html_text = html_text.replace('$WEB_OPENING_MUSIC', json.dumps(opening_music))
     shell_output.write_text(html_text, encoding='utf8')
     if packs:

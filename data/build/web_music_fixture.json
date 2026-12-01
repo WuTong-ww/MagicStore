@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "duration_seconds": 36,
+  "sample_rate_hz": 44100,
+  "volume": 0.45,
+  "channels": 2,
+  "track_frequencies_hz": {
+    "gentle_breeze": 220,
+    "sheep": 331,
+    "evening_harmony": 443,
+    "fabric_of_life": 557
+  }
+}

@@ -12,6 +12,8 @@ from time import monotonic
 
 from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
+from browser_audio_pcm import AudioHandler, INSTALL
+
 
 SAMPLE = """
 (name) => {
@@ -93,9 +95,16 @@ def assert_sfx(page, action):
       }
       requestAnimationFrame(sample);
     }""")
+    page.evaluate("""() => {
+      if (window.bgmQA) window.testSfxStart = bgmQA.blocks.length;
+    }""")
     action()
-    page.wait_for_function("window.sampledSfx > -60", timeout=3000)
-    return page.evaluate("window.sampledSfx")
+    return page.wait_for_function("""() => {
+      const rms = Math.max(0, ...(window.bgmQA?.blocks.slice(window.testSfxStart).map(block => block[6]) ?? []));
+      const pcmDb = rms > 0 ? 20 * Math.log10(rms) : -200;
+      const peak = Math.max(window.sampledSfx, pcmDb);
+      return peak > -60 ? peak : false;
+    }""", timeout=3000).json_value()
 
 
 def audio_gameplay(page, result):
@@ -268,8 +277,14 @@ def run_engine(engine, options, url, database, output, name, title_only):
     browser = engine.launch(**options)
     context = browser.new_context(viewport={"width":1920,"height":1080})
     result = {"version":browser.version, "steps":{}}
+    # This suite targets the legacy PCK and mixer recovery path.
+    # The sibling browser suite measures the browser music graph directly.
+    shell_music = re.compile(r"/(?:opening|web)-music-[^/]+\.bin$")
+    context.route(shell_music, lambda route: route.fulfill(status=404))
     page = context.new_page()
     errors = errors_for(page)
+    if not title_only:
+        page.add_init_script(INSTALL)
     page.goto(url, wait_until="commit", timeout=90_000)
     page.wait_for_function("Boolean(window.MagicStoreBoot)", timeout=90_000)
     page.evaluate("""
@@ -334,6 +349,7 @@ def run_engine(engine, options, url, database, output, name, title_only):
 
         # A second origin context ensures the music file cannot arrive from HTTP cache.
         failure_context = browser.new_context(viewport={"width":1280,"height":720})
+        failure_context.route(shell_music, lambda route: route.fulfill(status=404))
         failure = failure_context.new_page()
         blocked = True
         requests = []
@@ -388,6 +404,7 @@ def run_engine(engine, options, url, database, output, name, title_only):
         failure_context.close()
         if not title_only:
             settings_context = browser.new_context(viewport={"width":1280,"height":720})
+            settings_context.route(shell_music, lambda route: route.fulfill(status=404))
             settings = settings_context.new_page()
             open_door(settings,url)
             try:
@@ -424,7 +441,7 @@ def main():
     site = args.site.resolve()
     build = json.loads((site / "build-info.json").read_text(encoding="utf-8"))
     database, = build["persistent_paths"]
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=site))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(AudioHandler, directory=site))
     Thread(target=server.serve_forever,daemon=True).start()
     reports = {}
     try:

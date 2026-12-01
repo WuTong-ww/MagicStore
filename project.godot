@@ -17,6 +17,10 @@ config/custom_user_dir_name="ZeroHourStore"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 config/icon="res://assets/icon.svg"
 
+[audio]
+
+driver/output_latency.web=150
+
 [autoload]
 
 SaveService="*res://scripts/save/save_service.gd"

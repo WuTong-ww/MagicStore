@@ -5,36 +5,42 @@ const test = require("node:test");
 const vm = require("node:vm");
 
 const metadata = {
-  file: "opening-music-test.bin", bytes: 6, track_id: "title",
-  volume: 0.5, fade_in_seconds: 1, crossfade_seconds: 1.5, timeout_seconds: 120,
+  track_id: "title",
+  tracks: Object.fromEntries(["title", "shop", "ending"].map(id => [id, { file: id + ".bin", bytes: 6 }])),
+  volume: 0.5, fade_in_seconds: 1, timeout_seconds: 120,
 };
 
 function harness(storedConfig) {
-  let resolveRequest;
-  const network = new Promise((resolve) => { resolveRequest = resolve; });
   const requests = [];
   const timers = new Map();
   let timerId = 0;
-  const source = {
-    connect() {},
-    start(time) { this.started = time; },
-    stop(time) { this.stopped = time; },
-  };
+  const sources = [];
   const gains = [];
   const context = {
     currentTime: 0,
     destination: {},
-    createBufferSource: () => source,
+    createBufferSource() {
+      const source = {
+        connect(node) { this.output = node; },
+        disconnect() { this.disconnected = true; },
+        start(time) { this.started = time; },
+        stop(time) { this.stopped = time; },
+      };
+      sources.push(source);
+      return source;
+    },
     createGain() {
       const gain = {
         gain: {
           events: [],
+          cancelScheduledValues(time) { this.events.push(["cancel", time]); },
           setValueAtTime(value, time) { this.events.push(["set", value, time]); },
           linearRampToValueAtTime(value, time) { this.events.push(["ramp", value, time]); },
         },
-        connect() {},
+        connect(node) { this.output = node; },
+        disconnect() { this.disconnected = true; },
       };
-      gains.push(gain.gain.events);
+      gains.push(gain);
       return gain;
     },
     decodeAudioData(bytes) {
@@ -48,7 +54,9 @@ function harness(storedConfig) {
     clearTimeout(id) { timers.delete(id); },
     queueMicrotask,
     location: { href: "https://test.example/preview/index.html" },
-    fetch(url, options) { requests.push([url.href, options.priority]); return network; },
+    fetch(url, { priority, signal }) {
+      return new Promise((resolve) => requests.push({ file: url.pathname.split("/").at(-1), priority, signal, resolve }));
+    },
   };
   if (storedConfig) {
     window.indexedDB = {
@@ -78,20 +86,17 @@ function harness(storedConfig) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../web/opening-music.js"), "utf8"), {
     window, URL, Uint8Array, ArrayBuffer, AbortController, TextDecoder,
   });
-  const outlet = window.MagicStoreOpeningMusic;
   return {
-    outlet, source, context, gains, requests,
-    release: (ok = true) => resolveRequest({
-      ok,
-      arrayBuffer: async () => Uint8Array.from([77, 83, 66, 49, 9 ^ 0xa5, 17 ^ 0xa5]).buffer,
-    }),
-    tick(time) {
-      context.currentTime = time;
-      for (const [id, timer] of timers) {
-        if (timer.ms > 2000) continue;
-        timers.delete(id);
-        timer.fn();
-        return;
+    outlet: window.MagicStoreOpeningMusic, context, sources, gains, requests,
+    release(file, ok = true, index = 0) {
+      requests.filter(request => request.file === file)[index].resolve({
+        ok,
+        arrayBuffer: async () => Uint8Array.from([77, 83, 66, 49, 9 ^ 0xa5, 17 ^ 0xa5]).buffer,
+      });
+    },
+    expireTimers() {
+      for (const [id, timer] of [...timers]) {
+        if (timers.delete(id)) timer.fn();
       }
     },
   };
@@ -99,84 +104,212 @@ function harness(storedConfig) {
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
-test("a ready payload starts from the gesture and transfers the loop position once", async () => {
+async function startTitle(h, music) {
+  music.prefetch();
+  h.release("title.bin");
+  await flush();
+  music.open(h.context);
+  await flush();
+}
+
+test("title prefetch survives a pre-open game request and the gesture starts it once", async () => {
   const h = harness();
   const music = h.outlet.create(metadata);
-  const game = [];
-  assert.equal(music.waitForTitle("title", (...args) => {
-    game.push(args);
-    music.acknowledgeHandoff();
-  }), true);
   music.prefetch();
-  h.release();
+  assert.equal(music.play("title", 10, 0, assert.fail), true);
+  h.release("title.bin");
   await flush();
   assert.equal(h.context.decodeCalls, undefined);
-  assert.deepEqual(h.requests, [["https://test.example/preview/opening-music-test.bin", "low"]]);
+  assert.deepEqual(h.requests.map(({ file, priority }) => [file, priority]), [["title.bin", "low"]]);
   music.open(h.context);
   assert.equal(h.context.decodeCalls, 1);
   await flush();
-  assert.equal(h.source.loop, true);
-  assert.deepEqual(h.gains[0], [["set", 0, 0], ["ramp", 1, 1]]);
-  assert.deepEqual(h.gains[1], [["set", 0.5, 0]]);
-  music.setVolume(0.5, true);
-  assert.deepEqual(h.gains[1].at(-1), ["set", 0, 0]);
-  h.tick(1.125);
-  assert.deepEqual(game, [[1.125, 1.5]]);
-  assert.deepEqual(h.gains[0].at(-1), ["ramp", 0, 2.625]);
-  assert.equal(h.source.stopped, 2.625);
-  assert.equal(music.waitForTitle("title", () => {}), false);
-});
-
-test("a slow response continues the same download and a missing asset releases Godot", async () => {
-  const h = harness();
-  const music = h.outlet.create(metadata);
-  music.prefetch();
-  music.open(h.context);
+  const [title] = h.sources;
+  assert.equal(title.loop, true);
+  assert.equal(title.started, 0);
+  assert.deepEqual(title.output.gain.events.slice(-2), [["set", 0, 0], ["ramp", 1, 1]]);
+  assert.deepEqual(title.output.output.gain.events, [["set", 0.5, 0]]);
+  h.context.currentTime = 2;
+  assert.equal(music.play("title", 10, 10, assert.fail), true);
+  assert.equal(h.sources.length, 1);
   assert.equal(h.requests.length, 1);
-  assert.equal(h.context.decodeCalls, undefined);
-  h.release();
-  await flush();
-  assert.equal(h.context.decodeCalls, 1);
-
-  const missing = harness();
-  assert.equal(missing.outlet.create(null), null);
-  const failed = missing.outlet.create(metadata);
-  const game = [];
-  failed.prefetch();
-  failed.waitForTitle("title", (...args) => game.push(args));
-  missing.release(false);
-  await flush();
-  assert.deepEqual(game, [[0, 0]]);
-  assert.equal(failed.waitForTitle("title", () => {}), false);
+  assert.equal(title.stopped, undefined);
 });
 
-test("leaving the title cancels a downloaded source and any deferred handoff", async () => {
+test("every new selection uses the audio clock and at most two connected voices", async () => {
   const h = harness();
   const music = h.outlet.create(metadata);
-  const game = [];
-  music.prefetch();
-  music.open(h.context);
-  music.waitForTitle("title", (...args) => game.push(args));
-  h.release();
-  await flush();
+  await startTitle(h, music);
+  const [title] = h.sources;
   h.context.currentTime = 0.4;
-  music.dismiss();
-  h.tick(2);
-  assert.equal(h.source.stopped, 0.4);
-  assert.deepEqual(game, []);
+  assert.equal(music.play("shop", 1.25, 0.5, assert.fail), true);
+  assert.equal(title.stopped, undefined);
+
+  h.release("shop.bin");
+  await flush();
+  const shop = h.sources[1];
+  assert.equal(shop.started, 0.4);
+  assert.equal(title.stopped, 0.9);
+  assert.deepEqual(title.output.gain.events.slice(-2), [["set", 0.4, 0.4], ["ramp", 0, 0.9]]);
+  assert.deepEqual(shop.output.gain.events.slice(-2), [["set", 0, 0.4], ["ramp", 1, 1.65]]);
+  assert.equal(shop.output.output, title.output.output);
+
+  h.context.currentTime = 0.6;
+  assert.equal(music.play("ending", 0, 0.5, assert.fail), true);
+  h.release("ending.bin");
+  await flush();
+  const ending = h.sources[2];
+  assert.equal(title.disconnected, true);
+  assert.equal(ending.started, 0.6);
+  assert.deepEqual(ending.output.gain.events.at(-1), ["set", 1, 0.6]);
+  assert.equal(h.sources.filter(source => !source.disconnected).length, 2);
+
+  music.stop(0);
+  assert(h.sources.every(source => source.disconnected));
+  assert.equal(music.play("ending", 0, 0, assert.fail), true);
+  h.release("ending.bin", true, 1);
+  await flush();
+  assert.notEqual(h.sources[3], ending);
+  assert.equal(h.sources[3].started, 0.6);
 });
 
+test("only the latest deferred failure invokes its fallback exactly once", async () => {
+  const h = harness();
+  const music = h.outlet.create(metadata);
+  await startTitle(h, music);
+  const calls = [];
+  assert.equal(music.play("shop", 0, 0.25, assert.fail), true);
+  assert.equal(music.play("ending", 0, 0.25, assert.fail), true);
+  assert.equal(h.requests[1].signal.aborted, true);
+  assert.equal(music.play("ending", 0, 0.25, (...args) => calls.push(args)), true);
+  assert.equal(h.requests.filter(request => request.file === "ending.bin").length, 1);
+  h.release("shop.bin", false);
+  h.release("ending.bin", false);
+  await flush();
+  assert.deepEqual(calls, [[]]);
+  assert.equal(music.play("ending", 0, 0, assert.fail), false);
+  assert.equal(music.play("unknown", 0, 0, assert.fail), false);
+  assert.equal(music.play(undefined, 0, 0, assert.fail), false);
+  assert.equal(h.sources.length, 1);
+  assert(h.sources[0].stopped < 1);
+});
 
-test("a saved mute applies before the first sound even while Godot is initializing", async () => {
+test("an unavailable prefetched title declines synchronously and an application stop cancels before-open audio", async () => {
+  const h = harness();
+  const music = h.outlet.create(metadata);
+  assert.equal(h.outlet.create(null), null);
+  music.prefetch();
+  h.release("title.bin", false);
+  await flush();
+  assert.equal(music.play("title", 0, 0, assert.fail), false);
+  music.open(h.context);
+  assert.equal(h.sources.length, 0);
+
+  const stopped = harness();
+  const stoppedMusic = stopped.outlet.create(metadata);
+  stoppedMusic.prefetch();
+  stoppedMusic.stop(0);
+  assert.equal(stopped.requests[0].signal.aborted, true);
+  stopped.release("title.bin");
+  stoppedMusic.open(stopped.context);
+  await flush();
+  assert.equal(stopped.context.decodeCalls, undefined);
+});
+
+test("a saved mute applies before the first sound and later changes reach all voices", async () => {
   const h = harness("[audio]\nui=0.45\nmusic=0.0\n");
   const music = h.outlet.create({
     ...metadata, settings_file: "/userfs/Preview/presentation.cfg",
   }, "/userfs/Preview");
   music.restoreVolume();
-  music.open(h.context);
-  h.release();
+  await startTitle(h, music);
+  const master = h.sources[0].output.output;
+  assert.deepEqual(master.gain.events, [["set", 0, 0]]);
+  music.play("shop", 1, 1, assert.fail);
+  h.release("shop.bin");
   await flush();
-  assert.deepEqual(h.gains[1], [["set", 0, 0]]);
+  assert.equal(h.sources[1].output.output, master);
   music.setVolume(0.25, false);
-  assert.deepEqual(h.gains[1].at(-1), ["set", 0.25, 0]);
+  assert.deepEqual(master.gain.events.at(-1), ["set", 0.25, 0]);
+  music.setVolume(0.25, true);
+  assert.deepEqual(master.gain.events.at(-1), ["set", 0, 0]);
+});
+
+test("a stalled decode releases the latest fallback without playing a stale buffer", async () => {
+  const h = harness();
+  let resolveDecode;
+  h.context.decodeAudioData = () => new Promise(resolve => { resolveDecode = resolve; });
+  const music = h.outlet.create(metadata);
+  const failures = [];
+  music.prefetch();
+  music.play("title", 1, 0, (...args) => failures.push(args));
+  h.release("title.bin");
+  await flush();
+  music.open(h.context);
+  h.expireTimers();
+  await flush();
+  assert.deepEqual(failures, [[]]);
+  resolveDecode({ duration: 5 });
+  await flush();
+  assert.equal(h.sources.length, 0);
+});
+
+
+test("the shared audio context follows page visibility with no music bundle", () => {
+  const audioCommands = [];
+  const never = new Promise(() => {});
+  class Context {
+    constructor() { this.state = "suspended"; }
+    suspend() { audioCommands.push("suspend"); return never; }
+    resume() { audioCommands.push("resume"); return never; }
+  }
+  class Engine {
+    static getMissingFeatures() { return []; }
+    init() { return never; }
+    preloadFile() { return never; }
+  }
+  function target() {
+    const listeners = {};
+    return {
+      dataset: {},
+      addEventListener(name, handle) { listeners[name] = handle; },
+      fire(name) { listeners[name]?.(); },
+    };
+  }
+  const document = target();
+  document.hidden = false;
+  document.body = {};
+  document.head = {};
+  const elements = new Map();
+  document.getElementById = (id) => {
+    if (!elements.has(id)) elements.set(id, target());
+    return elements.get(id);
+  };
+  const window = { AudioContext: Context, document, navigator: {}, location: { href: "https://test.example/" } };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../web/boot.js"), "utf8"), {
+    window, document, URL, Engine,
+    Image: class {},
+    MutationObserver: class { observe() {} },
+    MagicStoreWheel: { install() {} },
+  });
+  window.MagicStoreBoot.start({ executable: "index", fileSizes: {} }, {}, false, "");
+  const engineContext = new window.AudioContext();
+  assert.deepEqual(audioCommands, ["suspend"]);
+
+  document.hidden = true;
+  document.fire("visibilitychange");
+  assert.deepEqual(audioCommands, ["suspend"]);
+  document.getElementById("open-door").fire("click");
+  assert.deepEqual(audioCommands, ["suspend", "suspend"]);
+
+  document.hidden = false;
+  document.fire("visibilitychange");
+  document.fire("fullscreenchange");
+  document.fire("resize");
+  document.hidden = true;
+  document.fire("visibilitychange");
+  document.hidden = false;
+  document.fire("visibilitychange");
+  assert.deepEqual(audioCommands, ["suspend", "suspend", "resume", "suspend", "resume"]);
+  assert.equal(window.magicStoreAudioState(), engineContext.state);
 });

@@ -33,6 +33,15 @@
     let context = null;
     let activated = false;
     let reserved = false;
+    function syncAudioState() {
+      if (!context || context.state === "closed") return;
+      // Submit the new intent even if a previous suspend/resume is still pending.
+      const shouldRun = activated && !global.document.hidden;
+      (shouldRun ? context.resume() : context.suspend()).catch(() => {});
+    }
+    global.document.addEventListener("visibilitychange", () => {
+      if (activated) syncAudioState();
+    });
     function resume() {
       activated = true;
       // A click before Godot creates its context still has to use the browser gesture.
@@ -44,9 +53,7 @@
           return;
         }
       }
-      if (context && context.state !== "closed") {
-        context.resume().catch(() => {});
-      }
+      syncAudioState();
       return context;
     }
     if (NativeContext) {
@@ -57,8 +64,7 @@
             return context;
           }
           context = Reflect.construct(target, args, newTarget);
-          if (activated) resume();
-          else context.suspend().catch(() => {});
+          syncAudioState();
           return context;
         },
       });
@@ -181,7 +187,7 @@
     dropOldWebCaches().catch((error) => console.warn("Cache cleanup", error));
     retry.addEventListener("click", () => global.location.reload());
     function failed(error) {
-      openingMusic?.dismiss();
+      openingMusic?.stop(0);
       console.error(error);
       status.hidden = false;
       status.textContent = failure;
