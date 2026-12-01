@@ -111,7 +111,7 @@
 
 - 原生专项 618 项通过。`case_migration` 44 项、`deduction_board` 458 项、`emergent_case_transactions` 56 项、`polish_notebook_pages` 8 项、`save_delete` 52 项。
 - tests/web 的构建策略、字体与加载文案、音频配置、滚轮焦点和网页对话控制通过 55 项。各本地对照版均完成实际 Web 导出。
-- Chrome 关页专项本轮尚无整条流程的通过记录，首次尝试在开门后等待预览探针时达到 150 秒上限。动作耗时对照中的首案提问、翻牌和放入证据已实际点击并成功呈现。
+- Chrome 关页专项本轮尚无整条流程的通过记录，首次尝试在开门后等待预览探针时达到 150 秒上限。动作耗时对照中的首案提问、翻牌和放入证据已实际点击并成功呈现。 单独重跑的 Chrome 存档簿检查从 schema 11 旧档成功进入原咨询，校验了存档 ID。
 - 原生 `case_board_ui` 与 `case_flow_clarity` 长时间没有结果，已停止。固定案 `case_transactions` 在 60 秒的单项上限内未返回结果。
 
 ## 剩余优化
