@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "max_input_chars": 120,
+  "timeout_seconds": 8,
+  "asset_idle_timeout_seconds": 60,
+  "concurrent_requests": 8,
+  "per_session_minute": 6,
+  "per_session_day": 80,
+  "site_day": 1500,
+  "max_output_tokens": 400,
+  "temperature": 0.6,
+  "messages": {
+    "AI_DISABLED": "AI 未启用",
+    "RATE_LIMITED": "客人有些累了",
+    "UPSTREAM_TIMEOUT": "客人一时没想好怎么回答",
+    "UPSTREAM_INVALID_OR_UNAVAILABLE": "客人一时没想好怎么回答",
+    "INVALID_REQUEST": "这句话没能送到客人那里"
+  }
+}

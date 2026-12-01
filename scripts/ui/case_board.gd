@@ -733,7 +733,9 @@ func _refresh_evidence() -> void:
 		Units.minimum(token,Vector2(0,float(config.layout.evidence_height)))
 		token.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		token.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-		token.set_meta("available",public_view.get("phase") == "deduction" and not public_view.get("closed",false))
+		var attachable: bool = not row.get("bonus",false) and public_view.get("phase") == "deduction" and not public_view.get("closed",false)
+		token.set_meta("available",attachable)
+		if row.get("bonus",false): token.disabled = true
 		Materials.apply_evidence(token,kind,str(row.id))
 		token.toggle_mode = true
 		token.set_pressed_no_signal(str(row.id) == _selected_evidence)
@@ -760,7 +762,7 @@ func _set_busy(value: bool) -> void:
 		button.disabled = value or not bool(button.get_meta("available",true))
 
 func can_drop_material(slot_id: String, payload: Variant) -> bool:
-	return not _pending and not bool(host.busy) and _blocking_prelude().is_empty() and public_view.get("phase") == "deduction" and not public_view.get("closed",false) and payload is Dictionary and payload.get("kind") == "case_evidence" and payload.get("evidence_id") is String and slot_nodes.has(slot_id) and public_view.get("evidence",[]).any(func(row: Dictionary) -> bool: return row.id == payload.evidence_id)
+	return not _pending and not bool(host.busy) and _blocking_prelude().is_empty() and public_view.get("phase") == "deduction" and not public_view.get("closed",false) and payload is Dictionary and payload.get("kind") == "case_evidence" and payload.get("evidence_id") is String and slot_nodes.has(slot_id) and public_view.get("evidence",[]).any(func(row: Dictionary) -> bool: return row.id == payload.evidence_id and not row.get("bonus",false))
 
 func activate_slot(slot_id: String) -> void:
 	if _elimination_open:
@@ -788,7 +790,7 @@ func attach_material(slot_id: String, evidence_id: String) -> void:
 		return
 	await _submit("case_attach_evidence",{"slot_id":slot_id,"evidence_id":evidence_id})
 
-func _submit(action: String, values: Dictionary) -> void:
+func _submit(action: String, values: Dictionary, command_id: String = "") -> void:
 	if _pending or not is_instance_valid(host) or host.busy:
 		return
 	_pending = true
@@ -807,7 +809,7 @@ func _submit(action: String, values: Dictionary) -> void:
 	if command_submitter.is_valid():
 		result = await command_submitter.call(action,values)
 	else:
-		result = await host.run_action(action,values)
+		result = await host.run_action(action,values) if command_id.is_empty() else await host.run_action(action,values,command_id)
 	if not is_instance_valid(self) or not is_inside_tree():
 		return
 	_pending = false

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "followup_max_chars": 60,
+  "commission_max_chars": 120,
+  "reply_max_chars": 600,
+  "copy": {
+    "settings": "魔搭版可使用店内对话网关。服务暂不可用时，继续使用本地对白。",
+    "followup": "再问一句",
+    "followup_placeholder": "再问一句（选填）",
+    "thinking": "她想了想……",
+    "clue_found": "你问到了点子上",
+    "clue_source": "追问线索",
+    "followup_saved": "追问已记下。",
+    "followup_unavailable": "这次可以直接去翻牌。",
+    "cancelled": "已取消这次闲聊。",
+    "offline": "客人一时没想好怎么回答。",
+    "commission_prompt": "想随便聊聊。要是柜里有合用的，你觉得哪件合适？",
+    "greeting_prompt": "我们又见面了。请用客人的口吻打声招呼。",
+    "advice_memory": "上次店长给出的建议是：{text}",
+    "letter_prompt": "请按客人的口吻润色已写好的来信，保留原意和结果。",
+    "invalid_input": "请先写下想问的一句话。"
+  }
+}

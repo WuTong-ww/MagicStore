@@ -169,7 +169,7 @@ func _progress() -> int:
 	if view.get("closed",false): return 4
 	match view.get("phase",""):
 		"deduction": return 3
-		"cards": return 2
+		"cards": return 1 if view.get("followup",{}).get("available",false) else 2
 	return 1 if int(view.get("round",0)) > 0 else 0
 
 func refresh() -> void:
@@ -251,7 +251,7 @@ func refresh() -> void:
 	_refresh_case_regions()
 	page.visible = current in [0,4] or (current == 1 and view.get("phase") != "questions") or not utility_mode.is_empty()
 	var utility_rows: Array = view.get("extra_questions",[]) if utility_mode == "extra" else view.get("method_tools",[])
-	var signature := JSON.stringify([identity,current,view.get("closed",false),reaction_seen,selected_advice,view.get("advice",[]),view.get("review",[]),view.get("question_history",[]),prelude,utility_mode,utility_rows,echo])
+	var signature := JSON.stringify([identity,current,view.get("closed",false),reaction_seen,selected_advice,view.get("advice",[]),view.get("review",[]),view.get("question_history",[]),view.get("followup",{}),prelude,utility_mode,utility_rows,echo])
 	if signature != _page_signature:
 		_page_signature = signature
 		if compact_layout.active: page_scroll.set_deferred("scroll_vertical",0)
@@ -287,6 +287,7 @@ func refresh() -> void:
 		elif current == 1:
 			for row: Dictionary in view.get("question_history",[]):
 				body.add_child(UI.label(str(row.question)+"\n"+str(row.answer),int(board.config.flow.font_size)))
+			_build_ai_followup(view.get("followup",{}))
 		elif current == 4:
 			if view.get("closed",false):
 				if not reaction_seen:
@@ -462,6 +463,45 @@ func dismiss_guide() -> void:
 	if result.get("success",false):
 		board.refresh()
 		board.host.show_notice(str(board.config.flow.guide_closed))
+
+func _build_ai_followup(view: Dictionary) -> void:
+	if view.is_empty():
+		return
+	var words := GameState.modelscope_copy()
+	if view.get("used",false):
+		var answer := UI.label(str(view.reply_text),int(board.config.flow.font_size))
+		answer.name = "CaseFollowupAnswer"
+		body.add_child(answer)
+		if view.get("found",false):
+			body.add_child(UI.label(str(words.clue_found),int(board.config.flow.font_size),UI.GOLD))
+		return
+	if not view.get("available",false):
+		return
+	var editor := LineEdit.new()
+	editor.name = "CaseFollowupInput"
+	editor.placeholder_text = str(words.followup_placeholder)
+	editor.max_length = int(view.limit)
+	editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	Units.font(editor,"font_size",float(board.config.flow.font_size))
+	body.add_child(editor)
+	var submit := func() -> void:
+		var text := editor.text.strip_edges()
+		if text.is_empty() or board._pending or board.host.busy:
+			return
+		editor.editable = false
+		await board._submit("set_free_question",{"text":text,"modelscope_followup":true},str(view.action_id))
+		if is_instance_valid(editor) and editor.is_inside_tree():
+			editor.editable = true
+	var send := UI.button(str(words.followup),submit)
+	send.name = "CaseFollowupSubmit"
+	send.disabled = true
+	send.set_meta("available",false)
+	Units.font(send,"font_size",float(board.config.flow.font_size))
+	body.add_child(send)
+	editor.text_changed.connect(func(value: String) -> void:
+		send.set_meta("available",not value.strip_edges().is_empty())
+		send.disabled = not send.get_meta("available"))
+	editor.text_submitted.connect(func(_value: String) -> void: submit.call())
 
 func layout() -> void:
 	if not is_instance_valid(board) or not is_instance_valid(content): return

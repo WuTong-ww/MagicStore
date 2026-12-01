@@ -1,6 +1,8 @@
 extends RefCounted
 static func active() -> bool:
 	return OS.has_feature("web") or OS.has_feature("public_web")
+static func modelscope_ai_enabled() -> bool:
+	return OS.has_feature("public_web") and OS.has_feature("modelscope_ai")
 static func load_config() -> Dictionary:
 	var raw: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/ui/web.json"))
 	return raw if valid(raw) else {}

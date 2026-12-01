@@ -237,6 +237,14 @@ func _render() -> void:
 	chat_button.disabled = _last_busy
 	if _last_busy: hint.text = str(copy.saving)
 
+func show_recommended_item(id: String) -> void:
+	if id.is_empty() or _busy() or public_view.get("completed",false) or public_view.get("kind") != "shopping":
+		return
+	if not public_view.get("items",[]).any(func(row: Dictionary) -> bool: return row.item_id == id):
+		return
+	_mode = "selection"
+	_select_item(id)
+
 func _select_item(id: String) -> void:
 	if _busy() or not public_view.get("items",[]).any(func(row: Dictionary) -> bool: return row.item_id == id): return
 	_selected_item = id
@@ -291,6 +299,7 @@ func _toggle_chat() -> void:
 	var visit_id := _identity
 	var result := await _submit("set_free_question",_marker_fields("chat","chat"),"chat")
 	if not is_instance_valid(self) or is_queued_for_deletion() or not is_inside_tree() or not result.get("success",false) or _identity != visit_id: return
+	show_recommended_item(str(result.get("result",{}).get("item_id","")))
 	_chat_open = true
 	_render()
 	chat_opened.emit(visit_id)

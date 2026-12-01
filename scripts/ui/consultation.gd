@@ -491,14 +491,19 @@ func _send_text() -> void:
 	if text.is_empty():
 		host.show_notice(layout_config.copy.blank_question)
 		return
-	if text.length() > int(layout_config.text_limit):
-		host.show_notice(layout_config.copy.long_question % int(layout_config.text_limit))
+	var limit := int(layout_config.text_limit)
+	if _commission_enabled() and GameState.modelscope_available() and GameState.commission_view().get("kind") == "shopping":
+		limit = mini(limit,GameState.modelscope_commission_max_chars())
+	if text.length() > limit:
+		host.show_notice(layout_config.copy.long_question % limit)
 		return
 	_submitting_text = true
 	_refresh_busy()
 	var result: Dictionary = await host.run_action("talk", {"text": text})
 	if result.get("success", false) and is_instance_valid(input):
 		input.text = ""
+		if is_instance_valid(commission_panel):
+			commission_panel.show_recommended_item(str(result.get("result",{}).get("item_id","")))
 	if is_instance_valid(self):
 		_submitting_text = false
 		refresh()

@@ -2,9 +2,13 @@ extends Node
 ## Sole authority for game rules. UI reads snapshots and submits commands.
 
 signal state_changed
+signal modelscope_availability_changed
 signal action_failed(message: String)
 signal presentation_events_committed(events: Array)
 
+const PublicWeb = preload("res://scripts/core/public_web.gd")
+const ModelScopeGameplay = preload("res://scripts/core/modelscope_gameplay.gd")
+const ModelScopeProvider = preload("res://scripts/providers/modelscope_dialogue_provider.gd")
 const ContentLoader = preload("res://scripts/core/content_loader.gd")
 const MockProvider = preload("res://scripts/providers/mock_dialogue_provider.gd")
 const DivinationCatalog = preload("res://scripts/divination/catalog.gd")
@@ -59,6 +63,10 @@ var content_error: String = ""
 var dialogue_provider: RefCounted
 var _divination: DivinationSession
 var _provider_pending: bool = false
+var _modelscope_dialogue: RefCounted
+var _modelscope_config: Dictionary = {}
+var _modelscope_talk_active := false
+var _modelscope_talk_cancelled := false
 var people_generator: RefCounted
 var _generation_enabled := true
 var _generation_concurrency := 2
@@ -140,6 +148,12 @@ func _ready() -> void:
 		dialogue_provider.configure(self, catalog.topics + content.topics)
 	_reset_people_generator()
 	_reset_case_generator()
+	_modelscope_config = ModelScopeGameplay.load_config()
+	if PublicWeb.modelscope_ai_enabled() and not _modelscope_config.is_empty():
+		_modelscope_dialogue = ModelScopeProvider.new()
+		_modelscope_dialogue.configure(self)
+		_modelscope_dialogue.availability_changed.connect(func(_available: bool) -> void: modelscope_availability_changed.emit())
+		_modelscope_dialogue.call_deferred("check_availability")
 
 ## Engine and verification snapshot. UI must use player_snapshot and divination_view.
 func snapshot() -> Dictionary:
@@ -158,7 +172,12 @@ func player_snapshot() -> Dictionary:
 	return visible
 
 func commission_view() -> Dictionary:
-	return CommissionFlow.public_view(state,shop_config,CommissionFlow.load_config())
+	var view := CommissionFlow.public_view(state,shop_config,CommissionFlow.load_config())
+	if view.get("enabled",false):
+		var greeting := _modelscope_opening(str(view.visit_id))
+		if not greeting.is_empty():
+			view.opening = greeting+"\n"+str(view.opening)
+	return view
 
 func case_echo_view(visit_id: String = "") -> Dictionary:
 	var id := str(state.get("active_visit_id","")) if visit_id.is_empty() else visit_id
@@ -190,13 +209,189 @@ func story_view() -> Dictionary:
 func case_board_view() -> Dictionary:
 	if state.is_empty() or _divination == null:
 		return {"enabled":false}
-	var view: Dictionary = _divination.case_board_view(state,active_visit())
+	var visit := active_visit()
+	var view: Dictionary = _divination.case_board_view(state,visit)
+	var followup := _modelscope_followup_view(visit,view)
+	if not followup.is_empty():
+		view["followup"] = followup
 	var receipt := "r4_guide_"+str(state.save_id)
 	view["guide_receipt"] = receipt
 	view["guide_dismissed"] = state.processed_actions.has(receipt)
 	var order: Array = story_config.get("rules",{}).get("case_order",[])
 	view["show_guide"] = not order.is_empty() and view.get("id") == str(order.front()) and state.processed_actions.values().any(func(row: Variant) -> bool: return row is Dictionary and row.get("action_type") == "new_game")
 	return view
+
+func modelscope_available() -> bool:
+	return _modelscope_dialogue != null and not _modelscope_config.is_empty() and _modelscope_dialogue.is_available()
+
+func modelscope_commission_max_chars() -> int:
+	return int(_modelscope_config.get("commission_max_chars",0))
+
+func modelscope_copy() -> Dictionary:
+	return _modelscope_config.get("copy",{})
+
+func _modelscope_followup_definition(visit: Dictionary) -> Dictionary:
+	if visit.is_empty():
+		return {}
+	var case: Dictionary = state.divination.cases.get(visit.visit_id,{})
+	var definition_id: String = str(case.get("board",{}).get("definition_id",""))
+	var definition: Dictionary = _divination.case_definitions.get(definition_id,{})
+	return definition.get("followup_clue",{})
+
+func _modelscope_followup_view(visit: Dictionary, board_view: Dictionary) -> Dictionary:
+	if _modelscope_dialogue == null or not board_view.get("enabled",false):
+		return {}
+	var clue := _modelscope_followup_definition(visit)
+	if clue.is_empty():
+		return {}
+	var id := ModelScopeGameplay.followup_action_id(str(visit.visit_id))
+	var receipt: Dictionary = state.processed_actions.get(id,{})
+	var result: Dictionary = receipt.get("result",{})
+	var used: bool = receipt.get("success",false) and receipt.get("action_type") == "set_free_question" and result.get("modelscope_followup") == true and result.get("visit_id") == visit.visit_id
+	var found: bool = used and result.get("bonus_clue_id") == clue.clue_id
+	var board: Dictionary = state.divination.cases[visit.visit_id].get("board",{})
+	var available: bool = modelscope_available() and not used and board_view.get("phase") == "cards" and board.get("flipped_indices",[]).is_empty()
+	if found:
+		board_view.evidence.append({"id":clue.clue_id,"text":clue.statement,"kind":"testimony",
+			"source":modelscope_copy().clue_source,"slot_ids":[],"bonus":true})
+	return {"available":available,"used":used,"found":found,"action_id":id,
+		"reply_text":str(result.get("reply_text","")) if used else "","limit":int(_modelscope_config.followup_max_chars)}
+
+func _modelscope_person(snapshot_state: Dictionary, npc_id: String) -> Dictionary:
+	var profile: Dictionary = snapshot_state.get("people",{}).get("profiles",{}).get(npc_id,{})
+	if profile.is_empty():
+		return {}
+	var persona := People.model_persona(snapshot_state.people,npc_id)
+	persona["name"] = str(profile.get("name",""))
+	persona["role"] = str(profile.get("role",""))
+	return persona
+
+func _modelscope_ask(body: Dictionary) -> Dictionary:
+	if body.is_empty() or not modelscope_available():
+		return {}
+	return ModelScopeGameplay.approve(await _modelscope_dialogue.request_reply(body),body,int(_modelscope_config.reply_max_chars))
+
+func _modelscope_collect(key: String, body: Dictionary, output: Dictionary) -> void:
+	output[key] = await _modelscope_ask(body)
+
+func _modelscope_state_matches(save_id: String, version: int) -> bool:
+	return not state.is_empty() and state.save_id == save_id and state.state_version == version
+
+func _modelscope_followup_action(action: Dictionary) -> Dictionary:
+	var preliminary := _preflight(action)
+	if not preliminary.is_empty():
+		return preliminary
+	var view := case_board_view()
+	var followup: Dictionary = view.get("followup",{})
+	var words := modelscope_copy()
+	if not followup.get("available",false) or action.action_id != followup.action_id:
+		return _fail("FOLLOWUP_UNAVAILABLE",str(words.get("followup_unavailable","")))
+	var text: Variant = action.get("text")
+	if not text is String or text.strip_edges().is_empty() or text.length() > followup.limit:
+		return _fail("INVALID_INPUT",str(words.invalid_input))
+	var visit := active_visit()
+	var clue := _modelscope_followup_definition(visit)
+	var body := ModelScopeGameplay.request("followup",_modelscope_person(state,str(visit.npc_id)),text.strip_edges(),
+		str(view.id),str(visit.visit_id),{"clue_id":clue.clue_id,"dialogue":visit.dialogue})
+	var save_id: String = state.save_id
+	var version: int = state.state_version
+	_provider_pending = true
+	var reply := await _modelscope_ask(body)
+	_provider_pending = false
+	if not _modelscope_state_matches(save_id,version):
+		return _fail("STALE_VERSION",str(words.followup_unavailable))
+	if reply.is_empty():
+		return _fail("FOLLOWUP_UNAVAILABLE",str(words.offline))
+	var clue_ids: Array = reply.clue_ids
+	var result := {"visit_id":visit.visit_id,"modelscope_followup":true,"reply_text":reply.reply_text,"bonus_clue_id":str(clue_ids.front()) if not clue_ids.is_empty() else ""}
+	return _commit(state.duplicate(true),action,str(words.followup_saved if clue_ids.is_empty() else words.clue_found),result)
+
+func _modelscope_returning_request(candidate: Dictionary, visit: Dictionary) -> Dictionary:
+	var previous: Dictionary = {}
+	for row: Dictionary in state.visits:
+		if row.npc_id != visit.npc_id or row.phase != "ended":
+			continue
+		var prior_case: Dictionary = state.divination.cases.get(row.visit_id,{})
+		if not prior_case.get("board",{}).get("closure",{}).is_empty():
+			previous = row
+	if previous.is_empty():
+		return {}
+	var case: Dictionary = state.divination.cases.get(previous.visit_id,{})
+	var history := Memory.dialogue_context(state.people,str(visit.npc_id),30).filter(
+		func(row: Dictionary) -> bool: return row.visit_id == previous.visit_id and row.kind in ["feedback","statement"])
+	var board: Dictionary = case.get("board",{})
+	var definition := CaseSchema.definition_for_board(board,_divination.definitions_for(state))
+	var advice_id: String = str(board.get("closure",{}).get("advice_id",""))
+	for advice: Dictionary in definition.get("advice",[]):
+		if advice.id == advice_id:
+			history.append({"kind":"statement","audience":"both","memory_id":str(previous.visit_id)+":advice",
+				"text":str(modelscope_copy().advice_memory).format({"text":advice.text})})
+			break
+	var original := CaseEcho.matching_report(state,str(previous.visit_id))
+	if not original.is_empty() and not history.any(func(row: Dictionary) -> bool: return row.get("kind") == "feedback"):
+		history.append({"kind":"feedback","audience":"both","text":str(original.text),"memory_id":str(original.feedback_id)})
+	return ModelScopeGameplay.request("returning_guest",_modelscope_person(candidate,str(visit.npc_id)),
+		str(modelscope_copy().greeting_prompt),str(candidate.divination.cases[visit.visit_id].case_id),str(visit.visit_id),{"memories":history})
+
+func _modelscope_daily_action(action: Dictionary) -> Dictionary:
+	var preliminary := _preflight(action)
+	if not preliminary.is_empty():
+		return preliminary
+	var prepared := _prepare_daily_action(action)
+	if not prepared.success:
+		return prepared
+	var candidate: Dictionary = prepared.candidate
+	var save_id: String = state.save_id
+	var version: int = state.state_version
+	_provider_pending = true
+	var visit := _candidate_visit(candidate)
+	var reply := await _modelscope_ask(_modelscope_returning_request(candidate,visit))
+	if not reply.is_empty():
+		prepared.result["modelscope_opening"] = reply.reply_text
+	_provider_pending = false
+	if not _modelscope_state_matches(save_id,version):
+		return _fail("STALE_VERSION",str(modelscope_copy().offline))
+	return _finish_daily_action(action,prepared)
+
+func _modelscope_commission_request(visit: Dictionary, text: String) -> Dictionary:
+	if not modelscope_available() or text.length() > int(_modelscope_config.commission_max_chars) or visit.is_empty():
+		return {}
+	var view := commission_view()
+	if not view.get("enabled",false) or view.get("kind") != "shopping" or view.get("completed",false):
+		return {}
+	var id := str(visit.visit_id)
+	return ModelScopeGameplay.request("commission_chat",_modelscope_person(state,str(visit.npc_id)),
+		text,str(state.divination.cases[id].case_id),id,
+		{"item_ids":view.get("items",[]).map(func(item: Dictionary) -> String: return str(item.item_id)),
+		 "dialogue":visit.dialogue})
+
+func _modelscope_commission_open(action: Dictionary) -> Dictionary:
+	var preliminary := _preflight(action)
+	if not preliminary.is_empty():
+		return preliminary
+	var visit := active_visit()
+	var view := commission_view()
+	var id: String = str(visit.get("visit_id",""))
+	if not view.get("enabled",false) or id.is_empty() or action.get("commission_visit_id") != id \
+			or action.get("commission_choice_id") != "chat" or action.get("enabled") != free_question_enabled() \
+			or action.action_id != CommissionFlow.action_id(str(state.save_id),id,"chat"):
+		return _set_free_question(action)
+	var body := _modelscope_commission_request(visit,str(modelscope_copy().commission_prompt))
+	var save_id: String = state.save_id
+	var version: int = state.state_version
+	_provider_pending = true
+	var reply := await _modelscope_ask(body)
+	_provider_pending = false
+	if not _modelscope_state_matches(save_id,version):
+		return _fail("STALE_VERSION",str(modelscope_copy().offline))
+	return _set_free_question(action,reply)
+
+func _modelscope_opening(visit_id: String) -> String:
+	if _modelscope_dialogue != null:
+		for receipt: Dictionary in state.processed_actions.values():
+			if receipt.get("action_type") == "next_customer" and receipt.get("success",false) and receipt.result.get("visit_id") == visit_id:
+				return str(receipt.result.get("modelscope_opening",""))
+	return ""
 
 func free_question_enabled() -> bool:
 	return bool(state.get("divination",{}).get("settings",{}).get("free_question",false))
@@ -547,6 +742,11 @@ func ledger_view() -> Array:
 	return (state.get("shop", {}).get("ledger", []) + state.get("divination", {}).get("ledger", [])).duplicate(true)
 
 func cancel_dialogue() -> void:
+	if _modelscope_talk_active:
+		_modelscope_talk_cancelled = true
+		if _modelscope_dialogue.has_method("cancel_dialogue"):
+			_modelscope_dialogue.cancel_dialogue()
+		return
 	if dialogue_provider.has_method("cancel"):
 		dialogue_provider.cancel()
 
@@ -679,6 +879,10 @@ func active_visit() -> Dictionary:
 		if visit.visit_id == state.active_visit_id:
 			var visible := visit.duplicate(true)
 			visible.dialogue = CaseEcho.filter_dialogue(state,str(visit.visit_id),visit.get("dialogue",[]))
+			var greeting := _modelscope_opening(str(visit.visit_id))
+			if not greeting.is_empty() and not visible.dialogue.is_empty() and visible.dialogue.front().get("speaker") == "npc":
+				var opening: Dictionary = visible.dialogue.front()
+				opening.text = greeting+"\n"+str(opening.text)
 			return visible
 	return {}
 
@@ -690,10 +894,21 @@ func clock_text() -> String:
 
 ## UI uses this coroutine-compatible entry. Mock returns immediately; HTTP may await.
 func execute_action_async(action: Dictionary) -> Dictionary:
-	if action.get("type", "") != "talk":
-		return execute_action(action)
 	if _provider_pending:
 		return _fail("BUSY", "正在等待对话回复，请稍候。")
+	var kind: Variant = action.get("type","")
+	if kind == "set_free_question" and action.get("modelscope_followup") == true:
+		return await _modelscope_followup_action(action)
+	var studio_daily: bool = kind == "next_customer"
+	if modelscope_available():
+		if studio_daily:
+			return await _modelscope_daily_action(action)
+		if kind == "set_free_question" and action.get("commission_kind") == "chat":
+			return await _modelscope_commission_open(action)
+	elif studio_daily and _modelscope_dialogue != null and _modelscope_dialogue.has_method("check_availability"):
+		_modelscope_dialogue.call_deferred("check_availability")
+	if kind != "talk":
+		return execute_action(action)
 	var preliminary: Dictionary = _preflight(action)
 	if not preliminary.is_empty():
 		return preliminary
@@ -704,16 +919,36 @@ func execute_action_async(action: Dictionary) -> Dictionary:
 	var save_id: String = state.save_id
 	prepared.request["action_id"] = action.action_id
 	prepared.request["request_id"] = make_id("request")
-	_provider_pending = true
-	if people_generator != null:
-		people_generator.set_dialogue_busy(true)
-	var response: Variant = await dialogue_provider.request_reply(prepared.request)
-	_provider_pending = false
-	if people_generator != null:
-		people_generator.set_dialogue_busy(false)
+	_set_talk_pending(true)
+	var online_reply: Dictionary = {}
+	var active := active_visit()
+	var active_id := str(active.get("visit_id",""))
+	var online_request: Dictionary = {}
+	if action.get("topic_id","").is_empty() and not active_id.is_empty() and state.processed_actions.has(CommissionFlow.action_id(save_id,active_id,"chat")):
+		online_request = _modelscope_commission_request(active,prepared.input_text)
+	if not online_request.is_empty():
+		_modelscope_talk_active = true
+		_modelscope_talk_cancelled = false
+		online_reply = await _modelscope_ask(online_request)
+		_modelscope_talk_active = false
+		if _modelscope_talk_cancelled:
+			_set_talk_pending(false)
+			return _fail("CANCELLED",str(modelscope_copy().cancelled))
+	var response: Variant
+	if online_reply.is_empty():
+		response = await dialogue_provider.request_reply(prepared.request)
+	else:
+		response = {"reply_text":online_reply.reply_text,"intent":"clarify","clue_ids":[],"error_code":"",
+			"needs_clarification":true,"branch_id":"","mood":online_reply.mood}
+	_set_talk_pending(false)
 	if state.is_empty() or state.save_id != save_id or state.state_version != version:
 		return _fail("STALE_VERSION", "对话期间状态已变化，请重新发送。")
-	return _complete_talk(action, prepared.input_text, response)
+	return _complete_talk(action, prepared.input_text, response,str(online_reply.get("item_id","")))
+
+func _set_talk_pending(pending: bool) -> void:
+	_provider_pending = pending
+	if people_generator != null:
+		people_generator.set_dialogue_busy(pending)
 
 ## Synchronous convenience for CLI tests/local mock; HTTP callers use async entry.
 func execute_action(action: Dictionary) -> Dictionary:
@@ -1081,7 +1316,7 @@ func _prepare_talk(action: Dictionary) -> Dictionary:
 	request.private_guardrails.append_array(GeneratedCases.private_anchors(case))
 	return {"success": true, "input_text": input_text, "request": request}
 
-func _complete_talk(action: Dictionary, input_text: String, response: Variant) -> Dictionary:
+func _complete_talk(action: Dictionary, input_text: String, response: Variant, recommended_item: String = "") -> Dictionary:
 	if not response is Dictionary or not response.get("reply_text") is String or not response.get("intent") is String or not response.get("clue_ids") is Array or not response.get("needs_clarification") is bool or not response.get("error_code") is String:
 		return _fail("PROVIDER_INVALID", "对话返回格式无效，未消耗时间。")
 	if not response.error_code.is_empty():
@@ -1134,7 +1369,11 @@ func _complete_talk(action: Dictionary, input_text: String, response: Variant) -
 	visit["followup_questions"] = questions
 	visit["followup_action_id"] = action.action_id
 	var message: String = "交谈已保存。" if new_clues.is_empty() else "获得新线索，交谈已保存。"
-	return _commit(candidate, action, message, {"visit_id": visit.visit_id, "reply_text": response.reply_text, "clue_ids": new_clues, "intent": response.intent, "branch_id": branch, "needs_clarification": response.needs_clarification,"followup_questions":questions,"mood":mood},presentation_events)
+	var result := {"visit_id": visit.visit_id, "reply_text": response.reply_text, "clue_ids": new_clues, "intent": response.intent,
+		"branch_id": branch, "needs_clarification": response.needs_clarification,"followup_questions":questions,"mood":mood}
+	if not recommended_item.is_empty() and commission_view().get("items",[]).any(func(item: Dictionary) -> bool: return item.item_id == recommended_item):
+		result["item_id"] = recommended_item
+	return _commit(candidate,action,message,result,presentation_events)
 
 func _divination_action(action: Dictionary) -> Dictionary:
 	var candidate: Dictionary = state.duplicate(true)
@@ -1400,9 +1639,9 @@ func _migrate_creation_receipt_schema(candidate: Dictionary) -> void:
 	if int(candidate.schema_version)==SaveService.PRE_TITLE_SCHEMA:
 		candidate.schema_version = SaveService.NEW_GAME_RECEIPT_SCHEMA
 
-func _set_free_question(action: Dictionary) -> Dictionary:
+func _set_free_question(action: Dictionary, online_chat: Dictionary = {}) -> Dictionary:
 	var copy: Dictionary = CaseSchema.load_rules().copy
-	if not action.get("enabled") is bool:
+	if not action.get("enabled") is bool or str(action.action_id).begins_with(ModelScopeGameplay.FOLLOWUP_ACTION_ID_PREFIX):
 		return _fail("INVALID_FREE_QUESTION",copy.invalid_free_question)
 	var receipt: Dictionary = {"enabled":action.enabled}
 	var message: String = copy.free_question_saved
@@ -1431,6 +1670,12 @@ func _set_free_question(action: Dictionary) -> Dictionary:
 		message = str(words.get("chat",copy.free_question_saved) if kind == "chat" else words.get("complete_hint",copy.free_question_saved))
 	var candidate: Dictionary = state.duplicate(true)
 	candidate.divination.settings.free_question = action.enabled
+	if action.get("commission_kind") == "chat" and not online_chat.is_empty():
+		var visit := _candidate_visit(candidate)
+		visit.dialogue.append({"speaker":"npc","text":online_chat.reply_text,"mood":online_chat.mood})
+		var item_id := str(online_chat.item_id)
+		if not item_id.is_empty() and commission_view().get("items",[]).any(func(item: Dictionary) -> bool: return item.item_id == item_id):
+			receipt["item_id"] = item_id
 	return _commit(candidate,action,message,receipt)
 
 func _story_choice(action: Dictionary) -> Dictionary:
@@ -1442,6 +1687,17 @@ func _story_choice(action: Dictionary) -> Dictionary:
 	return _commit(candidate,action,outcome.get("message",""),outcome.get("result",{}),events)
 
 func _daily_action(action: Dictionary) -> Dictionary:
+	var prepared := _prepare_daily_action(action)
+	return _finish_daily_action(action,prepared) if prepared.success else prepared
+
+func _finish_daily_action(action: Dictionary, prepared: Dictionary) -> Dictionary:
+	var result := _commit(prepared.candidate,action,prepared.message,prepared.result,prepared.events)
+	var binding: Dictionary = prepared.get("retire_binding",{})
+	if result.success and not binding.is_empty():
+		_case_coordinator.retire(binding)
+	return result
+
+func _prepare_daily_action(action: Dictionary) -> Dictionary:
 	if not _sequential():
 		return _fail("SEQUENTIAL_DISABLED",daily_loop_config.copy.legacy_disabled)
 	var candidate: Dictionary = state.duplicate(true)
@@ -1456,7 +1712,7 @@ func _daily_action(action: Dictionary) -> Dictionary:
 				return _case_failure()
 			DailyLoop.read_letters(candidate,_divination.data,daily_loop_config)
 			candidate.daily_loop.phase = "reception"
-			return _commit(candidate,action,copy.letters_read,{},events)
+			return {"success":true,"candidate":candidate,"message":copy.letters_read,"result":{},"events":events}
 		"next_customer":
 			if not candidate.active_visit_id.is_empty():
 				return _fail("ACTIVE_VISIT",copy.active_visit)
@@ -1488,10 +1744,8 @@ func _daily_action(action: Dictionary) -> Dictionary:
 			if not outcome.success:
 				return _fail(outcome.error_code,outcome.message)
 			loop.active_arrival_id = id
-			var committed := _commit(candidate,action,copy.next_started,outcome.result,events)
-			if committed.success and not chosen.get("binding",{}).is_empty():
-				_case_coordinator.retire(chosen.binding)
-			return committed
+			return {"success":true,"candidate":candidate,"message":copy.next_started,"result":outcome.result,
+				"events":events,"retire_binding":chosen.get("binding",{})}
 		"close_shop":
 			if not candidate.active_visit_id.is_empty():
 				return _fail("ACTIVE_VISIT",copy.active_visit)
@@ -1503,7 +1757,7 @@ func _daily_action(action: Dictionary) -> Dictionary:
 			events = _advance(candidate,maxi(0,night-int(candidate.clock_minutes)))
 			candidate.player.energy = int(daily_loop_config.daily_energy)
 			DailyLoop.close(candidate,daily_loop_config)
-			return _commit(candidate,action,copy.closed,{},events)
+			return {"success":true,"candidate":candidate,"message":copy.closed,"result":{},"events":events}
 	return _fail("UNKNOWN_ACTION",copy.invalid_state)
 
 func _migrate_appearance_schema(candidate: Dictionary) -> bool:

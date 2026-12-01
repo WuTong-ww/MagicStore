@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "cases": {
+    "fixed_invitation": {
+      "clue_id": "fixed_invitation_followup",
+      "trigger_hint": "追问店里旧笔记的装订"
+    },
+    "fixed_bread": {
+      "clue_id": "fixed_bread_followup",
+      "trigger_hint": "追问公交站老人平时留意什么"
+    },
+    "fixed_key": {
+      "clue_id": "fixed_key_followup",
+      "trigger_hint": "追问先生平日最常念的诗句"
+    },
+    "fixed_music_box": {
+      "clue_id": "fixed_music_box_followup",
+      "trigger_hint": "追问她对外婆旧曲的想法"
+    },
+    "fixed_last_pages": {
+      "clue_id": "fixed_last_pages_followup",
+      "trigger_hint": "追问他亲手写信的感受"
+    }
+  }
+}

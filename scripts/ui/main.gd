@@ -207,6 +207,7 @@ func _ready() -> void:
 	workbench.host = self
 	_register_modal(workbench,"Workbench")
 	GameState.state_changed.connect(_refresh)
+	GameState.modelscope_availability_changed.connect(_refresh)
 	GameState.presentation_events_committed.connect(_on_presentation_events)
 	GameState.action_failed.connect(show_notice)
 	_build_people_window()
@@ -644,7 +645,8 @@ func run_action(action_type: String, extra: Dictionary = {}, command_id: String 
 	var snapshot: Dictionary = GameState.player_snapshot()
 	if not snapshot.is_empty() and not action.has("expected_version"):
 		action["expected_version"] = snapshot.get("state_version", 0)
-	show_notice("正在等对方回应…" if action_type == "talk" else "正在保存…")
+	var online_chat: bool = action.get("modelscope_followup") == true or (action.get("commission_kind") == "chat" and GameState.modelscope_available())
+	show_notice(str(GameState.modelscope_copy().get("thinking","")) if online_chat else ("正在等对方回应…" if action_type == "talk" else "正在保存…"))
 	if _web_ui("present_busy_frame"):
 		if DisplayServer.get_name() == "headless": await get_tree().process_frame
 		else: await RenderingServer.frame_post_draw
@@ -1163,6 +1165,8 @@ func _open_public_settings() -> void:
 	var dialog := make_modal("PublicSettings",config.copy.title,Vector2(config.window_size[0],config.window_size[1]))
 	dialog.close_requested.connect(dialog.queue_free)
 	var box := dialog.scroll_column("SettingsLetterScroll")
+	if preload("res://scripts/core/public_web.gd").modelscope_ai_enabled():
+		box.add_child(UI.label(str(GameState.modelscope_copy().get("settings",config.copy.offline))))
 	if is_instance_valid(presentation_audio): presentation_audio.add_settings_controls(box)
 	if _web_packs != null: _web_packs.add_music_status(box)
 	_add_motion_settings(box)
