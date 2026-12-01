@@ -596,7 +596,8 @@ func _commission_enabled() -> bool:
 func _refresh_case_board() -> void:
 	if not is_instance_valid(case_board):
 		return
-	case_board.refresh()
+	var cached_ui := _web_cached_ui()
+	case_board.refresh(not cached_ui)
 	var commission := GameState.commission_view()
 	if is_instance_valid(commission_panel):
 		commission_panel.refresh(commission)
@@ -611,7 +612,7 @@ func _refresh_case_board() -> void:
 		keyboard_hint.visible = chat
 		_queue_layout()
 		return
-	var board_enabled := _case_board_enabled()
+	var board_enabled := bool(case_board.public_view.get("enabled",false)) if cached_ui else _case_board_enabled()
 	var free_questions: bool = board_enabled and GameState.free_question_enabled()
 	if board_enabled and not case_board._blocking_prelude().is_empty():
 		free_questions = false
