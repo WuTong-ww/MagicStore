@@ -33,6 +33,8 @@ var paper: Panel
 var slot_area: VBoxContainer
 var book_title: Label
 var book_slot_scroll: ScrollContainer
+var compact_tabs: HBoxContainer
+var _materials_page := true
 var book_left_vine: TextureRect
 var book_right_vine: TextureRect
 var speech_nameplate: Control
@@ -732,7 +734,10 @@ func _refresh_evidence() -> void:
 		token.pressed.connect(func():
 			_selected_evidence = str(row.id)
 			_refresh_evidence()
-			if is_instance_valid(flow): flow.refresh())
+			if is_instance_valid(flow): flow.refresh()
+			if ViewportMetrics.measure(self).get("compact",false):
+				_show_materials(false)
+				_scroll_to_eligible_slot.call_deferred())
 		evidence_box.add_child(token)
 	_queue_material_pages()
 
@@ -1040,6 +1045,16 @@ func _setup_materials() -> void:
 	book_right_vine = Materials.make_divider()
 	book_right_vine.name = "CaseNotebookRightVine"
 	paper.add_child(book_right_vine)
+	compact_tabs = HBoxContainer.new()
+	compact_tabs.name = "CaseCompactTabs"
+	compact_tabs.hide()
+	paper.add_child(compact_tabs)
+	for tab: String in ["slots","materials"]:
+		var button := UI.button(str(responsive_config.compact.copy[tab]),_show_materials.bind(tab == "materials"))
+		button.name = "CaseTab_"+tab
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.toggle_mode = true
+		compact_tabs.add_child(button)
 	evidence_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	speech_nameplate = Panel.new()
 	speech_nameplate.name = "CaseGuestNameplate"
@@ -1075,6 +1090,7 @@ func _refresh_material_name() -> void:
 	if not is_instance_valid(speech_nameplate): return
 	var guest: Dictionary = public_view.get("guest",GameState.divination_view().get("guest",{}))
 	var padding: float = Units.local(self,float(config.layout.padding))
+	var compact: bool = ViewportMetrics.measure(self).get("compact",false)
 	for pair: Array in [[speech_nameplate,speech_name,speech_panel],[reaction_nameplate,reaction_name,reaction_panel]]:
 		var nameplate: Control = pair[0]
 		var label: Label = pair[1]
@@ -1084,9 +1100,10 @@ func _refresh_material_name() -> void:
 		label.position = Vector2(padding,padding*0.5)
 		label.size = label.get_combined_minimum_size()
 		nameplate.size = label.size+Vector2(padding*2.0,padding)
-		nameplate.position = Vector2(padding,-nameplate.size.y*0.5)
+		nameplate.position = Vector2(padding,padding if compact else -nameplate.size.y*0.5)
+		var bottom := nameplate.position.y+nameplate.size.y+padding
 		for child: Node in parent.get_children():
-			if child is MarginContainer: Units.constant(child,"margin_top",(padding+nameplate.size.y*0.5)/Units.local(self,1.0))
+			if child is MarginContainer: Units.constant(child,"margin_top",bottom/Units.local(self,1.0))
 	_layout_material_speech.call_deferred()
 
 func _layout_material_speech() -> void:
@@ -1133,6 +1150,15 @@ func _queue_material_pages() -> void:
 
 func _layout_material_pages() -> void:
 	if not is_instance_valid(paper) or not is_instance_valid(book_slot_scroll): return
+	var compact: bool = ViewportMetrics.measure(self).get("compact",false)
+	for decoration: Control in [book_title,book_left_vine,book_right_vine,evidence_title]:
+		decoration.visible = not compact
+	if compact:
+		_layout_compact_book()
+		return
+	book_slot_scroll.show()
+	evidence_scroll.show()
+	_highlight_eligible_slots([])
 	var material: Dictionary = Materials.load_config()
 	var guides: Array = Materials.content_rects(paper.size,"notebook",Units.vector(self,Vector2.ONE))
 	if material.is_empty() or guides.size() != 2: return
@@ -1173,6 +1199,54 @@ func _layout_material_pages() -> void:
 		paper.set_meta("material_effective_css_scale",effective)
 		paper.set_meta("material_effective_font_sizes",{"body":roundi(Units.local(self,float(config.layout.body_font)))*effective.y,"answer":roundi(Units.local(self,float(config.layout.answer_font)))*effective.y,"small":roundi(Units.local(self,float(config.layout.small_font)))*effective.y})
 		paper.set_meta("material_content_rects",guides)
+
+func _show_materials(value: bool) -> void:
+	_materials_page = value
+	_layout_material_pages()
+
+func _eligible_slots() -> Array:
+	if _selected_evidence.is_empty(): return []
+	for row: Dictionary in public_view.get("evidence",[]):
+		if str(row.id) == _selected_evidence: return row.slot_ids
+	return []
+
+func _scroll_to_eligible_slot() -> void:
+	var eligible := _eligible_slots()
+	if eligible.is_empty(): return
+	var slot: Control = slot_nodes.get(eligible[0])
+	if is_instance_valid(slot): book_slot_scroll.scroll_vertical = int(slot.position.y)
+
+func _highlight_eligible_slots(eligible: Array) -> void:
+	for slot: Control in slot_area.get_children():
+		var active: bool = slot.slot_id in eligible
+		var frame := slot.get_node_or_null("CaseEligibleTarget") as Panel
+		if active and frame == null:
+			frame = Panel.new()
+			frame.name = "CaseEligibleTarget"
+			frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			frame.set_as_top_level(false)
+			slot.add_child(frame)
+			frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			var outline := StyleBoxFlat.new()
+			outline.bg_color = Color.TRANSPARENT
+			outline.border_color = Color(config.colors.seal)
+			outline.set_border_width_all(int(config.layout.border)*2)
+			frame.add_theme_stylebox_override("panel",outline)
+		if frame != null: frame.visible = active
+
+func _layout_compact_book() -> void:
+	var gap := Units.vector(self,Vector2.ONE*float(responsive_config.compact.gap))
+	var width := maxf(1,paper.size.x-gap.x*2)
+	compact_tabs.get_child(0).set_pressed_no_signal(not _materials_page)
+	compact_tabs.get_child(1).set_pressed_no_signal(_materials_page)
+	var body_size := Vector2(width,maxf(1,paper.size.y-gap.y*2))
+	for page: ScrollContainer in [book_slot_scroll,evidence_scroll]:
+		page.position = gap
+		page.size = body_size
+	book_slot_scroll.visible = not _materials_page
+	evidence_scroll.visible = _materials_page
+	evidence_box.columns = 1
+	_highlight_eligible_slots(_eligible_slots())
 
 func _make_empty_drop_outline(slot: Control) -> void:
 	var material: Dictionary = Materials.load_config()

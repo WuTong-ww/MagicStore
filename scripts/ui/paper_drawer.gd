@@ -57,6 +57,7 @@ var content: VBoxContainer
 var right_content: VBoxContainer
 var notebook_pages: Control
 var panel: PanelContainer
+var compact_close: Button
 var bookmark: Button
 var expanded := false
 var slide: Tween
@@ -148,6 +149,10 @@ func _ready() -> void:
 	for slot: String in ["font_color","font_hover_color","font_pressed_color","font_focus_color","font_disabled_color"]:
 		bookmark.add_theme_color_override(slot,Color(config.drawer_bookmark.ink_color))
 	add_child(bookmark)
+	compact_close = UI.button(str(responsive_config.compact.copy.close),func(): set_expanded(false,false))
+	compact_close.name = "CompactDrawerClose"
+	compact_close.hide()
+	add_child(compact_close)
 	_build_notification()
 	resized.connect(_layout)
 	get_tree().root.size_changed.connect(_on_client_resized)
@@ -269,7 +274,7 @@ func set_expanded(value: bool, animate: bool = true) -> void:
 	if not ViewportMetrics.valid(metrics): return
 	var previous_panel: Vector2 = panel.position
 	_layout()
-	if not animate: return
+	if not animate or metrics.get("compact",false): return
 	var target_panel: Vector2 = panel.position
 	panel.show()
 	panel.position = previous_panel
@@ -306,7 +311,12 @@ func _layout() -> void:
 	var height := minf(preferred.y,safe_height)
 	var top := header+margin+notice_height
 	var left := client.x-width-(0.0 if metrics.short else margin) if expanded else client.x
+	var compact: bool = bool(metrics.compact)
 	var available := Rect2(Vector2(left,top),Vector2(width,height))
+	if compact and expanded: available = Rect2(Vector2.ZERO,client)
+	var compact_config: Dictionary = responsive_config.compact
+	notebook_pages.top_inset = (float(compact_config.tap_target)+float(compact_config.gap)*2)/metrics.css_per_local_unit.y if compact else 0.0
+	notebook_pages.call_deferred("_layout_pages")
 	ResponsiveLayout.apply(panel,ResponsiveLayout.fit_minimum(available.size,available,metrics,Vector2(0.5,0.5),true))
 	if material.is_empty():
 		notebook_pages.left_scroll.position = Vector2.ZERO
@@ -314,9 +324,9 @@ func _layout() -> void:
 	panel.set_meta("material_fixed_layout",true)
 	panel.set_meta("material_content_rects",Materials.content_rects(panel.size,"notebook",Units.vector(self,Vector2.ONE)))
 	panel.set_meta("material_effective_css_scale",panel.get_global_transform_with_canvas().get_scale()*metrics.css_per_local_unit)
-	panel.z_index = int(responsive_config.overlay_z)+1
+	panel.z_index = int(responsive_config.title_z)-1 if compact else int(responsive_config.overlay_z)+1
 	panel.visible = expanded
-	var backdrop_box := Rect2(Vector2(0,header),Vector2(client.x,maxf(1,client.y-header-dock)))
+	var backdrop_box := Rect2(Vector2.ZERO,client) if compact else Rect2(Vector2(0,header),Vector2(client.x,maxf(1,client.y-header-dock)))
 	ResponsiveLayout.apply(backdrop,ResponsiveLayout.fit_minimum(backdrop_box.size,backdrop_box,metrics))
 	backdrop.z_index = int(responsive_config.overlay_z)
 	backdrop.visible = expanded
@@ -326,6 +336,14 @@ func _layout() -> void:
 	var toggle_box := Rect2(Vector2(maxf(0,client.x-toggle_size.x-edge_inset),toggle_top),toggle_size)
 	ResponsiveLayout.apply(bookmark,ResponsiveLayout.fit_minimum(toggle_size,toggle_box,metrics))
 	bookmark.z_index = int(responsive_config.overlay_z)+2
+	bookmark.visible = not (compact and expanded)
+	compact_close.visible = compact and expanded
+	if compact_close.visible:
+		var gap := float(compact_config.gap)
+		var close_size: Vector2 = (compact_close.get_combined_minimum_size()*metrics.css_per_local_unit).max(Vector2.ONE*float(compact_config.tap_target))
+		var close_box := Rect2(Vector2(client.x-close_size.x-float(responsive_config.safe_margin),gap),close_size)
+		ResponsiveLayout.apply(compact_close,ResponsiveLayout.fit_minimum(close_size,close_box,metrics))
+		compact_close.z_index = int(responsive_config.title_z)
 	_layout_notification(metrics,toggle_box)
 	input_overlay_changed.emit()
 

@@ -4,11 +4,14 @@ signal new_game_requested
 signal return_title_requested
 const UI = preload("res://scripts/ui/ui_kit.gd")
 const Units = preload("res://scripts/ui/ui_units.gd")
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 const Summary = preload("res://scripts/story/ending_summary.gd")
 const Lamp = preload("res://scripts/ui/ending_lamp.gd")
 var config: Dictionary = {}
 var public_view: Dictionary = {}
 var _column: VBoxContainer
+var _reading: VBoxContainer
+var _compact_reading: ScrollContainer
 var _epilogues: ScrollContainer
 var _labels: Array[Dictionary] = []
 var _buttons: Array[Button] = []
@@ -28,6 +31,7 @@ func setup(view: Dictionary) -> void:
 	_buttons.clear()
 	_lamps.clear()
 	_boxes.clear()
+	_compact_reading = null
 	_epilogues = null
 	for child: Node in get_children():
 		remove_child(child)
@@ -35,17 +39,26 @@ func setup(view: Dictionary) -> void:
 	if config.is_empty(): return
 	_column = _box()
 	add_child(_column)
+	_reading = _box()
+	_reading.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_column.add_child(_reading)
 	var complete: bool = view.get("status")=="complete"
 	if complete:
 		var heading := _text(str(view.get("title","")),"title_font","EndingTitle")
 		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_column.add_child(heading)
-	_column.add_child(_text(str(view.get("text","")),"body_font","RevealedEndingText"))
+		_reading.add_child(heading)
+	_reading.add_child(_text(str(view.get("text","")),"body_font","RevealedEndingText"))
 	if complete:
-		_column.add_child(_text(str(view.get("closing_text","")),"body_font","EndingClosing"))
+		_reading.add_child(_text(str(view.get("closing_text","")),"body_font","EndingClosing"))
 		_add_lights(view.get("lights",{}))
-		_column.add_child(_text(str(config.copy.epilogues_heading),"small_font","EndingEpiloguesHeading",true))
+		_reading.add_child(_text(str(config.copy.epilogues_heading),"small_font","EndingEpiloguesHeading",true))
 		_add_epilogues(view.get("epilogues",[]))
+		_compact_reading = ScrollContainer.new()
+		_compact_reading.name = "EndingCompactReading"
+		_compact_reading.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_compact_reading.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_compact_reading.hide()
+		_column.add_child(_compact_reading)
 		var actions := HBoxContainer.new()
 		actions.name = "EndingActions"
 		_boxes.append(actions)
@@ -85,11 +98,11 @@ func _add_lights(lights: Dictionary) -> void:
 	var score := _text(str(config.copy.lights_score).format({"count":lights.get("total",0),"maximum":lights.get("maximum",0)}),"small_font","EndingLightsScore",true)
 	score.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	header.add_child(score)
-	_column.add_child(header)
+	_reading.add_child(header)
 	var row := HBoxContainer.new()
 	row.name = "EndingLamps"
 	_boxes.append(row)
-	_column.add_child(row)
+	_reading.add_child(row)
 	for index: int in range(lights.get("cases",[]).size()):
 		var case: Dictionary = lights.cases[index]
 		var entry := _box()
@@ -112,7 +125,7 @@ func _add_epilogues(rows: Array) -> void:
 	_epilogues.name = "EndingEpilogues"
 	_epilogues.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_epilogues.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_column.add_child(_epilogues)
+	_reading.add_child(_epilogues)
 	var content := _box()
 	_epilogues.add_child(content)
 	for index: int in range(rows.size()):
@@ -125,10 +138,19 @@ func _add_epilogues(rows: Array) -> void:
 func _metric(key: String, compact: bool) -> int:
 	return int(config.layout.get("compact_"+key,config.layout[key]) if compact else config.layout[key])
 
+func _set_compact_reading(compact: bool) -> void:
+	if not is_instance_valid(_compact_reading) or _compact_reading.visible == compact: return
+	_compact_reading.visible = compact
+	_reading.reparent(_compact_reading if compact else _column,false)
+	_epilogues.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED if compact else ScrollContainer.SCROLL_MODE_AUTO
+	if not compact: _column.move_child(_reading,0)
+
 func _layout() -> void:
 	if config.is_empty() or not is_instance_valid(_column): return
+	var mobile: bool = Metrics.measure(self).get("compact",false)
+	_set_compact_reading(mobile)
 	var compact_limit := Units.vector(self,Vector2(config.layout.compact_width,config.layout.compact_height))
-	var compact := size.x<compact_limit.x or size.y<compact_limit.y
+	var compact := mobile or size.x<compact_limit.x or size.y<compact_limit.y
 	for side: String in ["left","right","top","bottom"]:
 		Units.constant(self,"margin_"+side,_metric("padding",compact),0 if side in ["left","right"] else 1)
 	for box: BoxContainer in _boxes:

@@ -214,7 +214,7 @@ func check_ending_page() -> void:
 	root.add_child(page)
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	page.setup(ending)
-	for dimensions: Vector2i in [Vector2i(1024,528),Vector2i(1280,720),Vector2i(1920,1080)]:
+	for dimensions: Vector2i in [Vector2i(844,390),Vector2i(1024,528),Vector2i(1280,720),Vector2i(1920,1080)]:
 		root.content_scale_size = dimensions
 		root.size = dimensions
 		await settle_ending_page()
@@ -226,13 +226,18 @@ func check_ending_page() -> void:
 		if closing==null or route==null or scroll==null or buttons==null: continue
 		check(route.text==ending.text and closing.text==ending.closing_text,"route and closing retain exact prose / "+str(dimensions))
 		check(route.size.x>dimensions.x*0.7 and closing.size.x>dimensions.x*0.7,"narrative uses the full page width / "+str(dimensions))
-		check(closing.get_global_rect().end.y<scroll.get_global_rect().position.y and closing.get_global_rect().end.y<dimensions.y,"title, route and closing fit above the scroll / "+str(dimensions))
-		check(buttons.get_global_rect().end.y<=dimensions.y and scroll.size.y>0,"inner epilogues scroll above visible bottom actions / "+str(dimensions))
+		var compact_reading := page.find_child("EndingCompactReading",true,false) as ScrollContainer
+		if dimensions.y == 390:
+			check(compact_reading.visible and compact_reading.is_ancestor_of(route) and compact_reading.is_ancestor_of(scroll),"compact narrative uses one scrolling region")
+			check(compact_reading.get_global_rect().end.y <= buttons.get_global_rect().position.y,"compact reading keeps actions outside the scroll")
+		else:
+			check(not compact_reading.visible and closing.get_global_rect().end.y<scroll.get_global_rect().position.y and closing.get_global_rect().end.y<dimensions.y,"title, route and closing fit above the scroll / "+str(dimensions))
+		check(buttons.get_global_rect().end.y<=dimensions.y and scroll.size.y>0,"ending text and visible bottom actions / "+str(dimensions))
 		check(page.find_children("EndingLamp_*","Control",true,false).size()==5,"exactly five case lamps / "+str(dimensions))
 		check(page.scale==Vector2.ONE,"page text is never scaled with node.scale / "+str(dimensions))
 		var metrics := Metrics.measure(page)
 		var multiplier := 1.5 if dimensions.y==1080 else 1.0
-		var compact := dimensions.x==1024
+		var compact := dimensions.x<=1024
 		var layout: Dictionary = page.config.layout
 		var body_font := float(layout.compact_body_font if compact else layout.body_font)
 		var lamp_width := float(layout.compact_lamp_width if compact else layout.lamp_width)

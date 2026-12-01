@@ -9,6 +9,7 @@ var left: VBoxContainer
 var right: VBoxContainer
 var left_scroll: ScrollContainer
 var right_scroll: ScrollContainer
+var top_inset := 0.0
 
 static func minimum_book_size() -> Vector2:
 	var config := Materials.load_config()
@@ -61,7 +62,9 @@ func _layout_pages() -> void:
 	if not is_instance_valid(left_scroll) or not is_instance_valid(right_scroll): return
 	var guides := Materials.content_rects(size,"notebook",Units.vector(self,Vector2.ONE))
 	if guides.size() != 2: return
-	left_scroll.position = guides[0].position
-	left_scroll.size = guides[0].size
-	right_scroll.position = guides[1].position
-	right_scroll.size = guides[1].size
+	for index: int in range(guides.size()):
+		var page: ScrollContainer = [left_scroll,right_scroll][index]
+		var bounds: Rect2 = guides[index]
+		var top := maxf(top_inset,bounds.position.y)
+		page.position = Vector2(bounds.position.x,top)
+		page.size = Vector2(bounds.size.x,maxf(1.0,bounds.end.y-top))

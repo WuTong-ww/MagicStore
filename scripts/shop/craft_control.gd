@@ -121,6 +121,7 @@ func _build() -> void:
 	fire.hide()
 	fire_button = UI.button(copy.hold_fire,func(): pass,"primary")
 	fire_button.name = "CraftAddFire"
+	fire_button.set_meta("touch_gesture_surface",true)
 	fire_button.button_down.connect(func(): fire_pressed = true)
 	fire_button.button_up.connect(func(): fire_pressed = false)
 	work.add_child(fire_button)

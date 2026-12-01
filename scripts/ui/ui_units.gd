@@ -89,12 +89,18 @@ static func minimum(node: Control, design_vector: Vector2) -> void:
 
 static func _apply_minimum(node: Control, source: Vector2, metrics: Dictionary, force: bool = false) -> void:
 	var factor := _factor(metrics)
+	var tap := Vector2.ZERO
+	if metrics.get("compact",false) and not _policy.is_empty() and _tap_control(node):
+		tap = (Vector2.ONE*float(_policy.compact.tap_target)/metrics.css_per_local_unit).ceil()
 	var previous: Dictionary = node.get_meta(MINIMUM_APPLIED,{})
 	# Readability owns dimensions derived from current wrapping between unit changes.
-	if not force and previous.get("source") == source and previous.get("factor") == factor: return
-	node.set_meta(MINIMUM_APPLIED,{"source":source,"factor":factor})
-	var wanted := source*factor
+	if not force and previous.get("source") == source and previous.get("factor") == factor and previous.get("tap",Vector2.ZERO) == tap: return
+	node.set_meta(MINIMUM_APPLIED,{"source":source,"factor":factor,"tap":tap})
+	var wanted := (source*factor).max(tap)
 	if node.custom_minimum_size != wanted: node.custom_minimum_size = wanted
+
+static func _tap_control(node: Control) -> bool:
+	return node is BaseButton or node is LineEdit or node is TextEdit
 
 static func design_theme(theme: Theme) -> Theme:
 	# Canonical provenance lives on the Resource so another surface can reuse it.
@@ -165,8 +171,8 @@ static func _ensure_node(node: Node, scaled_text: Array[String]) -> void:
 			if node is Control:
 				var constants: Dictionary = node.get_meta(CONSTANT_SOURCES,{})
 				for slot: String in constants: _apply_constant(node,slot,constants[slot],m)
-				if node.has_meta(MINIMUM_SOURCE):
-					_apply_minimum(node,Vector2(node.get_meta(MINIMUM_SOURCE)),m)
+				if node.has_meta(MINIMUM_SOURCE) or (_tap_control(node) and (m.get("compact",false) or node.has_meta(MINIMUM_APPLIED))):
+					_apply_minimum(node,Vector2(node.get_meta(MINIMUM_SOURCE,Vector2.ZERO)),m)
 				if node.has_meta(RECT_SOURCE):
 					var original: Rect2 = node.get_meta(RECT_SOURCE)
 					node.position = original.position*_factor(m)

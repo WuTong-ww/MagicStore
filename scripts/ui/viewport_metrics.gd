@@ -6,6 +6,7 @@ static var _sample_key: Array = []
 static var _revision := 0
 static var _ui_css := Vector2.ZERO
 static var _ui_scale := 1.0
+static var _compact := false
 static var _ui_revision := 0
 static var _poll_frame := -1
 static var _poll_root_id := 0
@@ -36,13 +37,14 @@ static func _from_sample(box: Dictionary, logical: Vector2, source: String) -> D
 	if visible_css != _ui_css:
 		_ui_css = visible_css
 		_ui_scale = clampf(visible_css.y/float(config.ui_scale.reference_height),float(config.ui_scale.minimum),float(config.ui_scale.maximum))
+		_compact = visible_css.y < float(config.compact.height) or visible_css.x < float(config.compact.width)
 		_ui_revision += 1
 	var key: Array = [source,logical,visible_css,box.dpr,box.backing_width,box.backing_height,box.client_width,box.client_height,box.inner_width,box.inner_height]
 	if key != _sample_key:
 		_sample_key = key
 		_revision += 1
 	var backing := Vector2(float(box.backing_width),float(box.backing_height))
-	return {"ready":true,"visible_css":visible_css,"root_visible_css":visible_css,"logical_size":logical,"css_per_local_unit":visible_css/logical,"surface_origin_css":Vector2.ZERO,"short":visible_css.y < float(config.short_height),"source":source,"dpr":float(box.dpr),"backing_size":backing,"physical_per_css":backing/visible_css,"canvas_client_css":Vector2(float(box.client_width),float(box.client_height)),"inner_css":Vector2(float(box.inner_width),float(box.inner_height)),"ui_scale":_ui_scale,"ui_scale_revision":_ui_revision,"revision":_revision}
+	return {"ready":true,"visible_css":visible_css,"root_visible_css":visible_css,"logical_size":logical,"css_per_local_unit":visible_css/logical,"surface_origin_css":Vector2.ZERO,"short":visible_css.y < float(config.short_height),"compact":_compact,"source":source,"dpr":float(box.dpr),"backing_size":backing,"physical_per_css":backing/visible_css,"canvas_client_css":Vector2(float(box.client_width),float(box.client_height)),"inner_css":Vector2(float(box.inner_width),float(box.inner_height)),"ui_scale":_ui_scale,"ui_scale_revision":_ui_revision,"revision":_revision}
 
 static func poll(root: Window) -> bool:
 	if not is_instance_valid(root) or not root.is_inside_tree(): return false

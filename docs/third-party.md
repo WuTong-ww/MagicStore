@@ -20,8 +20,8 @@ Adobe 的 Noto Sans SC 可变字体取自 Google Fonts，SIL OFL 1.1。原版 SH
 
 | 运行文件 | 派生字体名 | 字符数 | 派生 SHA256 | 随附原许可 |
 | --- | --- | ---: | --- | --- |
-| `assets/fonts/LXGWWenKai-Regular.ttf` | Midnight Body | 8,262 | `2e70e51a55f70cbaf3bb2e525c2dd7e349d49dc7157b1f776533e16ce81c5f62` | `LXGWWenKai-OFL.txt` |
-| `assets/fonts/NotoSansSC.ttf` | Midnight Sans | 8,262 | `13cdec400211024006d19688db9821e5eb83adb92f2293b1bce7a994676e7c1d` | `OFL.txt` |
+| `assets/fonts/LXGWWenKai-Regular.ttf` | Midnight Body | 8,263 | `4c55bb8013f1b6650d85768b461879b3208f25cd27470b1d2ec8f5d446855b12` | `LXGWWenKai-OFL.txt` |
+| `assets/fonts/NotoSansSC.ttf` | Midnight Sans | 8,263 | `2782726caf40308b2816a5c838fda1d7342ce9edad35420f3a29b407d9fa3714` | `OFL.txt` |
 | `assets/fonts/ZhiMangXing-Regular.ttf` | Midnight Brush | 118 | `2556a3280d324910717862c187801281f30869535c3135c9950cf7a81e76f846` | `ZhiMangXing-OFL.md` |
 | `assets/fonts/LongCang-Regular.ttf` | Midnight Subtitle | 110 | `ed117536c0b08cf245d636db7a2ac7ec1d3e62a232e2ae29bfd7e1c2e5416572` | `LongCang-OFL.md` |
 
