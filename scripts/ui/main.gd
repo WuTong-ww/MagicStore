@@ -372,6 +372,7 @@ func _build_shell() -> void:
 	header.add_child(_header_menu)
 	if _initializing_web: await _startup_frame(0.3)
 	var dock := PanelContainer.new()
+	dock.name = "ShellDock"
 	shell_dock = dock
 	dock.theme = shell_header.theme
 	add_child(dock)
@@ -484,14 +485,18 @@ func _toggle_compact_menu(kind: String) -> void:
 	var options: Array = []
 	if kind == "header":
 		options = [[shell_config.save_label,open_saves],[shell_config.settings_label,open_network_settings],[_compact_config.copy.notes,open_story_notes]]
-	else:
-		for row: Dictionary in shell_config.navigation:
-			options.append([row.label,_navigate_from_chrome.bind(str(row.page))])
 	for option: Array in options:
 		var callback: Callable = option[1]
 		column.add_child(UI.button(str(option[0]),func():
 			_close_compact_menu()
 			callback.call()))
+	if kind == "navigation" or not shell_dock.visible:
+		for row: Dictionary in shell_config.navigation:
+			var nav := UI.button(str(row.label),_navigate_from_chrome.bind(str(row.page)))
+			nav.name = "CompactNavigate_"+str(row.page)
+			nav.icon = Icons.texture(str(row.icon))
+			Units.constant(nav,"icon_max_width",float(_compact_config.icon_size),0)
+			column.add_child(nav)
 	_layout_compact_popup(presentation_metrics())
 
 func _layout_compact_popup(metrics: Dictionary) -> void:
@@ -499,10 +504,10 @@ func _layout_compact_popup(metrics: Dictionary) -> void:
 	var gap := float(_compact_config.gap)
 	var header_end := ViewportMetrics.css_rect(shell_header,metrics).end
 	var top := header_end.y+gap
-	var bottom := ViewportMetrics.css_rect(shell_dock,metrics).position.y-gap
+	var bottom: float = (ViewportMetrics.css_rect(shell_dock,metrics).position.y if shell_dock.visible else metrics.visible_css.y)-gap
 	var right: float = header_end.x if _menu_kind == "header" else metrics.visible_css.x
 	var width := minf(float(_compact_config.menu_width),right-gap*2)
-	var count := 3 if _menu_kind == "header" else _nav_buttons.size()
+	var count := (3 if _menu_kind == "header" else 0)+(_nav_buttons.size() if _menu_kind == "navigation" or not shell_dock.visible else 0)
 	var height := maxf(1,minf(float(_compact_config.tap_target)*count+gap*4,bottom-top))
 	var point := Vector2(right-width-gap,top) if _menu_kind == "header" else Vector2((right-width)*0.5,bottom-height)
 	var bounds := Rect2(point,Vector2(width,height))
@@ -653,6 +658,7 @@ func _refresh(include_screen: bool = true) -> void:
 	var perf_screen := Perf.begin()
 	if include_screen and is_instance_valid(screen):
 		screen.call("refresh")
+	_sync_case_dock()
 	Perf.section("main.screen:"+current_screen,perf_screen)
 	var perf_chrome := Perf.begin()
 	if is_instance_valid(learning_panel): learning_panel.refresh()
@@ -851,8 +857,9 @@ func set_title_blocking(value: bool) -> void:
 	if OS.has_feature("web"):
 		var fullscreen := JavaScriptBridge.get_interface("MagicStoreFullscreen")
 		if fullscreen != null: fullscreen.setTitleVisible(value and _title_available())
-	for node: Control in [shell_header,shell_dock,notice,cancel_button]:
+	for node: Control in [shell_header,notice,cancel_button]:
 		node.visible = not value and (node != cancel_button or busy)
+	_sync_case_dock()
 	if value: _isolate_gameplay_inputs()
 	else: _restore_gameplay_inputs()
 	var motion: Node
@@ -1960,6 +1967,18 @@ func _prepare_presentation_chrome() -> void:
 func _queue_presentation_chrome() -> void:
 	_layout_presentation_chrome.call_deferred()
 
+func _sync_case_dock() -> void:
+	if not is_instance_valid(shell_dock): return
+	var case_board: Control
+	if current_screen == "consultation" and is_instance_valid(screen):
+		case_board = screen.get("case_board") as Control
+	var hide_for_case: bool = _compact_chrome and is_instance_valid(case_board) and case_board.public_view.get("enabled",false) and not case_board.public_view.get("closed",false)
+	var show_dock := not _title_blocking and not hide_for_case
+	if shell_dock.visible == show_dock: return
+	shell_dock.visible = show_dock
+	_close_compact_menu()
+	if is_instance_valid(case_board) and is_instance_valid(case_board.flow): case_board.flow.layout.call_deferred()
+
 func _header_width(metrics: Dictionary) -> float:
 	var reserved: Vector2 = metrics.top_right_control
 	return metrics.visible_css.x-(reserved.x+float(_compact_config.gap) if reserved.x > 0.0 else 0.0)
@@ -1979,6 +1998,7 @@ func _layout_presentation_chrome() -> void:
 	var compact_chrome := bool(metrics.compact)
 	_set_compact_header(compact_chrome or client.x < float(_compact_config.header_width))
 	_set_compact_chrome(compact_chrome)
+	_sync_case_dock()
 	Units.ensure_tree(shell_header)
 	Units.ensure_tree(shell_dock)
 	if _compact_chrome:

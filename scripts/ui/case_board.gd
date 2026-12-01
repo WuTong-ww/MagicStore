@@ -410,7 +410,7 @@ func _layout_cards_on_table() -> void:
 	ResponsiveLayout.apply(utility_buttons,ResponsiveLayout.fit_minimum(tools_size,Rect2(Vector2(gap,bottom-row_size.y-tools_size.y-gap),tools_size),metrics))
 	_layout_material_speech()
 
-func layout_card_faces(available_width: float, preferred_height: float) -> Vector2:
+func layout_card_faces(available_width: float, preferred_height: float, maximum_row_height: float = 0.0) -> Vector2:
 	var metrics := ViewportMetrics.measure(self)
 	if not ViewportMetrics.valid(metrics) or card_nodes.is_empty(): return Vector2.ZERO
 	var policy: Dictionary = config.card_view
@@ -440,13 +440,40 @@ func layout_card_faces(available_width: float, preferred_height: float) -> Vecto
 	var width := minf(preferred_width,maxf(css_per_unit.x,(available_width-row_gaps)/count))
 	if keep_floor: width = maxf(floor_width,width)
 	var local_card := Vector2(width,width/float(policy.ratio))/css_per_unit
-	var text_width := floorf(local_card.x-padding.x)
+	var name_height := Units.local(self,float(policy.name_height))
+	var tile_width := local_card.x
+	if maximum_row_height > 0.0:
+		# A short rail uses horizontal space for legible captions and gives the
+		# face only the vertical space left after the name and clue lines.
+		font_size = floor_size
+		tile_width = readable_width/css_per_unit.x
+		for index: int in range(count):
+			var heading: Label = card_nodes[index].get_node("CardName")
+			tile_width = maxf(tile_width,ceilf(heading.get_theme_font("font").get_string_size(heading.text,HORIZONTAL_ALIGNMENT_LEFT,-1,heading.get_theme_font_size("font_size")).x))
+			if button_card_revealed(index):
+				var clue := str(public_view.cards[index].get("text",""))
+				var clue_width := font.get_string_size(clue,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+				tile_width = maxf(tile_width,ceilf(clue_width/maxf(1.0,float(policy.strip_lines)-1.0))+padding.x)
+		var clue_height := 0.0
+		for index: int in range(count):
+			if not button_card_revealed(index): continue
+			var strip: Label = card_nodes[index].get_node("CardClueStrip")
+			var clue := str(public_view.cards[index].get("text",""))
+			Units.font_css(strip,"font_size",font_size*css_per_unit.y)
+			strip.size.x = tile_width
+			strip.text = _card_clue_excerpt(clue,font,font_size,floorf(tile_width-padding.x),int(policy.strip_lines))
+			clue_height = maxf(clue_height,ceilf(strip.get_minimum_size().y))
+		if not public_view.get("cards",[]).any(func(row: Dictionary) -> bool: return row.get("revealed",false)):
+			name_height = 0.0
+		var face_css := maxf(css_per_unit.y,maximum_row_height-(name_height+clue_height)*css_per_unit.y)
+		local_card = Vector2(face_css*float(policy.ratio),face_css)/css_per_unit
+		tile_width = maxf(tile_width,local_card.x)
+	var text_width := floorf(tile_width-padding.x)
 	var fits := false
 	while font_size >= floor_size:
 		fits = font.get_string_size(measure_text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x <= text_width
 		if fits or font_size == floor_size: break
 		font_size -= 1
-	var name_height := Units.local(self,float(policy.name_height))
 	var row_height := local_card.y+name_height
 	for index: int in range(count):
 		var button := card_nodes[index]
@@ -454,7 +481,7 @@ func layout_card_faces(available_width: float, preferred_height: float) -> Vecto
 		button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		var art: TextureRect = button.get_node("CardArt")
 		art.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-		art.position = Vector2.ZERO
+		art.position = Vector2((tile_width-local_card.x)*0.5,0)
 		art.size = local_card
 		var blank: Control = button.get_node("CardBlankFace")
 		blank.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
@@ -463,9 +490,9 @@ func layout_card_faces(available_width: float, preferred_height: float) -> Vecto
 		var name_text: Label = button.get_node("CardName")
 		name_text.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 		name_text.position = Vector2(0,local_card.y)
-		name_text.size = Vector2(local_card.x,name_height)
+		name_text.size = Vector2(tile_width,name_height)
 		var rank: Label = button.get_node("CardRank")
-		rank.position = Vector2(0,local_card.y*0.35)
+		rank.position = Vector2(art.position.x,local_card.y*0.35)
 		rank.size = Vector2(local_card.x,local_card.y*0.3)
 		var strip: Label = button.get_node("CardClueStrip")
 		var clue := str(public_view.cards[index].get("text","")) if button_card_revealed(index) else ""
@@ -474,13 +501,13 @@ func layout_card_faces(available_width: float, preferred_height: float) -> Vecto
 		var strip_height := 0.0
 		if strip.visible:
 			Units.font_css(strip,"font_size",font_size*css_per_unit.y)
-			strip.size.x = local_card.x
+			strip.size.x = tile_width
 			strip.text = _card_clue_excerpt(clue,font,font_size,text_width,int(policy.strip_lines))
 			strip_height = ceilf(strip.get_minimum_size().y)
-		strip.size = Vector2(local_card.x,strip_height)
-		button.custom_minimum_size = Vector2(local_card.x,strip.position.y+strip_height)
+		strip.size = Vector2(tile_width,strip_height)
+		button.custom_minimum_size = Vector2(tile_width,strip.position.y+strip_height)
 		row_height = maxf(row_height,button.custom_minimum_size.y)
-	return Vector2(width*count+row_gaps,row_height*css_per_unit.y)
+	return Vector2(tile_width*css_per_unit.x*count+row_gaps,row_height*css_per_unit.y)
 
 func _card_clue_lines(text: String, font: Font, font_size: int, width: float) -> TextParagraph:
 	var paragraph := TextParagraph.new()
@@ -908,6 +935,7 @@ func _animate_saved_flip(target: Control) -> void:
 	await expand.finished
 	_pending = false
 	refresh()
+	if ViewportMetrics.measure(self).get("compact",false): return
 	var strip: Control = target.get_node("CardClueStrip")
 	var origin := strip.position
 	strip.position.y -= Units.local(self,float(config.card_view.strip_slide))
@@ -1250,7 +1278,7 @@ func _layout_material_pages() -> void:
 		if token is EvidenceToken: token.set_meta("touch_gesture_surface",rotated)
 	for slot: Control in slot_area.get_children():
 		var answers := slot.get_node_or_null("CaseSlotContent/CaseAnswerRow") as GridContainer
-		if answers != null: answers.columns = 2 if metrics.get("short",false) and not rotated else 1
+		if answers != null: answers.columns = 2 if metrics.get("short",false) and not compact else 1
 	for decoration: Control in [book_title,book_left_vine,book_right_vine,evidence_title]:
 		decoration.visible = not compact
 	if compact and not rotated:

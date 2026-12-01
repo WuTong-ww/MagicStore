@@ -22,6 +22,7 @@
     "portrait_height": 78,
     "portrait_visible_ratio": 0.68,
     "case_left_ratio": 0.44,
+    "card_reply_ratio": 0.3,
     "reply_height": 58,
     "icon_size": 20,
     "primary_width": 160,
