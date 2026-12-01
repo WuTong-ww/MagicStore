@@ -259,7 +259,8 @@ func _verify_menu_and_rating() -> void:
 	var note := main.find_child("IPhoneMuteHint",true,false) as Label
 	var settings: Control = main._top_modal()
 	var metrics := Metrics.measure(main)
-	check(settings != null and settings.name == "NetworkSettings" and is_instance_valid(note) and settings.is_ancestor_of(note) and Rect2(Vector2.ZERO,metrics.visible_css).grow(1).encloses(Metrics.css_rect(settings,metrics)),"settings fit the compact canvas and contain the mute-key hint")
+	var viewport := Rect2(Vector2.ZERO,metrics.visible_css)
+	check(settings != null and settings.name == "NetworkSettings" and is_instance_valid(note) and settings.is_ancestor_of(note) and viewport.grow(-1.0).encloses(Metrics.css_rect(settings,metrics)),"settings leave safe margins and contain the mute-key hint")
 	if settings == null or not await click(settings.paper_close): return
 	check(not is_instance_valid(settings) or not settings.visible,"settings closes by its onscreen button")
 	var visit_id: String = str(board.public_view.visit_id)

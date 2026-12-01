@@ -123,6 +123,7 @@ var save_window: ModalPanel
 var save_list: ItemList
 var save_name: LineEdit
 var save_note: Label
+var save_progress: Label
 var save_entries: Array = []
 var backup_confirm: ModalConfirmation
 var delete_confirm: ModalConfirmation
@@ -1081,6 +1082,10 @@ func make_modal(node_name: String, heading: String, design: Vector2, role: Strin
 	_register_modal(modal,node_name)
 	return modal
 
+func _fit_paper_to_content(dialog: ModalPanel, scroll: ScrollContainer, body: Control, title_size: float = 0.0) -> void:
+	var padding := maxf(title_size,float(shell_config.dialogs.content_side_padding))
+	dialog.fit_to_content(scroll,body,float(shell_config.dialogs.content_min_height),padding)
+
 func make_confirmation(node_name: String, heading: String, message: String, confirm_text: String, cancel_text: String, design: Vector2 = Vector2.ZERO) -> ModalConfirmation:
 	var dialog := ModalConfirmation.new()
 	dialog.title = heading
@@ -1096,7 +1101,7 @@ func make_confirmation(node_name: String, heading: String, message: String, conf
 
 func _register_modal(modal: ModalPanel, node_name: String) -> void:
 	modal.name = node_name
-	if node_name in ["PeopleModal","CaseEchoWindow","RevealedEndingWindow"]:
+	if node_name in ["PeopleModal","RevealedEndingWindow"]:
 		modal.top_inset_from = shell_header
 	modal.hide()
 	modal.theme = UI.paper_dialog_theme(theme)
@@ -1132,11 +1137,18 @@ func open_network_settings() -> void:
 	if preload("res://scripts/core/public_web.gd").active():
 		_open_public_settings()
 		return
-	var dialog := make_modal("NetworkSettings","设置",Vector2(660,445))
+	var dimensions: Array = shell_config.dialogs.settings
+	var dialog := make_modal("NetworkSettings","设置",Vector2(dimensions[0],dimensions[1]))
 	dialog.close_requested.connect(dialog.queue_free)
-	var box := dialog.scroll_column("SettingsLetterScroll")
-	box.add_child(UI.label(str(motion_settings.get("labels",{}).get("settings_description","填写 AI 接口信息。设置只在本次游戏中有效。")),18))
-	box.add_child(UI.label("URL",18))
+	var layout := VBoxContainer.new()
+	dialog.mount(layout)
+	var box := dialog.scroll_column("SettingsLetterScroll",layout)
+	var description := UI.label(str(motion_settings.get("labels",{}).get("settings_description","填写 AI 接口信息。设置只在本次游戏中有效。")),18)
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(description)
+	var address_label := UI.label("URL",18)
+	address_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	box.add_child(address_label)
 	var url := LineEdit.new()
 	url.name = "ApiUrl"
 	url.placeholder_text = "http(s)://地址[:端口]/v1"
@@ -1173,7 +1185,7 @@ func open_network_settings() -> void:
 	_add_iphone_audio_note(box)
 	_add_free_question_setting(box)
 	var actions := HBoxContainer.new()
-	box.add_child(actions)
+	layout.add_child(actions)
 	var apply := UI.button("应用",func():
 		if not check_url.call(): return
 		var result: Dictionary = GameState.configure_api(url.text,model.text,token.text)
@@ -1190,6 +1202,7 @@ func open_network_settings() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		actions.add_child(button)
+	_fit_paper_to_content(dialog,box.get_parent() as ScrollContainer,box)
 	dialog.present()
 
 func _open_public_settings() -> void:
@@ -1197,7 +1210,9 @@ func _open_public_settings() -> void:
 	if config.is_empty(): return
 	var dialog := make_modal("PublicSettings",config.copy.title,Vector2(config.window_size[0],config.window_size[1]))
 	dialog.close_requested.connect(dialog.queue_free)
-	var box := dialog.scroll_column("SettingsLetterScroll")
+	var layout := VBoxContainer.new()
+	dialog.mount(layout)
+	var box := dialog.scroll_column("SettingsLetterScroll",layout)
 	if preload("res://scripts/core/public_web.gd").modelscope_ai_enabled():
 		box.add_child(UI.label(str(GameState.modelscope_copy().get("settings",config.copy.offline))))
 	if is_instance_valid(presentation_audio): presentation_audio.add_settings_controls(box)
@@ -1206,7 +1221,8 @@ func _open_public_settings() -> void:
 	_add_iphone_audio_note(box)
 	var close := UI.button(config.copy.close,dialog.queue_free)
 	close.name = "ClosePublicSettings"
-	box.add_child(close)
+	layout.add_child(close)
+	_fit_paper_to_content(dialog,box.get_parent() as ScrollContainer,box)
 	dialog.present()
 
 func _add_iphone_audio_note(box: VBoxContainer) -> void:
@@ -1480,10 +1496,15 @@ func _build_save_window() -> void:
 	layout.add_child(UI.paper_heading("打开你的零点"))
 	layout.add_child(UI.label("新建会创建独立存档。每次成功行动自动保存，关闭游戏后可以继续。", 16, UI.MUTED))
 	save_list = ItemList.new()
+	save_list.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	save_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	save_list.custom_minimum_size.y = 180
 	save_list.item_selected.connect(_select_save)
 	layout.add_child(save_list)
+	save_progress = UI.label("",18)
+	save_progress.name = "SaveProgress"
+	save_progress.hide()
+	details.add_child(save_progress)
 	save_note = UI.label("", 15, UI.GOLD)
 	save_note.custom_minimum_size.y = 45
 	details.add_child(save_note)
@@ -1539,19 +1560,33 @@ func _refresh_saves() -> void:
 	save_list.clear()
 	delete_button.disabled = save_entries.is_empty()
 	for entry: Dictionary in save_entries:
-		var valid: bool = entry.get("valid", false)
-		var text: String = "%s  ·  版本 %d%s" % [str(entry.get("name", entry.get("save_id", "未知存档"))), int(entry.get("state_version", 0)), "" if valid else "  [需要检查]"]
-		save_list.add_item(text)
+		save_list.add_item("%s · %s" % [entry.name,_save_summary(entry)])
 	if not save_entries.is_empty():
 		save_list.select(0)
 		_select_save(0)
 	else:
+		save_progress.hide()
 		save_note.text = "还没有存档。填写店名并新建；现有存档不会被覆盖。"
+
+func _save_summary(entry: Dictionary) -> String:
+	var copy: Dictionary = shell_config.save_summary
+	var parts := PackedStringArray()
+	if entry.reputation != null:
+		var day := floori(float(entry.clock_minutes)/1440.0)+1
+		parts.append(str(copy.progress) % [day,int(entry.reputation)])
+	var saved_at := int(entry.saved_at)
+	if saved_at > 0:
+		var time := Time.get_datetime_dict_from_unix_time(saved_at+int(Time.get_time_zone_from_system().bias)*60)
+		parts.append(str(copy.saved_at) % ("%02d:%02d" % [int(time.hour),int(time.minute)]))
+	if not entry.valid: parts.append(str(copy.needs_check))
+	return " · ".join(parts)
 
 func _select_save(index: int) -> void:
 	if index < 0 or index >= save_entries.size():
 		return
 	var entry: Dictionary = save_entries[index]
+	save_progress.text = _save_summary(entry)
+	save_progress.show()
 	save_note.text = str(entry.get("message", ""))
 	if save_note.text.is_empty():
 		save_note.text = "可继续原进度。" if entry.get("valid", false) else "主档缺失或损坏，请选择可用备份恢复。"
@@ -2018,6 +2053,7 @@ func _sync_material_backdrop() -> void:
 	var modal := _top_modal()
 	_material_backdrop.visible = is_instance_valid(modal)
 	if is_instance_valid(modal):
+		_material_backdrop.color = Color(ResponsiveConfig.load_config().overlay_color) if modal == echo_window else PanelMaterials.backdrop_color()
 		_modal_layer.move_child(_material_backdrop,-1)
 		_modal_layer.move_child(modal,-1)
 	if _web_ui("pause_modal_motion"):
@@ -2093,14 +2129,17 @@ func open_case_echo(visit_id: String) -> bool:
 		animate = not bool(result.get("replayed",false))
 		view = GameState.case_echo_view(visit_id)
 	if not is_instance_valid(echo_window):
-		var design := Vector2(shell_config.dialogs.history[0],shell_config.dialogs.history[1])
-		echo_window = make_modal("CaseEchoWindow","",design)
+		var design := Vector2(shell_config.dialogs.case_echo[0],shell_config.dialogs.case_echo[1])
+		echo_window = make_modal("CaseEchoWindow","",design,"notebook")
 		echo_window.close_requested.connect(_close_case_echo)
 		echo_page = load("res://scripts/ui/case_echo_page.gd").new()
+		echo_page.close_requested.connect(_close_case_echo)
 		echo_window.mount(echo_page)
 	echo_window.title = str(view.copy.title).format({"guest_name":view.get("guest_name",""),"case_title":view.get("title","")})
 	view["story_lights"] = str(GameState.story_view().get("lights",{}).get("text",""))
 	echo_page.setup(self,view,animate,true)
+	var scroll := echo_page.get_node("CaseEchoScroll") as ScrollContainer
+	_fit_paper_to_content(echo_window,scroll,scroll.get_node("CaseEchoContent") as Control,float(echo_page.config.layout.title_font))
 	echo_window.present()
 	_echo_opening = false
 	return true

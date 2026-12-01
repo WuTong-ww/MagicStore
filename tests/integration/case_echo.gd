@@ -8,6 +8,9 @@ const Story = preload("res://scripts/story/story_progress.gd")
 const StoryContent = preload("res://scripts/story/story_content.gd")
 const Schema = preload("res://scripts/divination/case_schema.gd")
 const EchoPage = preload("res://scripts/ui/case_echo_page.gd")
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
+const Teardown = preload("res://tests/ui_teardown.gd")
+const CAPTURE_DIR := "res://.tools/r4-paper-layout"
 var checks := 0
 var failures := 0
 var sequence := 0
@@ -133,7 +136,77 @@ func run() -> void:
 		var stamp := page.find_child("CaseEchoStamp_"+str(index),true,false) as Label
 		check(stamp!=null and stamp.visible==revealed.rows[index].correct,"only a correct judgment receives the red correct stamp / "+str(index))
 	page.queue_free()
+	await check_review_and_saves(visit_id)
 	finish()
+
+func check_review_and_saves(visit_id: String) -> void:
+	root.gui_embed_subwindows = true
+	if DisplayServer.get_name() != "headless":
+		root.borderless = true
+		root.unresizable = true
+		root.unfocusable = true
+		root.mouse_passthrough = true
+		root.position = Vector2i.ZERO
+	var main: Control = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main)
+	await settle_layout()
+	DisplayServer.window_set_min_size(Vector2i.ONE)
+	var snapshot: Dictionary = game.snapshot()
+	var path: String = saves._path(snapshot.save_id)
+	var hash := FileAccess.get_sha256(path)
+	var modified := int(FileAccess.get_modified_time(path))
+	var local := Time.get_datetime_dict_from_unix_time(modified+int(Time.get_time_zone_from_system().bias)*60)
+	var summary := "第 2 天 · 口碑 %d · 存于 %02d:%02d" % [int(snapshot.shop.reputation),int(local.hour),int(local.minute)]
+	for dimensions: Vector2i in [Vector2i(1280,529),Vector2i(844,390)]:
+		for attempt: int in range(3):
+			root.size = dimensions
+			await settle_layout()
+			if root.size == dimensions: break
+		var metrics := Metrics.measure(main)
+		check(metrics.visible_css == Vector2(dimensions),"requested reveal and save viewport / "+str(dimensions))
+		check(await main.open_case_echo(visit_id),"open the committed review inside the game")
+		await settle_layout()
+		var sheet := main.echo_window.get_node("PaperWindowBackground") as Control
+		var heading := main.echo_window.find_child("ModalTitle",true,false) as Label
+		var paper := Metrics.css_rect(sheet,metrics)
+		var title := Metrics.css_rect(heading,metrics)
+		var font_css: float = float(heading.get_theme_font_size("font_size"))*Metrics.measure(heading).css_per_local_unit.y
+		check(title.position.x-paper.position.x >= font_css-1.0 and paper.end.x-title.end.x >= font_css-1.0,"review has title-sized paper insets")
+		var viewport := Rect2(Vector2.ZERO,metrics.visible_css)
+		check(viewport.grow(-12.0).encloses(paper),"review stays inside the screen with the backdrop visible around it")
+		var dimmer := main.find_child("PanelMaterialBackdrop",true,false) as ColorRect
+		check(dimmer.is_visible_in_tree() and dimmer.color.a >= 0.35 and dimmer.color.a < 1.0 and Metrics.css_rect(dimmer,metrics).encloses(viewport),"a dark translucent overlay covers the scene behind the reveal")
+		var close := main.echo_page.find_child("CloseCaseEcho",true,false) as Button
+		check(paper.encloses(Metrics.css_rect(close,metrics)),"review close button stays on paper even with scrolling content")
+		await capture_paper("reveal",dimensions)
+		close.pressed.emit()
+		await settle_layout()
+		check(not dimmer.is_visible_in_tree(),"closing review removes the dimmer")
+		main.open_saves()
+		await settle_layout()
+		var item: String = main.save_list.get_item_text(0)
+		check(item.contains(snapshot.name) and item.contains(summary) and not item.contains("版本"),"save list describes the saved name, day, reputation and local modification time")
+		var save_sheet := main.save_window.get_node("PaperWindowBackground") as Control
+		var progress := Metrics.css_rect(main.save_progress,metrics)
+		check(main.save_progress.text == summary and Metrics.css_rect(save_sheet,metrics).encloses(progress),"selected save summary fits on the right page")
+		await capture_paper("save-book",dimensions)
+		main.save_window.hide()
+		await settle_layout()
+	check(FileAccess.get_sha256(path) == hash and FileAccess.get_modified_time(path) == modified,"opening the reveal and save book preserves the original save bytes and modification time")
+	await Teardown.release_audio(main)
+	main.queue_free()
+	await Teardown.drain(self)
+
+func settle_layout() -> void:
+	for frame: int in range(12): await process_frame
+
+func capture_paper(label: String, dimensions: Vector2i) -> void:
+	if DisplayServer.get_name() == "headless": return
+	await RenderingServer.frame_post_draw
+	var picture := root.get_texture().get_image()
+	DirAccess.make_dir_recursive_absolute(CAPTURE_DIR)
+	var path := "%s/%s-%dx%d.png" % [CAPTURE_DIR,label,dimensions.x,dimensions.y]
+	check(picture.get_size() == dimensions and picture.save_png(path) == OK,"rendered screenshot / "+path)
 
 func solve_first() -> bool:
 	var definition: Dictionary = definitions.fixed_invitation

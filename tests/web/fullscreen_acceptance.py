@@ -69,9 +69,14 @@ def canvas_box(game, name, *, actionable=False):
 
 def canvas_click(page, game, name):
     box = canvas_box(game, name, actionable=True)
+    origin = game.frame_element().bounding_box()
+    page.mouse.move(origin["x"] + box["x"], origin["y"] + box["y"])
+    # A newly shown canvas control can report its bounds before Godot finishes layout.
+    game.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    box = canvas_box(game, name, actionable=True)
     assert game.evaluate("([x,y]) => document.elementFromPoint(x,y).id === 'canvas'", [box["x"], box["y"]]), name
     origin = game.frame_element().bounding_box()
-    page.mouse.click(origin["x"] + box["x"], origin["y"] + box["y"])
+    page.mouse.click(origin["x"] + box["x"], origin["y"] + box["y"], delay=60)
 
 
 def create_store(page, game):
@@ -133,8 +138,16 @@ def accept(browser, url, report):
     assert len(transition) == 2 and not transition[0]["hidden"] and transition[1]["hidden"], transition
     assert transition[1]["time"] - transition[0]["time"] >= 3000, transition
     canvas_click(page, game, "TitleMenu_settings")
-    check_header(game, ("PublicSettings/CloseModal",))
+    check_header(game, ("PublicSettings/CloseModal", "ClosePublicSettings"))
+    close = canvas_box(game, "ClosePublicSettings")
+    assert 0 < close["left"] < close["left"] + close["width"] < 1276
+    assert 0 < close["top"] < close["top"] + close["height"] < 441
+    game.locator("#canvas").screenshot(path=report / "embedded-settings-1276x441.png")
     canvas_click(page, game, "PublicSettings/CloseModal")
+    game.wait_for_function("""() => {
+        magicStoreWebQA.sample('ClosePublicSettings');
+        return magicStoreWebQA.width === 0;
+    }""")
     create_store(page, game)
     check_header(game, ("CompactDrawerClose",))
     canvas_click(page, game, "CompactDrawerClose")
@@ -166,6 +179,11 @@ def accept(browser, url, report):
     create_store(page, game)
     check_header(game, ("OpenSaves", "OpenSettings", "OpenStoryNotes"))
     page.screenshot(path=report / "embedded-desktop-header-1276x620.png")
+    canvas_click(page, game, "OpenSaves")
+    progress = canvas_box(game, "SaveProgress")
+    assert 0 < progress["left"] < progress["left"] + progress["width"] < 1276
+    assert 0 < progress["top"] < progress["top"] + progress["height"] < 620
+    game.locator("#canvas").screenshot(path=report / "embedded-save-book-1276x620.png")
     print("Tall iframe: embedding condition and separate desktop actions passed", flush=True)
 
     direct = context.new_page()

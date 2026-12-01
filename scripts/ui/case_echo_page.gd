@@ -67,15 +67,14 @@ func refresh(view: Dictionary, animate: bool = false) -> void:
 		var footer := _label(str(view.copy.pending_footer),int(config.layout.small_font),Color(config.colors.muted))
 		footer.name = "CaseEchoPendingFooter"
 		_content.add_child(footer)
-	if not _modal_header:
-		var close := Button.new()
-		close.name = "CloseCaseEcho"
-		close.text = str(view.copy.close)
-		close.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		Units.minimum(close,Vector2(0,float(config.layout.close_height)))
-		Units.font(close,"font_size",int(config.layout.body_font))
-		close.pressed.connect(func(): close_requested.emit())
-		add_child(close)
+	var close := Button.new()
+	close.name = "CloseCaseEcho"
+	close.text = str(view.copy.close)
+	close.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	Units.minimum(close,Vector2(0,float(config.layout.close_height)))
+	Units.font(close,"font_size",int(config.layout.body_font))
+	close.pressed.connect(func(): close_requested.emit())
+	add_child(close)
 	if motion:
 		_animate.call_deferred(_generation)
 
