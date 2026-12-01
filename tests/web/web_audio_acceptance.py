@@ -174,7 +174,45 @@ def audio_gameplay(page, result):
     result["steps"]["case_closed_with_mouse"] = True
 
 
-def settings_roundtrip(page, url, result):
+def wait_for_saved_visit(page, database):
+    # Read the real IDBFS file after Godot's asynchronous browser flush.
+    page.wait_for_function("""async database => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open(database);
+        request.onupgradeneeded = () => request.transaction.abort();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => {
+          if (request.error.name === 'AbortError') resolve(null);
+          else reject(request.error);
+        };
+      });
+      if (!db) return false;
+      try {
+        const prefix = database + '/saves/';
+        const range = IDBKeyRange.bound(prefix + 'save_', prefix + 'save_\uffff');
+        const files = await new Promise((resolve, reject) => {
+          const request = db.transaction('FILE_DATA').objectStore('FILE_DATA').getAll(range);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        return files.some(file => {
+          if (!file.contents) return false;
+          try {
+            const envelope = JSON.parse(new TextDecoder().decode(file.contents));
+            const save = JSON.parse(envelope.payload);
+            return Boolean(save.active_visit_id && save.divination.cases[save.active_visit_id]);
+          } catch (error) {
+            if (error instanceof SyntaxError) return false;
+            throw error;
+          }
+        });
+      } finally {
+        db.close();
+      }
+    }""", arg=database, timeout=45_000, polling=250)
+
+
+def settings_roundtrip(page, url, database, output, name, result):
     click(page,"TitleMenu_settings")
     initial = snapshot(page)
     click(page,"Volume_music",x_offset=-115)
@@ -187,21 +225,39 @@ def settings_roundtrip(page, url, result):
     click(page,"TitleMenu_new")
     click(page,"TitleCreate")
     click(page,"CloseStoryNotes",timeout=90_000)
-    page.wait_for_timeout(1400)
-    open_door(page,url)
-    click(page,"TitleMenu_continue")
-    click(page,"LoadSelectedSave")
+    click(page, "ReadMorningLetters")
     page.wait_for_function("""() => {
-      const q=window.magicStoreWebQA; q.sample('TitleMenu_new');
-      return q.screen==='front' && q.x<0;
-    }""",timeout=15000)
-    persisted = snapshot(page)
+      const q = window.magicStoreWebQA;
+      q.sample('ReadMorningLetters');
+      return q.width === 0;
+    }""")
+    if snapshot(page, "FrontPrimaryPaper")["x"] < 0:
+        click(page, "DrawerBookmark")
+    click(page, "FrontPrimaryPaper")
+    wait_until(page, "q.screen === 'consultation' && q.case_phase === 'questions' && q.question_round === 0", timeout=90_000)
+    wait_for_saved_visit(page, database)
+    result["steps"]["first_visit_saved_to_indexeddb"] = True
+
+    context = page.context
+    page.close()
+    reopened = context.new_page()
+    open_door(reopened, url)
+    click(reopened, "TitleMenu_continue", timeout=90_000)
+    click(reopened, "LoadSelectedSave")
+    reopened.wait_for_function("""() => {
+      const q = window.magicStoreWebQA;
+      q.sample('TitleMenu_new');
+      return q.screen === 'consultation' && q.case_phase === 'questions' && q.question_round === 0 && q.x < 0;
+    }""", timeout=90_000, polling=250)
+    result["steps"]["first_visit_restored_after_closing_tab"] = True
+    reopened.screenshot(path=output / f"{name}-resumed-first-visit.png")
+    persisted = snapshot(reopened)
     for key in ("music_volume","sfx_volume"):
         assert abs(persisted[key] - changed[key]) < 0.001, f"{key} did not persist"
     result["steps"]["volume_survives_loading_save"] = True
 
 
-def run_engine(engine, options, url, output, name, title_only):
+def run_engine(engine, options, url, database, output, name, title_only):
     browser = engine.launch(**options)
     context = browser.new_context(viewport={"width":1920,"height":1080})
     result = {"version":browser.version, "steps":{}}
@@ -269,10 +325,12 @@ def run_engine(engine, options, url, output, name, title_only):
             settings = settings_context.new_page()
             open_door(settings,url)
             try:
-                settings_roundtrip(settings,url,result)
+                settings_roundtrip(settings, url, database, output, name, result)
             except Exception as error:
-                result["settings_failure"] = str(error).splitlines()[0]
-                settings.screenshot(path=output/f"{name}-settings-failure.png")
+                result["settings_failure"] = f"{type(error).__name__}: {error}".splitlines()[0]
+                if settings_context.pages:
+                    with suppress(PlaywrightError):
+                        settings_context.pages[-1].screenshot(path=output / f"{name}-settings-failure.png")
             settings_context.close()
         assert not errors, dict(errors)
         result["passed"] = "gameplay_failure" not in result and "settings_failure" not in result
@@ -297,15 +355,18 @@ def main():
     parser.add_argument("--title-only", action="store_true")
     args = parser.parse_args()
     args.report.mkdir(parents=True, exist_ok=False)
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler,directory=args.site.resolve()))
+    site = args.site.resolve()
+    build = json.loads((site / "build-info.json").read_text(encoding="utf-8"))
+    database, = build["persistent_paths"]
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=site))
     Thread(target=server.serve_forever,daemon=True).start()
     reports = {}
     try:
         with sync_playwright() as browsers:
             for name in args.browser or ("chromium", "webkit", "firefox"):
                 options = {"channel":"chrome","args":["--enable-unsafe-swiftshader"]} if name == "chromium" else {}
-                reports[name] = run_engine(getattr(browsers,name), options, f"http://127.0.0.1:{server.server_port}/",
-                                           args.report, name, args.title_only)
+                reports[name] = run_engine(getattr(browsers, name), options, f"http://127.0.0.1:{server.server_port}/",
+                                           database, args.report, name, args.title_only)
                 print(name, json.dumps(reports[name], ensure_ascii=False),flush=True)
                 (args.report/"audio.json").write_text(json.dumps(reports,ensure_ascii=False,indent=2),encoding="utf-8")
     finally:
