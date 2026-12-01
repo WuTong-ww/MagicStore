@@ -4,6 +4,7 @@
 
   let signalFirstFrame;
   let showInitializationProgress;
+  let prioritizeOraclePrefetch;
 
   function audioActivation() {
     const key = global.AudioContext ? "AudioContext" : "webkitAudioContext";
@@ -87,8 +88,33 @@
     return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   }
 
+  function oraclePriority(oracleFile) {
+    if (!oracleFile) return () => {};
+    const oracleUrl = new URL(oracleFile, global.location.href).href;
+    let restore = () => {};
+    return (enabled) => {
+      restore();
+      if (!enabled) return;
+      const fetch = global.fetch;
+      const prioritizedFetch = (input, options) => {
+        const url = typeof input === "string" || input instanceof URL
+          ? new URL(input, global.location.href).href
+          : input?.url;
+        if (url !== oracleUrl) return fetch.call(global, input, options);
+        restore();
+        return fetch.call(global, input, { ...options, priority: "low" });
+      };
+      restore = () => {
+        if (global.fetch === prioritizedFetch) global.fetch = fetch;
+        restore = () => {};
+      };
+      global.fetch = prioritizedFetch;
+    };
+  }
+
   function start(configuration, packs, threads, failure) {
     global.magicStorePackManifest = packs;
+    prioritizeOraclePrefetch = oraclePriority(packs.oracle?.file);
     const canvas = document.getElementById("canvas");
     const overlay = document.getElementById("loading");
     const cover = document.getElementById("loading-cover");
@@ -209,5 +235,6 @@
     start,
     firstFrame: () => signalFirstFrame?.(),
     initializationProgress: (fraction) => showInitializationProgress?.(fraction),
+    oraclePrefetchPriority: (enabled) => prioritizeOraclePrefetch?.(enabled),
   };
 })(window);

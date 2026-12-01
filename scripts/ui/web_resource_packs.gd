@@ -22,6 +22,9 @@ var _retry_count: int
 var _timeout: float
 var _mounting := false
 var _first_frame_presented := false
+var _front_is_interactive := false
+var _oracle_prefetch_offered := false
+var _oracle_prefetch: Dictionary = {}
 var _waiting := ""
 var _wait_generation := 0
 var _paper: PanelContainer
@@ -38,11 +41,17 @@ static func from(node: Node) -> CanvasLayer:
 
 
 static func config_valid(value: Variant) -> bool:
-	if not value is Dictionary or value.get("version") != 1 or value.size() != 5:
+	if not value is Dictionary or value.get("version") != 1 or value.size() != 6:
 		return false
 	if not value.get("retry_count") is float or value.retry_count != 2:
 		return false
 	if not value.get("timeout_seconds") is float or not value.timeout_seconds >= 10 or not value.timeout_seconds <= 600:
+		return false
+	var prefetch: Variant = value.get("oracle_prefetch")
+	if not prefetch is Dictionary or prefetch.size() != 2 or not prefetch.get("retry_count") is float or prefetch.retry_count != 1:
+		return false
+	var chunk: Variant = prefetch.get("chunk_bytes")
+	if not chunk is float or chunk != floor(chunk) or chunk < 65536 or chunk > PACK_CHUNK_BYTES:
 		return false
 	var paper_width: Variant = value.get("paper_width")
 	if not paper_width is float or not is_finite(paper_width) or paper_width < 240 or paper_width > 640:
@@ -84,6 +93,7 @@ func _ready() -> void:
 	_packs = manifest
 	_copy = config.copy
 	_retry_count = int(config.retry_count)
+	_oracle_prefetch = config.oracle_prefetch
 	_base_url = str(JavaScriptBridge.eval("new URL('.', window.location.href).href", true))
 	_timeout = float(config.timeout_seconds)
 	for id in PACK_IDS:
@@ -97,6 +107,23 @@ func _ready() -> void:
 func first_frame_presented() -> void:
 	_first_frame_presented = true
 	_start_music_if_possible()
+	_prefetch_oracle_if_possible()
+
+
+func front_is_interactive() -> void:
+	_front_is_interactive = true
+	_prefetch_oracle_if_possible()
+
+
+func _prefetch_oracle_if_possible() -> void:
+	if _oracle_prefetch_offered or not _first_frame_presented or not _front_is_interactive:
+		return
+	if _states.get("world") != "ready" or _states.get("oracle") != "queued":
+		return
+	_oracle_prefetch_offered = true
+	# Let the interactive shop draw before queuing background work.
+	await get_tree().process_frame
+	_start("oracle", true)
 
 
 func _start_music_if_possible() -> void:
@@ -193,7 +220,7 @@ func _dismiss() -> void:
 func _prompt_pack() -> String:
 	if not _waiting.is_empty():
 		return _waiting
-	return "world" if _states.get("world") in ["loading", "installing"] else ""
+	return "world" if _states.get("world") in ["loading", "verifying", "installing"] else ""
 
 
 func _update_prompt() -> void:
@@ -227,7 +254,7 @@ func _process(_delta: float) -> void:
 	if _states.get(id) == "failed":
 		return
 	var maximum := float(_packs[id].bytes)
-	var installing: bool = _states.get(id) == "installing"
+	var installing: bool = _states.get(id) in ["verifying", "installing"]
 	var request: HTTPRequest = _requests.get(id)
 	var received := float(request.get_downloaded_bytes()) if request != null else 0.0
 	_progress.max_value = maximum
@@ -256,53 +283,98 @@ func _retry(id: String) -> void:
 		_start(id)
 
 
-func _start(id: String) -> void:
-	if _states.get(id) != "queued":
+func _start(id: String, background: bool = false) -> void:
+	var state := pack_state(id)
+	var path := "/tmp/" + str(_packs[id].file) if _packs.has(id) else ""
+	if state == "cached" and not background:
+		if await _install_downloaded(id, path):
+			_finish(id, "ready")
+		else:
+			_resume_after_prefetch_failure(id)
+		return
+	if state != "queued":
 		return
 	_states[id] = "loading"
 	var request := HTTPRequest.new()
 	# Fetch has already decoded the response before Godot reads it on Web.
 	request.accept_gzip = false
-	# Web polls one chunk per iteration. Keep large local responses from taking hundreds of frames.
-	request.download_chunk_size = PACK_CHUNK_BYTES
+	request.download_chunk_size = int(_oracle_prefetch.chunk_bytes) if background else PACK_CHUNK_BYTES
 	request.timeout = _timeout
 	request.max_redirects = 0
 	add_child(request)
 	_requests[id] = request
-	var mounted := false
-	for attempt in range(_retry_count + 1):
-		mounted = await _download(id, request)
-		if mounted:
+	var attempts: int = (int(_oracle_prefetch.retry_count) if background else _retry_count) + 1
+	var final_state := "queued" if background else "failed"
+	for attempt in range(attempts):
+		if not await _download(id, path, request, background):
+			continue
+		if background and _waiting != id:
+			final_state = "cached"
+			break
+		if await _install_downloaded(id, path):
+			final_state = "ready"
 			break
 	_requests.erase(id)
 	request.queue_free()
-	_states[id] = "ready" if mounted else "failed"
+	if background and final_state == "queued":
+		_resume_after_prefetch_failure(id)
+	else:
+		_finish(id, final_state)
+
+
+func _resume_after_prefetch_failure(id: String) -> void:
+	if _waiting == id:
+		_states[id] = "queued"
+		_start(id)
+	else:
+		_finish(id, "queued")
+
+
+func _finish(id: String, state: String) -> void:
+	_states[id] = state
 	_update_prompt()
 	pack_changed.emit(id)
 	if id == "world":
 		_start_music_if_possible()
+		_prefetch_oracle_if_possible()
 
 
-func _download(id: String, request: HTTPRequest) -> bool:
+func _download(id: String, path: String, request: HTTPRequest, background: bool) -> bool:
 	var pack: Dictionary = _packs[id]
-	var path := "/tmp/" + str(pack.file)
 	_states[id] = "loading"
 	request.download_file = path
 	request.body_size_limit = int(pack.bytes)
+	if background:
+		JavaScriptBridge.eval("window.MagicStoreBoot?.oraclePrefetchPriority?.(true)", true)
 	var sent := request.request(_base_url + str(pack.file))
 	_update_prompt()
-	if sent != OK:
-		return false
-	var result: Array = await request.request_completed
-	if result[0] == HTTPRequest.RESULT_SUCCESS and result[1] == 200:
-		_states[id] = "installing"
+	var result: Array = []
+	if sent == OK:
+		result = await request.request_completed
+	if background:
+		JavaScriptBridge.eval("window.MagicStoreBoot?.oraclePrefetchPriority?.(false)", true)
+	if not result.is_empty() and result[0] == HTTPRequest.RESULT_SUCCESS and result[1] == 200:
+		_states[id] = "verifying"
 		_update_prompt()
 		await get_tree().process_frame
-		if await _verify_pack(path, pack) and await _mount(path):
+		if await _verify_pack(path, pack, request.download_chunk_size):
 			return true
+	_discard_download(path)
+	return false
+
+
+func _install_downloaded(id: String, path: String) -> bool:
+	_states[id] = "installing"
+	_update_prompt()
+	if await _mount(path):
+		return true
+	_discard_download(path)
+	return false
+
+
+func _discard_download(path: String) -> void:
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
-	return false
 
 
 func _mount(path: String) -> bool:
@@ -316,7 +388,7 @@ func _mount(path: String) -> bool:
 	return mounted
 
 
-func _verify_pack(path: String, pack: Dictionary) -> bool:
+func _verify_pack(path: String, pack: Dictionary, chunk_bytes: int) -> bool:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null or file.get_length() != int(pack.bytes):
 		return false
@@ -326,7 +398,7 @@ func _verify_pack(path: String, pack: Dictionary) -> bool:
 	var remaining := file.get_length()
 	var yield_at := Time.get_ticks_usec() + HASH_FRAME_BUDGET_USEC
 	while remaining > 0:
-		var length := mini(remaining, PACK_CHUNK_BYTES)
+		var length := mini(remaining, chunk_bytes)
 		var chunk := file.get_buffer(length)
 		if chunk.size() != length or hash.update(chunk) != OK:
 			return false
