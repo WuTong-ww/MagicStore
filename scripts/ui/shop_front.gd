@@ -287,7 +287,7 @@ func refresh() -> void:
 		var expression := str(appearance_config.get("default_mood","neutral"))
 		if active_view.get("guest",{}).get("npc_id") == guest.get("npc_id"):
 			expression = str(active_view.guest.get("mood",expression))
-		portrait.configure(Appearance.for_display(guest.get("appearance",{}),str(guest.npc_id),appearance_config),expression,appearance_config)
+		portrait.configure(Appearance.for_display(guest.get("appearance",{}),str(guest.npc_id),appearance_config),expression,appearance_config,OS.has_feature("web"))
 	case_label.text = guest.get("case_title", "还没有来客，先翻翻档案，或者安静等一会儿。")
 	var already_today: bool = guest.get("visited_today", false)
 	begin_button.text = "继续原接待" if not active.is_empty() else "请入咨询区"
@@ -416,8 +416,8 @@ func _set_closing_primary(primary: bool) -> void:
 	Units.ensure_tree(next_button)
 
 func _refresh_journal(daily: Dictionary) -> void:
-	var pack_loader := get_node_or_null("/root/WebResourcePacks")
-	var world_ready: bool = pack_loader == null or pack_loader.is_ready("world")
+	var staged := OS.has_feature("web")
+	var world_ready := not staged or Portrait.world_art_ready(self)
 	var world_mounted := world_ready and not _journal_world_ready
 	_journal_world_ready = world_ready
 	var queue: Array = daily.get("queue",[])
@@ -426,7 +426,7 @@ func _refresh_journal(daily: Dictionary) -> void:
 		if world_mounted:
 			# The ready pack can supply missing art without a change to the queue.
 			for index: int in queue.size():
-				_queue_avatars[index].configure(queue[index].get("appearance",{}),"neutral")
+				_queue_avatars[index].configure(queue[index].get("appearance",{}),"neutral",{},staged)
 		return
 	_journal_signature = signature
 	_queue_avatars.clear()
@@ -453,8 +453,8 @@ func _refresh_journal(daily: Dictionary) -> void:
 		silhouette.draw.connect(_draw_queue_silhouette.bind(silhouette))
 		silhouette.resized.connect(silhouette.queue_redraw)
 		avatar.art_fallback = silhouette
-		avatar.configure(row.get("appearance",{}),"neutral")
 		line.add_child(avatar)
+		avatar.configure(row.get("appearance",{}),"neutral",{},staged)
 		_queue_avatars.append(avatar)
 		var state_text := str(journal.copy.current if row.get("current",false) else (journal.copy.served if row.get("completed",false) else journal.copy.waiting))
 		var label := UI.label(str(row.get("name",""))+" · "+state_text+"\n"+str(row.get("opening",row.get("intent",""))),int(journal.layout.body_font))

@@ -1,4 +1,4 @@
-"""Verify first-case cards work without deferred packs and the second case waits for oracle."""
+"""Verify both case paths wait at the card step and resume when oracle is ready."""
 import argparse
 import base64
 import hashlib
@@ -66,23 +66,38 @@ def seed_save(page, url, database, path):
     return {"fixture_case": case["case_id"], "fixture_sha256": hashlib.sha256(raw).hexdigest()}
 
 
-def reach_cards(page):
+def finish_questions(page):
     if snapshot(page, "DismissCaseGuide")["x"] >= 0:
         click(page, "DismissCaseGuide")
     click(page, "CaseFlowPrimary")
     for number in (1, 2, 3):
         click(page, "CaseQuestion_0")
         wait_until(page, f"q.question_round >= {number}")
+
+
+
+def enter_cards(page, held, report, prefix):
+    assert not held and snapshot(page)["oracle"] == "queued", "Oracle requested before the card step"
     click(page, "CaseFlowPrimary")
-    wait_until(page, "q.case_phase === 'cards' && q.revealed_count === 0")
+    wait_until(page, "q.pending_pack === 'oracle' && q.oracle === 'loading' && q.revealed_count === 0")
+    deadline = time.monotonic() + 5
+    while not held and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    assert len(held) == 1, f"Expected one held oracle request, got {len(held)}"
+    assert snapshot(page, "CaseCard_0")["x"] < 0, "Card controls appeared before oracle was ready"
+    waiting = snapshot(page)
+    page.screenshot(path=report / f"{prefix}-waiting.png")
+    held.pop().continue_()
+    wait_until(page, "q.oracle === 'ready' && q.revealed_count === 0 && !q.pending_pack")
+    return waiting
 
 
 def check_first_card(browser, url, report):
-    # Holding world also keeps the serial oracle request queued.
     context = browser.new_context(viewport={"width": 1920, "height": 1080})
     page = context.new_page()
-    held = []
-    page.route(re.compile(r"/world-[0-9a-f]+\.pck$"), lambda route: held.append(route))
+    held_world, held_oracle = [], []
+    page.route(re.compile(r"/world-[0-9a-f]+[.]pck$"), lambda route: held_world.append(route))
+    page.route(re.compile(r"/oracle-[0-9a-f]+[.]pck$"), lambda route: held_oracle.append(route))
     errors = errors_for(page)
     try:
         open_door(page, url)
@@ -94,18 +109,19 @@ def check_first_card(browser, url, report):
             click(page, "DrawerBookmark")
         click(page, "FrontPrimaryPaper")
         wait_until(page, "q.screen === 'consultation' && q.world === 'loading' && q.oracle === 'queued'")
-        reach_cards(page)
+        finish_questions(page)
+        waiting = enter_cards(page, held_oracle, report, "first-oracle")
         click(page, "CaseCard_2", y_offset=-70)
-        wait_until(page, "q.revealed_count === 1 && !q.pending_pack && q.oracle === 'queued'")
-        assert len(held) == 1 and not errors, (len(held), dict(errors))
-        page.screenshot(path=report / "core-card.png")
-        return snapshot(page)
+        wait_until(page, "q.revealed_count === 1 && q.world === 'loading' && !q.pending_pack")
+        assert len(held_world) == 1 and not errors, (len(held_world), dict(errors))
+        page.screenshot(path=report / "first-oracle-resumed.png")
+        return {"waiting": waiting, "resumed": snapshot(page)}
     except (AssertionError, PlaywrightError, RuntimeError):
         with suppress(PlaywrightError):
-            page.screenshot(path=report / "core-failure.png", timeout=5000)
+            page.screenshot(path=report / "first-oracle-failure.png", timeout=5000)
         raise
     finally:
-        for route in held:
+        for route in held_world + held_oracle:
             with suppress(PlaywrightError):
                 route.abort()
         context.close()
@@ -114,20 +130,12 @@ def check_first_card(browser, url, report):
 def check_card(page, held, result, report):
     click(page, "TitleMenu_continue")
     click(page, "LoadSelectedSave")
-    wait_until(page, "q.screen === 'consultation' && q.oracle === 'loading'", timeout=30_000)
-    deadline = time.monotonic() + 15
-    while not held and time.monotonic() < deadline:
-        page.wait_for_timeout(50)
-    assert len(held) == 1, f"Expected one held oracle request, got {len(held)}"
-    reach_cards(page)
+    wait_until(page, "q.screen === 'consultation' && q.world === 'ready'", timeout=30_000)
+    finish_questions(page)
+    result["waiting"] = enter_cards(page, held, report, "oracle")
     click(page, "CaseCard_0", y_offset=-70)
-    wait_until(page, "q.pending_pack === 'oracle' && q.oracle === 'loading' && q.revealed_count === 0")
-    result["waiting"] = snapshot(page)
-    page.screenshot(path=report / "oracle-waiting.png")
-    held[0].continue_()
-    wait_until(page, "q.oracle === 'ready' && q.revealed_count === 1 && !q.pending_pack", timeout=35_000)
+    wait_until(page, "q.revealed_count === 1 && !q.pending_pack")
     result["resumed"] = snapshot(page)
-    assert len(held) == 1
     page.screenshot(path=report / "oracle-resumed.png")
 
 
@@ -157,7 +165,7 @@ def main():
             page.route(re.compile(r"/oracle-[0-9a-f]+\.pck$"), lambda route: held.append(route))
             errors = errors_for(page)
             try:
-                result["first_case_without_deferred_packs"] = check_first_card(browser, url, args.report)
+                result["first_case_while_world_downloads"] = check_first_card(browser, url, args.report)
                 result.update(seed_save(page, url, database, args.save))
                 open_door(page, url)
                 check_card(page, held, result, args.report)

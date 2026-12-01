@@ -68,7 +68,14 @@ var _leaves: CPUParticles2D
 var _wind: Node
 var _time := 0.0
 
+var startup_frame: Callable
+
+
 func _ready() -> void:
+	if not startup_frame.is_valid(): await prepare()
+
+
+func prepare() -> void:
 	config = Config.load_config(config_path)
 	responsive_config = ResponsiveConfig.load_config()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -79,7 +86,7 @@ func _ready() -> void:
 		return
 	z_index = int(responsive_config.title_z)
 	_wind = get_node_or_null("/root/WindField")
-	_build()
+	await _build()
 	resized.connect(_layout)
 	get_tree().root.size_changed.connect(_on_client_resized)
 	_layout()
@@ -152,6 +159,7 @@ func _build() -> void:
 			glass.shader = GlassShader
 			glass.set_shader_parameter("glass_mask",ImageTexture.create_from_image(window_mask_image))
 			window_glow.material = glass
+	if startup_frame.is_valid(): await startup_frame.call(0.6)
 	var descriptors: Dictionary = {}
 	var decorative_layers: Array = ["hanging_sign","tree_canopy"] if config.version == 1 else []
 	for key: String in decorative_layers:
@@ -235,15 +243,9 @@ func _build() -> void:
 	status = UI.label("",int(config.layout.notice_font),Color(config.layout.text_color))
 	safe_ui_root.add_child(status)
 	_place(status,config.layout.notice_rect)
+	if startup_frame.is_valid(): await startup_frame.call(0.7)
 	_build_new_panel()
-	var credits_rect: Array = config.layout.credits_rect
-	credits_modal = host.make_modal("CreditsModal","",Vector2(credits_rect[2],credits_rect[3]),"paper")
-	credits_panel = Credits.new()
-	credits_panel.configure(config)
-	credits_modal.mount(credits_panel)
-	credits_panel.close_requested.connect(_close_credits)
-	credits_modal.close_requested.connect(_close_credits)
-	credits_panel.hide()
+	if not startup_frame.is_valid(): _build_credits()
 	var notes_rect: Array = config.layout.notes_rect
 	notes_panel = host.make_modal("OpeningNotesModal","",Vector2(notes_rect[2],notes_rect[3]))
 	notes_panel.close_requested.connect(_close_opening)
@@ -337,8 +339,21 @@ func _cancel_new_store() -> void:
 	new_panel.hide()
 	refresh_continue()
 
+func _build_credits() -> void:
+	var credits_rect: Array = config.layout.credits_rect
+	credits_modal = host.make_modal("CreditsModal","",Vector2(credits_rect[2],credits_rect[3]),"paper")
+	credits_panel = Credits.new()
+	credits_panel.configure(config)
+	credits_modal.mount(credits_panel)
+	credits_panel.close_requested.connect(_close_credits)
+	credits_modal.close_requested.connect(_close_credits)
+	credits_panel.hide()
+
+func _credits_visible() -> bool:
+	return is_instance_valid(credits_panel) and credits_panel.visible
+
 func _activate(id: String) -> void:
-	if request_pending or entering or new_panel.visible or credits_panel.visible: return
+	if request_pending or entering or new_panel.visible or _credits_visible(): return
 	match id:
 		"continue": continue_requested.emit()
 		"new":
@@ -353,6 +368,7 @@ func _activate(id: String) -> void:
 			else: new_name.grab_focus()
 		"settings": settings_requested.emit()
 		"credits":
+			if not is_instance_valid(credits_panel): _build_credits()
 			credits_modal.present()
 			credits_panel.open()
 			refresh_continue()
@@ -366,7 +382,7 @@ func _close_credits() -> void:
 func refresh_continue() -> void:
 	if config.is_empty() or not buttons.has("continue"): return
 	var entries: Array = SaveService.list_saves()
-	var blocked: bool = request_pending or entering or new_panel.visible or credits_panel.visible
+	var blocked: bool = request_pending or entering or new_panel.visible or _credits_visible()
 	for button: Button in buttons.values(): button.disabled = blocked
 	buttons["continue"].disabled = blocked or not entries.any(func(row: Dictionary) -> bool: return row.get("valid",false) or row.get("backup_available",false))
 	buttons["continue"].tooltip_text = str(config.copy.no_saves) if buttons["continue"].disabled else str(config.menu[0].tooltip)
@@ -549,8 +565,8 @@ func finish_entry(result: Dictionary, is_new: bool, command_id: String) -> void:
 	entering = true
 	safe_ui_root.hide()
 	new_panel.hide()
-	credits_panel.hide()
-	credits_modal.hide()
+	if is_instance_valid(credits_panel): credits_panel.hide()
+	if is_instance_valid(credits_modal): credits_modal.hide()
 	for button: Button in buttons.values(): button.disabled = true
 	var had_title := visible and art_root.visible
 	show()

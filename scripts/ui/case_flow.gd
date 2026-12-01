@@ -161,7 +161,24 @@ func _ready() -> void:
 
 func navigate(index: int) -> void:
 	if board._pending or index > reached: return
+	if index == 2:
+		await _enter_cards()
+		return
+	var packs := get_node_or_null("/root/WebResourcePacks")
+	if packs != null and packs.pending_pack() == "oracle":
+		packs.cancel_wait()
 	current = index
+	refresh()
+
+
+func _enter_cards() -> void:
+	if not is_visible_in_tree():
+		return
+	var from_step := current
+	var visit := identity
+	if not await board.wait_for_oracle() or current != from_step or identity != visit:
+		return
+	current = 2
 	refresh()
 
 func _progress() -> int:
@@ -191,7 +208,10 @@ func refresh() -> void:
 	var progress := _progress()
 	if current < 0:
 		current = progress
-		reached = progress
+		if current == 2 and not board.oracle_ready():
+			current = 1
+			_enter_cards.call_deferred()
+		reached = current
 		if current == 3: board.drawer_open = true
 	elif progress == 4 and _last_progress != 4:
 		current = 4
@@ -439,7 +459,9 @@ func advance() -> void:
 		board._method_open = false
 		board.refresh()
 		return
-	if current < 4:
+	if current == 1:
+		await _enter_cards()
+	elif current < 4:
 		current += 1
 		reached = maxi(reached,current)
 		if current == 3: board.drawer_open = true

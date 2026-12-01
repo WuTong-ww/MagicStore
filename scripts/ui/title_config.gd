@@ -118,9 +118,18 @@ static func load_config(path: String = PATH) -> Dictionary:
 	var raw: Variant = parser.data
 	return raw if raw is Dictionary and config_valid(raw) else {}
 
+static func resource_key(data: Dictionary) -> String:
+	return JSON.stringify([data,CoverTypography.load_config() if data.get("version") == 2 else {}]).sha256_text()
+
+
 static func missing_resources(data: Dictionary) -> Array[String]:
 	var missing: Array[String] = []
 	if not config_valid(data): return [PATH]
+	if OS.has_feature("web"):
+		var cached: Dictionary = preload("res://scripts/ui/web_startup_cache.gd").load_data().get("title",{})
+		if cached.get("key") == resource_key(data) and _runtime_files_present(data):
+			missing.assign(cached.missing)
+			return missing
 	for key: String in ["background","window_glow","wood_sign","hanging_sign","tree_canopy","leaf","font","entry_chime"]:
 		if not ResourceLoader.exists(data.assets[key]): missing.append(key)
 		elif key == "font":
@@ -146,6 +155,17 @@ static func missing_resources(data: Dictionary) -> Array[String]:
 				if not ResourceLoader.exists(path) or not load(path) is Font: missing.append(key)
 	# Optional calligraphy may be absent. Its text fallback is the embedded font.
 	return missing
+
+static func _runtime_files_present(data: Dictionary) -> bool:
+	for key: String in ["background","window_glow","wood_sign","hanging_sign","tree_canopy","leaf","font","entry_chime"]:
+		if not ResourceLoader.exists(data.assets[key]): return false
+	if data.version == 2:
+		var typography := CoverTypography.load_config()
+		if typography.is_empty(): return false
+		for key: String in ["runtime_font","runtime_subtitle_font"]:
+			if not ResourceLoader.exists("res://"+str(typography[key])): return false
+	return true
+
 
 static func glow_image_valid(image: Image, data: Dictionary) -> bool:
 	return config_valid(data) and Geometry.light_image_valid(image,data.geometry)

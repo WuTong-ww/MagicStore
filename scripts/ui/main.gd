@@ -33,7 +33,6 @@ var _menu_backdrop: ColorRect
 var _compact_menu: PanelContainer
 var _menu_kind := ""
 var _save_next_name: Button
-const EchoPage = preload("res://scripts/ui/case_echo_page.gd")
 const PanelMaterials = preload("res://scripts/ui/panel_materials.gd")
 const StatusStrip = preload("res://scripts/ui/status_strip.gd")
 const Icons = preload("res://scripts/ui/icon_policy.gd")
@@ -76,13 +75,10 @@ var title_entry_cue_count := 0
 var save_create_button: Button
 
 const FRONT := preload("res://scenes/shop_front.tscn")
-const CONSULTATION := preload("res://scenes/consultation.tscn")
-const DivinationWorkbench := preload("res://scripts/divination/workbench.gd")
-const OracleGuide := preload("res://scripts/divination/oracle_guide.gd")
-const SHOP_SCREEN := preload("res://scripts/shop/shop_screen.gd")
-const PEOPLE_PANEL := preload("res://scenes/people/people_panel.tscn")
+const CONSULTATION_PATH := "res://scenes/consultation.tscn"
+const WORKBENCH_PATH := "res://scripts/divination/workbench.gd"
+const PEOPLE_PANEL_PATH := "res://scenes/people/people_panel.tscn"
 const AppearanceEditorConfig = preload("res://scripts/people/appearance_editor_config.gd")
-const CaseBoardConfig = preload("res://scripts/ui/case_board_config.gd")
 const Readability = preload("res://scripts/ui/readability.gd")
 var readability_config: Dictionary = {}
 var _note_reads_pending: Dictionary = {}
@@ -100,6 +96,8 @@ const PerformanceConfig = preload("res://scripts/ui/performance_config.gd")
 var _page_cache: Dictionary = {}
 var _page_cache_empty_origin := false
 var web_ui_enabled := OS.has_feature("web")
+var _initializing_web := false
+var _screen_preparing := false
 var _performance_ui: Dictionary = {}
 const PAGES := {"exterior": "店外", "front": "前台", "consultation": "咨询区", "inventory": "储物柜", "workshop": "工坊", "market": "原料商店", "gathering": "采集"}
 var people_window: ModalPanel
@@ -148,6 +146,7 @@ var practice_panel_window: ModalPanel
 var _learning_commands: Dictionary = {}
 
 func _process(_delta: float) -> void:
+	if _initializing_web or _screen_preparing: return
 	# CSS/DPR can change while the backing canvas dimensions remain unchanged.
 	# Sample before the title gate so menus and their embedded papers also reflow.
 	ViewportMetrics.poll(get_tree().root)
@@ -167,6 +166,8 @@ func _process(_delta: float) -> void:
 		GameState.pump_background_cases(occupied)
 
 func _ready() -> void:
+	_initializing_web = web_ui_enabled and OS.has_feature("web")
+	if _initializing_web: await _startup_frame(0.1)
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	get_tree().root.gui_snap_controls_to_pixels = true
 	get_tree().node_added.connect(_units_node_added)
@@ -189,8 +190,10 @@ func _ready() -> void:
 	var native_minimum: Array = responsive.get("native_minimum",shell_config.screen_minimum)
 	DisplayServer.window_set_min_size(Vector2i(native_minimum[0],native_minimum[1]))
 	_prepare_modal_layer()
-	_build_shell()
+	if _initializing_web: await _startup_frame(0.2)
+	await _build_shell()
 	_prepare_presentation_chrome()
+	if _initializing_web: await _startup_frame(0.4)
 	if ResourceLoader.exists("res://scripts/audio/shop_audio.gd"):
 		presentation_audio = load("res://scripts/audio/shop_audio.gd").new()
 		presentation_audio.name = "ShopAudio"
@@ -201,31 +204,48 @@ func _ready() -> void:
 		probe.audio = presentation_audio
 		probe.packs = _web_packs
 		add_child(probe)
-	_build_save_window()
-	_build_history_window()
-	workbench = DivinationWorkbench.new()
-	workbench.host = self
-	_register_modal(workbench,"Workbench")
-	GameState.state_changed.connect(_refresh)
+	if not web_ui_enabled:
+		_build_save_window()
+		_build_history_window()
+		_build_workbench()
+		_build_people_window()
+	GameState.state_changed.connect(_refresh_committed)
 	GameState.modelscope_availability_changed.connect(_refresh)
 	GameState.presentation_events_committed.connect(_on_presentation_events)
 	GameState.action_failed.connect(show_notice)
-	_build_people_window()
-	_build_title()
-	_warm_web_pages()
-	show_screen("exterior" if _web_packs == null or _web_packs.is_ready("world") else "front")
+	if _initializing_web: await _startup_frame(0.5)
+	await _build_title()
+	if _initializing_web: await _startup_frame(0.8)
+	_page_cache_empty_origin = _web_ui("cache_pages") and GameState.player_snapshot().is_empty()
+	show_screen("front" if web_ui_enabled else "exterior")
 	set_title_blocking(true)
 	call_deferred("_open_title_if_unresolved")
 	_web_wheel_pointer.attach()
 	performance_probe = Perf.new()
 	performance_probe.host = self
 	add_child(performance_probe)
+	_initializing_web = false
 	if OS.has_feature("web"):
+		_startup_progress(1.0)
 		_signal_first_web_frame()
+
+
+func _startup_progress(fraction: float) -> void:
+	JavaScriptBridge.eval("window.MagicStoreBoot?.initializationProgress?.(%s)" % fraction, true)
+
+
+func _startup_frame(fraction: float) -> void:
+	if OS.has_feature("web"): _startup_progress(fraction)
+	await get_tree().process_frame
+
 
 func _signal_first_web_frame() -> void:
 	await RenderingServer.frame_post_draw
 	JavaScriptBridge.eval("window.MagicStoreBoot?.firstFrame?.()", true)
+	if _web_packs != null:
+		# Let the browser present that frame before scheduling the optional BGM.
+		await get_tree().process_frame
+		_web_packs.first_frame_presented()
 
 func _exit_tree() -> void:
 	_web_wheel_pointer.detach()
@@ -338,6 +358,7 @@ func _build_shell() -> void:
 	_header_menu = _compact_button(str(_compact_config.copy.menu),"CompactHeaderMenu",func(): _toggle_compact_menu("header"))
 	_header_menu.tooltip_text = str(_compact_config.copy.menu_hint)
 	header.add_child(_header_menu)
+	if _initializing_web: await _startup_frame(0.3)
 	var dock := PanelContainer.new()
 	shell_dock = dock
 	dock.theme = shell_header.theme
@@ -484,6 +505,7 @@ func _after_world(action: Callable) -> void:
 		action.call()
 
 func _on_web_pack_changed(id: String) -> void:
+	if _initializing_web: return
 	if _web_packs.is_ready(id):
 		if id == "music":
 			_refresh_music.call_deferred()
@@ -491,6 +513,7 @@ func _on_web_pack_changed(id: String) -> void:
 			_refresh.call_deferred()
 
 func show_screen(which: String, silent_motion: bool = false) -> void:
+	if _screen_preparing: return
 	if _web_packs != null and not _web_packs.is_ready("world"):
 		var guest_id := str(GameState.active_visit().get("npc_id","")) if which == "consultation" else ""
 		if which not in ["front","consultation"] or not guest_id in ["","npc_lin"]:
@@ -513,9 +536,22 @@ func show_screen(which: String, silent_motion: bool = false) -> void:
 	if _web_ui("cache_pages") and is_instance_valid(_page_cache.get(which)):
 		screen = _page_cache[which]
 	else:
-		screen = (CONSULTATION if which == "consultation" else FRONT).instantiate() if which in ["front","consultation"] else load("res://scenes/shop/%s.tscn" % which).instantiate()
+		match which:
+			"front": screen = FRONT.instantiate()
+			"consultation": screen = load(CONSULTATION_PATH).instantiate()
+			_: screen = load("res://scenes/shop/%s.tscn" % which).instantiate()
 		screen.set("host", self)
+		var staged := which == "consultation" and OS.has_feature("web")
+		if staged:
+			_screen_preparing = true
+			screen.staged_startup = true
+			screen.hide()
+			show_notice(str(PerformanceConfig.load_config().copy.opening_consultation))
 		scene_holder.add_child(screen)
+		if staged:
+			await get_tree().process_frame
+			await screen.prepare()
+			_screen_preparing = false
 		if _web_ui("cache_pages"): _page_cache[which] = screen
 	screen.process_mode = Node.PROCESS_MODE_INHERIT
 	screen.show()
@@ -533,24 +569,6 @@ func show_screen(which: String, silent_motion: bool = false) -> void:
 			motion.on_scene_changed(previous,which)
 	if is_instance_valid(performance_probe): performance_probe.presented("page",which,perf_started,true,perf_input)
 
-func _warm_web_pages() -> void:
-	if not _web_ui("cache_pages"): return
-	var save_id := str(GameState.player_snapshot().get("save_id",""))
-	_page_cache_empty_origin = save_id.is_empty()
-	for page: String in PerformanceConfig.load_config().get("pages",[]):
-		# Present the visible page and warm the remaining scenes across frames.
-		await get_tree().process_frame
-		if _closing or str(GameState.player_snapshot().get("save_id","")) != save_id: return
-		if _page_cache.has(page) or (_web_packs != null and not _web_packs.is_ready("world") and not page in ["front","consultation"]):
-			continue
-		var control: Control = (CONSULTATION if page == "consultation" else FRONT).instantiate() if page in ["front","consultation"] else load("res://scenes/shop/%s.tscn" % page).instantiate()
-		control.set("host",self)
-		control.hide()
-		control.process_mode = Node.PROCESS_MODE_DISABLED
-		scene_holder.add_child(control)
-		control.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_page_cache[page] = control
-
 func _discard_web_pages() -> void:
 	# The opening cache contains no save data. It may serve the first committed
 	# save; every later new/load operation must discard the previous save's UI.
@@ -565,19 +583,14 @@ func _discard_web_pages() -> void:
 		page.queue_free()
 	_page_cache.clear()
 
-func _prewarm_next_guest_portrait() -> void:
-	if not _web_ui("warm_scene_textures") or not is_instance_valid(_page_cache.get("consultation")): return
-	var started := Perf.begin()
-	var guest: Dictionary = {}
-	if not GameState.active_visit().is_empty():
-		guest = GameState.divination_view().get("guest",{})
-	else:
-		guest = GameState.next_guest_portrait_view()
-	if not guest.is_empty() and (_web_packs == null or _web_packs.is_ready("world") or guest.get("npc_id") == "npc_lin"):
-		_page_cache.consultation.prepare_guest_portrait(guest)
-	Perf.record("prepare","next_guest_portrait",started)
+func _refresh_committed() -> void:
+	# The action handler will refresh the destination after the successful save.
+	if busy and _web_ui("refresh_visible_only"): return
+	_refresh()
+
 
 func _refresh() -> void:
+	if _screen_preparing: return
 	var perf_status := Perf.begin()
 	var snapshot: Dictionary = GameState.player_snapshot()
 	energy_bar.visible = not snapshot.is_empty()
@@ -633,7 +646,7 @@ func _refresh() -> void:
 func run_action(action_type: String, extra: Dictionary = {}, command_id: String = "") -> Dictionary:
 	var perf_started := Perf.begin()
 	var perf_input := Perf.input_begin()
-	if busy or _closing:
+	if busy or _closing or _screen_preparing:
 		return {"success": false, "error_code": "BUSY", "message": "正在处理，请稍候。"}
 	busy = true
 	if _web_packs != null and action_type in ["new_game","load_game"]:
@@ -657,13 +670,6 @@ func run_action(action_type: String, extra: Dictionary = {}, command_id: String 
 		# Let the browser receive the pending frame before synchronous save work.
 		await get_tree().process_frame
 	var result: Dictionary = await GameState.execute_action_async(action)
-	if result.get("success",false) and _web_ui("warm_scene_textures"):
-		if action_type in ["new_game","load_game"]:
-			_discard_web_pages()
-			if _page_cache.is_empty(): _warm_web_pages()
-			_prewarm_next_guest_portrait()
-		elif action_type in ["end_visit","next_day","read_morning_letters"]:
-			_prewarm_next_guest_portrait()
 	if is_instance_valid(performance_probe): performance_probe.presented("button",action_type,perf_started,result.get("success",false),perf_input)
 	busy = false
 	_clear_busy_feedback()
@@ -679,15 +685,16 @@ func run_action(action_type: String, extra: Dictionary = {}, command_id: String 
 				if is_instance_valid(paper): paper.hide()
 			_echo_follow_ending = false
 			_echo_visit_id = ""
-			if not _web_ui("warm_scene_textures"): _discard_web_pages()
+			_discard_web_pages()
 			_learning_commands.clear()
 			if is_instance_valid(practice_room): practice_room.hide()
 			scene_holder.show()
 			if is_instance_valid(learning_window): learning_window.hide()
 			if is_instance_valid(practice_panel_window): practice_panel_window.hide()
 			_startup_resolved = true
-			save_window.hide()
-			show_screen("consultation" if not GameState.active_visit().is_empty() else "front",true)
+			if is_instance_valid(save_window): save_window.hide()
+			await show_screen("consultation" if not GameState.active_visit().is_empty() else "front",true)
+			refresh_after_action = not _web_ui("refresh_visible_only")
 			# No animations or modal waits in the ordinary business entry point.
 			if not _entry_ui:
 				_dismiss_title_direct()
@@ -695,23 +702,24 @@ func run_action(action_type: String, extra: Dictionary = {}, command_id: String 
 				_load_intent.clear()
 				set_title_blocking(false)
 		elif action_type in ["start_visit", "start_arrival", "next_customer"]:
-			people_window.hide()
-			show_screen("consultation")
+			if is_instance_valid(people_window): people_window.hide()
+			await show_screen("consultation")
 			# show_screen already refreshed this committed visit with busy=false.
 			# Repeating it before the same frame rebuilds the initial board twice.
-			refresh_after_action = not _web_ui("cache_pages")
+			refresh_after_action = not _web_ui("refresh_visible_only")
 		elif action_type == "end_visit":
 			show_screen("front")
+			refresh_after_action = not _web_ui("refresh_visible_only")
 		elif action_type == "delete_game":
 			if result.get("result",{}).get("active_deleted",false):
-				workbench.hide()
-				history_window.hide()
-				people_window.hide()
+				for popup: ModalPanel in [workbench, history_window, people_window]:
+					if is_instance_valid(popup): popup.hide()
 				show_screen("front")
-			_refresh_saves()
-			save_note.text = str(result.message)
+			if is_instance_valid(save_window):
+				_refresh_saves()
+				save_note.text = str(result.message)
 	else:
-		if save_window.visible:
+		if is_instance_valid(save_window) and save_window.visible:
 			save_note.text = str(result.get("message", "无法读取，请检查存档。"))
 	if refresh_after_action: _refresh()
 	if result.get("success",false) and action_type == "next_day": _open_morning_drawer_once()
@@ -729,7 +737,13 @@ func _build_title() -> void:
 	title_control.name = "TitleControl"
 	title_control.host = self
 	title_control.config_path = title_config_path
+	if _initializing_web:
+		title_control.startup_frame = _startup_frame
+		title_control.process_mode = Node.PROCESS_MODE_DISABLED
 	add_child(title_control)
+	if _initializing_web:
+		await title_control.prepare()
+		title_control.process_mode = Node.PROCESS_MODE_INHERIT
 	if not _title_available():
 		title_control.queue_free()
 		title_control = null
@@ -785,9 +799,8 @@ func _open_title_if_unresolved() -> void:
 		if not _startup_resolved:
 			show_screen("consultation" if not GameState.active_visit().is_empty() else "front",true)
 		return
-	save_window.hide()
-	people_window.hide()
-	history_window.hide()
+	for popup: ModalPanel in [save_window, people_window, history_window]:
+		if is_instance_valid(popup): popup.hide()
 	if _title_available():
 		title_control.show()
 		title_control.refresh_continue()
@@ -876,7 +889,7 @@ func ui_new_game_intent() -> Dictionary:
 func cancel_ui_new_game() -> void:
 	if busy: return
 	_new_game_intent.clear()
-	save_name.editable = true
+	if is_instance_valid(save_name): save_name.editable = true
 
 func _ui_create_from_saves() -> void:
 	await _ui_create_game(save_name.text)
@@ -885,29 +898,30 @@ func _ui_create_game(requested_name: String) -> void:
 	if busy: return
 	if not _title_available():
 		show_notice(str(shell_config.title_unavailable))
-		save_note.text = str(shell_config.title_unavailable)
+		if is_instance_valid(save_note): save_note.text = str(shell_config.title_unavailable)
 		return
 	if title_control.entering: return
 	if _new_game_intent.is_empty():
 		_new_game_intent = {"id":GameState.make_id("ui_new"),"name":requested_name}
 	# Retain the original name and ID until committed or explicitly canceled.
 	var command: Dictionary = _new_game_intent.duplicate(true)
-	save_name.text = str(command.name)
-	save_name.editable = false
-	save_create_button.disabled = true
+	if is_instance_valid(save_name):
+		save_name.text = str(command.name)
+		save_name.editable = false
+		save_create_button.disabled = true
 	title_control.set_request_pending(true)
 	var was_blocking := _title_blocking
 	set_title_blocking(true)
 	_entry_ui = true
 	var result: Dictionary = await run_action("new_game",{"name":command.name},str(command.id))
 	_entry_ui = false
-	save_create_button.disabled = false
+	if is_instance_valid(save_create_button): save_create_button.disabled = false
 	title_control.set_request_pending(false,str(result.get("message","")))
 	if not result.get("success",false):
 		if not was_blocking: set_title_blocking(false)
 		return
 	_new_game_intent.clear()
-	save_name.editable = true
+	if is_instance_valid(save_name): save_name.editable = true
 	await title_control.finish_entry(result,true,str(command.id))
 
 func play_title_entry_cue(command_id: String) -> bool:
@@ -930,8 +944,9 @@ func _build_people_window() -> void:
 	people_window.visibility_changed.connect(_music_story_visibility_changed)
 	var people_scroll := ScrollContainer.new()
 	people_scroll.follow_focus = true
+	people_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	people_window.mount(people_scroll)
-	people_panel = PEOPLE_PANEL.instantiate()
+	people_panel = load(PEOPLE_PANEL_PATH).instantiate()
 	people_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	people_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	people_scroll.add_child(people_panel)
@@ -964,6 +979,7 @@ func open_people() -> void:
 	if GameState.player_snapshot().is_empty():
 		show_notice("请先打开存档。")
 		return
+	if not is_instance_valid(people_window): _build_people_window()
 	_close_screen_drawers()
 	_people_story_only = false
 	people_panel.set_view(GameState.people_view(),str(GameState.player_snapshot().get("save_id","")))
@@ -1039,6 +1055,7 @@ func _open_web_story_notes(started: int, input_started: int, save_id: String) ->
 		return
 	_people_story_only = true
 	var prepared := Perf.begin()
+	if not is_instance_valid(people_window): _build_people_window()
 	_sync_story_archive()
 	Perf.section("notes.data",prepared)
 	if is_instance_valid(people_panel) and people_panel.has_method("open_story_notes") and people_panel.open_story_notes():
@@ -1189,7 +1206,7 @@ func _add_iphone_audio_note(box: VBoxContainer) -> void:
 	box.add_child(hint)
 
 func _add_free_question_setting(box: VBoxContainer) -> void:
-	var config: Dictionary = CaseBoardConfig.load_config()
+	var config: Dictionary = load("res://scripts/ui/case_board_config.gd").load_config()
 	if config.is_empty():
 		return
 	var toggle := CheckButton.new()
@@ -1252,7 +1269,7 @@ func _reflow_notice() -> void:
 		else:
 			left = ViewportMetrics.css_rect(flow.content,metrics)
 			left.size.x = minf(left.size.x,Units.css(self,float(flow.board.config.flow.portrait_width)))
-	elif _compact_chrome and current_screen == "consultation" and is_instance_valid(screen):
+	elif current_screen == "consultation" and is_instance_valid(screen):
 		var commission: Control = screen.get("commission_panel")
 		if is_instance_valid(commission) and commission.is_visible_in_tree():
 			var paper := ViewportMetrics.css_rect(commission.paper,metrics)
@@ -1335,8 +1352,17 @@ func open_craft(target_id: String = "") -> bool:
 
 func open_divination(which: String) -> void:
 	if not busy:
-		if which == "study" and not _divination_debug_learning(): open_learning()
-		else: workbench.open(which)
+		if which == "study" and not _divination_debug_learning():
+			open_learning()
+		else:
+			if not is_instance_valid(workbench): _build_workbench()
+			workbench.open(which)
+
+
+func _build_workbench() -> void:
+	workbench = load(WORKBENCH_PATH).new()
+	workbench.host = self
+	_register_modal(workbench,"Workbench")
 
 func _divination_debug_learning() -> bool:
 	return GameState.learning_debug_enabled()
@@ -1490,8 +1516,9 @@ func _build_save_window() -> void:
 	delete_confirm.canceled.connect(func(): _delete_target = "")
 
 func open_saves() -> void:
-	if busy:
+	if busy or _screen_preparing:
 		return
+	if not is_instance_valid(save_window): _build_save_window()
 	for other: Node in _modal_layer.get_children():
 		if other is ModalPanel and other != save_window and other.visible:
 			other.hide()
@@ -1598,6 +1625,7 @@ func _build_history_window() -> void:
 func show_history(visit_id: String = "", action_id: String = "") -> bool:
 	if (not visit_id.is_empty() or not action_id.is_empty()) and _history_basis(visit_id,action_id).is_empty():
 		return false
+	if not is_instance_valid(history_window): _build_history_window()
 	_history_visit_id = visit_id
 	_history_action_id = action_id
 	_history_save_id = str(GameState.player_snapshot().get("save_id",""))
@@ -1622,6 +1650,7 @@ func _history_basis(visit_id: String, action_id: String) -> Dictionary:
 	return {}
 
 func _refresh_history(show_details: bool) -> void:
+	var history_copy: Script = load(WORKBENCH_PATH)
 	var lines: PackedStringArray = []
 	var lights := history_window.find_child("HistoryStoryLights",true,false) as Label
 	if is_instance_valid(lights): lights.text = str(GameState.story_view().get("lights",{}).get("text",""))
@@ -1660,19 +1689,19 @@ func _refresh_history(show_details: bool) -> void:
 			if show_details:
 				lines.append("%s  /  %s\n%s" % [service.method_title, service.result.title, service.result.text])
 			else:
-				lines.append("%s · %s\n%s" % [service.method_title, service.option_label, OracleGuide.summary(service)])
+				lines.append("%s · %s\n%s" % [service.method_title, service.option_label, load("res://scripts/divination/oracle_guide.gd").summary(service)])
 		for entry: Dictionary in view.get("ledger", []):
-			lines.append(DivinationWorkbench.ledger_text(entry))
+			lines.append(history_copy.ledger_text(entry))
 		for note: Dictionary in view.get("hypotheses", []):
 			lines.append("假设 · 待验证  /  " + note.text)
 		var event: Dictionary = view.get("event", {})
 		var prediction: Dictionary = view.get("prediction", {})
 		if not prediction.is_empty():
-			lines.append(DivinationWorkbench.prediction_text(prediction, event))
+			lines.append(history_copy.prediction_text(prediction, event))
 		for advice: Dictionary in view.get("advice", []):
 			lines.append("建议  /  %s\n%s" % [advice.text, advice.reply])
 		if not event.is_empty():
-			lines.append(DivinationWorkbench.event_status(event))
+			lines.append(history_copy.event_status(event))
 		var past: Dictionary = view.get("past", {})
 		for link: Dictionary in past.get("confirmed_links", []):
 			lines.append("前世关联  /  %s · %s" % [link.label, link.relation])
@@ -2058,7 +2087,7 @@ func open_case_echo(visit_id: String) -> bool:
 		var design := Vector2(shell_config.dialogs.history[0],shell_config.dialogs.history[1])
 		echo_window = make_modal("CaseEchoWindow","",design)
 		echo_window.close_requested.connect(_close_case_echo)
-		echo_page = EchoPage.new()
+		echo_page = load("res://scripts/ui/case_echo_page.gd").new()
 		echo_window.mount(echo_page)
 	echo_window.title = str(view.copy.title).format({"guest_name":view.get("guest_name",""),"case_title":view.get("title","")})
 	view["story_lights"] = str(GameState.story_view().get("lights",{}).get("text",""))
@@ -2097,7 +2126,7 @@ func _ending_to_title(create_new: bool) -> void:
 	title_control.dismiss_direct()
 	title_control.new_panel.hide()
 	title_control.notes_panel.hide()
-	title_control.credits_panel.hide()
+	if is_instance_valid(title_control.credits_panel): title_control.credits_panel.hide()
 	title_control.art_root.modulate = Color.WHITE
 	title_control.art_root.pivot_offset = Vector2.ZERO
 	title_control.art_root.show()

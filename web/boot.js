@@ -3,6 +3,7 @@
   "use strict";
 
   let signalFirstFrame;
+  let showInitializationProgress;
 
   function audioActivation() {
     const key = global.AudioContext ? "AudioContext" : "webkitAudioContext";
@@ -123,6 +124,12 @@
       status.textContent = door.dataset.opening;
       progress.removeAttribute("value");
       progressText.hidden = true;
+      showInitializationProgress = (fraction) => {
+        progress.max = 1;
+        progress.value = Math.min(1, Math.max(0, fraction));
+        progressText.hidden = false;
+        progressText.textContent = Math.round(progress.value * 100) + "%";
+      };
       // Paint the loading paper before entering the WebAssembly main loop.
       await new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted)));
       try {
@@ -140,6 +147,7 @@
         failed(error);
       } finally {
         signalFirstFrame = undefined;
+        showInitializationProgress = undefined;
       }
     });
     canvas.addEventListener("pointerdown", unlockAudio, { once: true });
@@ -148,5 +156,9 @@
       .catch(failed);
   }
 
-  global.MagicStoreBoot = { start, firstFrame: () => signalFirstFrame?.() };
+  global.MagicStoreBoot = {
+    start,
+    firstFrame: () => signalFirstFrame?.(),
+    initializationProgress: (fraction) => showInitializationProgress?.(fraction),
+  };
 })(window);

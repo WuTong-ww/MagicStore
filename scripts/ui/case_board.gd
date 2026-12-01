@@ -77,7 +77,14 @@ var _advice_signature := ""
 var _evidence_signature := ""
 var _slot_signatures: Dictionary = {}
 
+var staged_startup := false
+
+
 func _ready() -> void:
+	if not staged_startup: await prepare()
+
+
+func prepare() -> void:
 	config = Config.load_config()
 	card_art_index = CardArt.load_index()
 	learning_copy = preload("res://scripts/learning/learning_rules.gd").load_config().get("ui",{}).get("copy",{})
@@ -116,6 +123,7 @@ func _ready() -> void:
 	_place(cards_row,config.layout.cards_rect)
 	for index: int in range(int(config.layout.card_count)):
 		_build_card(index)
+	if staged_startup: await get_tree().process_frame
 	question_area = Control.new()
 	question_area.name = "CaseQuestionArea"
 	canvas.add_child(question_area)
@@ -152,6 +160,7 @@ func _ready() -> void:
 		refresh())
 	method_button.name = "CaseMethodTools"
 	utility_buttons.add_child(method_button)
+	if staged_startup: await get_tree().process_frame
 	paper = _panel("CaseBoardPaper",config.layout.board_rect)
 	book_title = _label(config.copy.board_title,int(config.layout.title_font))
 	paper.add_child(book_title)
@@ -208,8 +217,10 @@ func _ready() -> void:
 	question_area.add_child(end_button)
 	end_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	end_button.offset_bottom = Units.local(self,float(config.layout.question_height))
+	if staged_startup: await get_tree().process_frame
 	_build_short_drawer()
 	_setup_materials()
+	if staged_startup: await get_tree().process_frame
 	flow = Flow.new()
 	flow.name = "CaseFlow"
 	flow.board = self
@@ -220,8 +231,10 @@ func _ready() -> void:
 		for property: String in ["shell_header","shell_dock"]:
 			var chrome := host.get(property) as Control
 			if is_instance_valid(chrome): chrome.item_rect_changed.connect(_on_client_resized)
+	var staged := staged_startup
+	staged_startup = false
 	_layout()
-	refresh()
+	if not staged: refresh()
 
 func _place(node: Control, values: Array) -> void:
 	node.position = Units.vector(self,Vector2(values[0],values[1]))
@@ -285,14 +298,23 @@ func _button_row(node_name: String) -> HBoxContainer:
 	Units.constant(row,"separation",config.layout.question_gap,0)
 	return row
 
+func oracle_ready() -> bool:
+	var packs := get_node_or_null("/root/WebResourcePacks")
+	return packs == null or packs.is_ready("oracle")
+
+
+func wait_for_oracle() -> bool:
+	if oracle_ready():
+		return true
+	var packs := get_node("/root/WebResourcePacks")
+	var visit := str(public_view.get("visit_id", ""))
+	return await packs.wait_for("oracle") and is_visible_in_tree() and visit == str(public_view.get("visit_id", ""))
+
+
 func _build_card(index: int) -> void:
 	var button := _button("",func():
-		var packs := get_node_or_null("/root/WebResourcePacks")
-		var cases: Array = GameState.story_config.get("rules",{}).get("case_order",[])
-		var case_id := str(public_view.get("id",""))
-		if packs != null and (cases.is_empty() or case_id != str(cases.front())):
-			if not await packs.wait_for("oracle") or not is_visible_in_tree() or case_id != str(public_view.get("id","")):
-				return
+		if not await wait_for_oracle():
+			return
 		if button_card_revealed(index): show_card_zoom(index)
 		else: await _submit("case_flip_card",{"card_index":index}))
 	button.name = "CaseCard_"+str(index)
@@ -367,7 +389,7 @@ func _layout() -> void:
 	if is_instance_valid(flow): flow.layout()
 
 func _queue_table_layout() -> void:
-	_layout_cards_on_table.call_deferred()
+	if not staged_startup: _layout_cards_on_table.call_deferred()
 
 func _layout_cards_on_table() -> void:
 	if not is_inside_tree() or not is_instance_valid(cards_row): return

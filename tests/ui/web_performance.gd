@@ -58,27 +58,32 @@ func run() -> void:
 	main.web_ui_enabled = true
 	root.add_child(main)
 	await settle()
-	check(config.pages.all(func(page: String) -> bool: return is_instance_valid(main._page_cache.get(page))),"opening prepares every measured page before navigation")
+	check(main._page_cache.keys() == ["front"],"opening creates only the main counter page")
 	var prepared_front: Control = main._page_cache.front
-	check(not prepared_front.visible and prepared_front.process_mode == Node.PROCESS_MODE_DISABLED,"prepared pages stay hidden and inactive before a save commits")
+	check(not is_instance_valid(main.history_window) and not is_instance_valid(main.save_window)
+		and not is_instance_valid(main.people_window) and not is_instance_valid(main.workbench),
+		"optional windows are absent when the title is shown")
 	check(game.next_guest_portrait_view().is_empty(),"no saved world exposes no guest portrait projection")
 	check((await main.run_action("new_game",{"name":"网页性能甲"})).get("success",false),"create isolated save with web UI behavior enabled")
 	await settle()
 	var first_save: String = game.snapshot().save_id
 	var front: Control = main.screen
-	var prepared_consultation: Control = main._page_cache.consultation
-	var prepared_portraits: int = prepared_consultation.portrait_preparations
-	check(prepared_portraits > 0 and not prepared_consultation.visible,"committed reservation is prepared during entry while its page stays hidden")
+	check(not main._page_cache.has("consultation") and not main._page_cache.has("workshop"),
+		"new save does not construct unused scenes")
 	check(front == prepared_front,"first committed save can use the empty opening page cache")
 	main.show_screen("inventory",true)
 	await settle()
 	var inventory: Control = main.screen
+	main.show_screen("workshop",true)
+	await settle()
+	check(main._page_cache.get("workshop") == main.screen and main.current_screen == "workshop",
+		"first navigation lazily creates the working workshop")
 	main.show_screen("front",true)
 	await settle()
 	check(main.screen == front,"returning to a page reuses its control tree")
 	check(not inventory.visible and inventory.process_mode == Node.PROCESS_MODE_DISABLED,"cached hidden pages stop drawing and processing")
 	check(front.visible and front.process_mode == Node.PROCESS_MODE_INHERIT,"selected page resumes ordinary processing")
-	check(main.people_panel.view.is_empty(),"hidden archive has not been refreshed for unrelated game actions")
+	check(not is_instance_valid(main.people_panel),"unopened archive remains unallocated after unrelated game actions")
 	check(main.open_story_notes(),"web notes entry opens its dedicated tab")
 	await settle()
 	check(main.people_window.visible and main._people_story_only and main.people_panel.view.is_empty(),"opening notes does not rebuild the unrelated people archive")
@@ -115,13 +120,11 @@ func run() -> void:
 	check(replay.get("replayed",false) and game.snapshot() == after,"same-ID replay cannot settle twice")
 	var morning_command: String = game.make_id("web_perf_morning")
 	var visual_before_morning: Dictionary = game.next_guest_portrait_view()
-	var preparations_before_morning: int = prepared_consultation.portrait_preparations
 	saves.fail_next_write = true
 	var failed_morning: Dictionary = await main.run_action("read_morning_letters",{},morning_command)
-	check(not failed_morning.get("success",true) and game.next_guest_portrait_view() == visual_before_morning and prepared_consultation.portrait_preparations == preparations_before_morning,"failed morning save does not change or prepare an uncommitted guest")
+	check(not failed_morning.get("success",true) and game.next_guest_portrait_view() == visual_before_morning and not main._page_cache.has("consultation"),"failed morning save does not create a guest consultation")
 	check((await main.run_action("read_morning_letters",{},morning_command)).get("success",false),"read actual morning letters before admission")
-	prepared_portraits = prepared_consultation.portrait_preparations
-	check(prepared_portraits > 0 and not prepared_consultation.visible,"morning preparation warms the next public portrait before navigation")
+	check(not main._page_cache.has("consultation"),"successful morning save also leaves the unused consultation unallocated")
 	var visual_keys: Array = game.next_guest_portrait_view().keys()
 	visual_keys.sort()
 	check(visual_keys == ["appearance","npc_id"],"portrait preparation exposes visual identity only, without case facts or outcomes")
@@ -130,7 +133,7 @@ func run() -> void:
 	var consultation: Control = main.screen
 	check(consultation.case_board.public_view == game.case_board_view(),"first admission displays the complete committed case without a second refresh")
 	check(not main.busy and not consultation.case_board.flow.primary.disabled,"first admitted visit leaves its next-step control available")
-	check(consultation.portrait_preparations == prepared_portraits,"first admission reuses the already prepared public portrait")
+	check(consultation.portrait_preparations == 1,"first admission prepares the visible portrait once")
 	check(consultation.case_board.visible and not consultation.dialogue_panel.visible,"case board owns the visible dialogue")
 	check(consultation.bubble_avatar_textures.is_empty() and consultation.transcript.get_parsed_text().is_empty(),"hidden legacy conversation does not allocate CPU avatar composites")
 	check(consultation.guest_portrait.visible and not consultation.guest_portrait.appearance.is_empty(),"visible seated portrait is still prepared")
