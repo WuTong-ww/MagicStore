@@ -59,7 +59,8 @@ def click(page, name, *, x_offset=0, y_offset=0, timeout=15_000):
 
 def open_door(page, url):
     page.goto(url, wait_until="commit", timeout=90_000)
-    page.locator("#open-door").click(timeout=90_000, no_wait_after=True)
+    page.locator("#open-door").click(timeout=120_000, no_wait_after=True)
+    page.locator("#loading").wait_for(state="detached", timeout=120_000)
     page.wait_for_function("Boolean(window.magicStoreWebQA)", timeout=90_000)
 
 
@@ -185,34 +186,61 @@ def run_engine(engine, options, url, output, name, title_only):
     result = {"version":browser.version, "steps":{}}
     page = context.new_page()
     errors = errors_for(page)
-    page.add_init_script("""
-      document.addEventListener('click', event => {
-        if (event.target.id !== 'open-door') return;
+    page.goto(url, wait_until="commit", timeout=90_000)
+    page.wait_for_function("Boolean(window.MagicStoreBoot)", timeout=90_000)
+    page.evaluate("""
+      () => {
         const firstFrame = window.MagicStoreBoot.firstFrame;
         window.MagicStoreBoot.firstFrame = () => {
           performance.mark('test-first-game-frame');
           firstFrame();
         };
-      }, {capture: true, once: true});
+        document.getElementById('open-door').addEventListener('click', () =>
+          performance.mark('test-door-click'), {once:true, capture:true});
+        const observer = new MutationObserver(() => {
+          if (document.getElementById('loading')) return;
+          performance.mark('test-loading-removed');
+          observer.disconnect();
+        });
+        observer.observe(document.body, {childList:true});
+      }
     """)
     try:
-        open_door(page, url)
+        page.wait_for_function("""() => {
+          const door = document.getElementById('open-door');
+          return door.dataset.ready && !door.disabled && door.textContent === door.dataset.ready;
+        }""", timeout=120_000)
+        assert snapshot(page, "TitleMenu_new")["x"] >= 0, "Title was not prepared behind the loading card"
+        assert snapshot(page)["audio_context"] == "suspended", "Audio was active before the gesture"
+        assert page.locator("#loading").is_visible(), "Title was exposed before the gesture"
+        page.screenshot(path=output / f"{name}-ready-before-opening.png")
+        page.locator("#open-door").click(timeout=90_000, no_wait_after=True)
+        page.locator("#loading").wait_for(state="detached", timeout=90_000)
+        reveal_ms = page.evaluate("""performance.measure('test-reveal',
+          'test-door-click', 'test-loading-removed').duration""")
+        result["steps"]["reveal_ms"] = reveal_ms
+        assert reveal_ms <= 200, f"Click to title reveal took {reveal_ms:.1f} ms"
         result["steps"]["native_audio_api"] = page.evaluate("typeof (window.AudioContext || window.webkitAudioContext)")
         assert result["steps"]["native_audio_api"] == "function", "This browser build has no native AudioContext"
         wait_until(page, "q.audio_context === 'running'", timeout=5000)
         result["steps"]["audio_context"] = "running"
         wait_until(page, "q.music === 'ready' && q.music_peak_db > -60 && q.music_track_id", timeout=20_000)
-        result["steps"]["opening_music"] = snapshot(page)
-        lag = page.evaluate("""() => {
+        timings = page.evaluate("""() => {
           const url = new URL(window.magicStorePackManifest.music.file, location.href).href;
           const transfer = performance.getEntriesByName(url).at(-1);
           const firstFrame = performance.getEntriesByName('test-first-game-frame').at(-1);
+          const click = performance.getEntriesByName('test-door-click').at(-1);
           if (!transfer || !firstFrame || transfer.startTime < firstFrame.startTime) return null;
-          return performance.now() - transfer.responseEnd;
+          return {
+            audible_ms_after_download_and_click: performance.now() - Math.max(transfer.responseEnd, click.startTime),
+            download_finished_before_click: transfer.responseEnd < click.startTime,
+          };
         }""")
-        result["steps"]["music_start_ms_after_download_upper_bound"] = lag
-        assert lag is not None, "Music download must begin after the first game frame"
-        assert lag <= 3000, "music fade started too late"
+        assert timings is not None, "Music download must begin after the first game frame"
+        result["steps"].update(timings)
+        assert timings["audible_ms_after_download_and_click"] <= 3000, "Music became audible too late"
+        result["steps"]["opening_music"] = snapshot(page)
+        page.screenshot(path=output / f"{name}-title-after-opening.png")
         if not title_only:
             try:
                 audio_gameplay(page, result)
@@ -232,7 +260,39 @@ def run_engine(engine, options, url, output, name, title_only):
             else:
                 route.continue_()
         failure.route(re.compile(r"/music-[0-9a-f]+\.pck$"), music_response)
-        open_door(failure, url)
+        # Hold the lighting paint callbacks until a real click can precede Godot's audio setup.
+        failure.add_init_script("""(() => {
+          const requestFrame = window.requestAnimationFrame.bind(window);
+          const pressed = new Promise(resolve => {
+            document.addEventListener('click', event => {
+              if (event.target.id !== 'open-door') return;
+              window.testAudioBeforeEarlyClick = window.magicStoreAudioState();
+              setTimeout(resolve, 0);
+            }, {capture:true});
+          });
+          window.requestAnimationFrame = callback => requestFrame(time => {
+            const door = document.getElementById('open-door');
+            if (door && !door.disabled && window.magicStoreAudioState?.() === 'unavailable') {
+              pressed.then(() => requestFrame(callback));
+            } else {
+              callback(time);
+            }
+          });
+        })()""")
+        failure.goto(url, wait_until="commit", timeout=90_000)
+        failure.wait_for_function("""() => {
+          const door = document.getElementById('open-door');
+          return door && !door.disabled && !door.hidden;
+        }""", polling=100, timeout=120_000)
+        bounds = failure.locator("#open-door").bounding_box()
+        assert bounds, "Lighting button must have a visible bounding box"
+        failure.mouse.click(bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2)
+        state_before_click = failure.evaluate("window.testAudioBeforeEarlyClick")
+        assert state_before_click == "unavailable", f"Audio state before early click: {state_before_click}"
+        result["steps"]["early_click_before_audio"] = state_before_click
+        failure.locator("#loading").wait_for(state="detached", timeout=120_000)
+        wait_until(failure, "q.audio_context === 'running'", timeout=5000)
+        result["steps"]["early_click_audio_context"] = "running"
         wait_until(failure, "q.music === 'failed'")
         assert len(requests) == 3, f"{len(requests)} music attempts"
         click(failure, "TitleMenu_settings")

@@ -42,7 +42,7 @@
 </head>
 <body>
   <canvas id="canvas" tabindex="0" aria-label="$R3_CANVAS"></canvas>
-  <section id="loading" aria-live="polite" aria-label="$R3_TITLE">
+  <section id="loading" data-fade-ms="$R4_DOOR_FADE_MS" aria-live="polite" aria-label="$R3_TITLE">
     <img id="loading-cover" src="loading-small.webp" data-full="loading_1920x1080.webp" fetchpriority="high" alt="">
     <div id="paper">
       <h1>$R3_NOTE_TITLE</h1>
@@ -53,7 +53,7 @@
         <span id="progress-activity" aria-hidden="true"></span>
       </div>
       <p id="progress-text"></p>
-      <button id="open-door" type="button" data-opening="$R3_OPENING" disabled>$R3_OPEN</button>
+      <button id="open-door" type="button" data-ready="$R3_OPEN" data-lighting="$R3_LIGHTING" data-opening="$R3_OPENING" disabled>$R3_OPEN</button>
       <button id="retry" hidden type="button">$R3_RETRY</button>
     </div>
   </section>

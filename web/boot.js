@@ -10,15 +10,32 @@
     const NativeContext = global[key];
     let context = null;
     let activated = false;
+    let reserved = false;
     function resume() {
       activated = true;
-      if (context?.state === "suspended") context.resume().catch(() => {});
+      // A click before Godot creates its context still has to use the browser gesture.
+      if (NativeContext && !context) {
+        try {
+          context = new NativeContext();
+          reserved = true;
+        } catch {
+          return;
+        }
+      }
+      if (context && context.state !== "closed") {
+        context.resume().catch(() => {});
+      }
     }
     if (NativeContext) {
       global[key] = new Proxy(NativeContext, {
         construct(target, args, newTarget) {
+          if (reserved) {
+            reserved = false;
+            return context;
+          }
           context = Reflect.construct(target, args, newTarget);
           if (activated) resume();
+          else context.suspend().catch(() => {});
           return context;
         },
       });
@@ -81,7 +98,12 @@
     const retry = document.getElementById("retry");
     const door = document.getElementById("open-door");
     const unlockAudio = audioActivation();
-    let opening = false;
+    const readyLabel = door.dataset.ready || door.textContent;
+    const lightingLabel = door.dataset.lighting || readyLabel;
+    let ready = false;
+    let openingRequested = false;
+    let downloaded = false;
+    canvas.inert = true;
 
     const coverFull = new Image();
     coverFull.onload = () => { cover.src = coverFull.src; };
@@ -92,7 +114,7 @@
     const mainPack = packs.core?.file || configuration.mainPack || configuration.executable + ".pck";
     if (packs.core) configuration.fileSizes[mainPack] = packs.core.bytes;
     configuration.onProgress = (current, total) => {
-      if (opening || total <= 0) return;
+      if (downloaded || total <= 0) return;
       progress.max = total;
       progress.value = Math.min(current, total);
       progressText.textContent = current / 1e6 < 0.05
@@ -109,6 +131,7 @@
     retry.addEventListener("click", () => global.location.reload());
     function failed(error) {
       console.error(error);
+      status.hidden = false;
       status.textContent = failure;
       progress.hidden = true;
       progressText.hidden = true;
@@ -120,41 +143,65 @@
       return;
     }
     const engine = new Engine(configuration);
-    door.addEventListener("click", async () => {
+
+    async function reveal() {
+      const duration = global.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? 0
+        : Number(overlay.dataset.fadeMs || 0);
+      await overlay.animate({ opacity: [1, 0] }, { duration, fill: "forwards" }).finished;
+      overlay.remove();
+      canvas.inert = false;
+      canvas.focus();
+    }
+
+    door.addEventListener("click", () => {
       unlockAudio();
-      opening = true;
+      openingRequested = true;
       door.disabled = true;
-      door.hidden = true;
-      status.textContent = door.dataset.opening;
-      progress.removeAttribute("value");
-      progressText.hidden = true;
+      if (ready) {
+        reveal().catch(failed);
+      } else {
+        door.hidden = true;
+        status.textContent = door.dataset.opening;
+      }
+    });
+    canvas.addEventListener("pointerdown", unlockAudio, { once: true });
+
+    async function prepareTitle() {
+      downloaded = true;
       showInitializationProgress = (fraction) => {
         progress.max = 1;
         progress.value = Math.min(1, Math.max(0, fraction));
-        progressText.hidden = false;
         progressText.textContent = Math.round(progress.value * 100) + "%";
       };
-      // Paint the loading paper before entering the WebAssembly main loop.
+      showInitializationProgress(0);
+      door.textContent = lightingLabel;
+      door.disabled = false;
+
+      // Present the lighting state before entering the WebAssembly main loop.
       await afterBrowserPaint();
       try {
         await Promise.all([
           new Promise((resolve) => { signalFirstFrame = resolve; }),
-          engine.start({ canvas, args: ["--main-pack", mainPack, ...configuration.args] }),
+          engine.start({ canvas, focusCanvas: false, args: ["--main-pack", mainPack, ...configuration.args] }),
         ]);
-        // Godot has drawn the startup screen. Keep the card over the canvas until the browser can present it.
+        // Let the browser composite the startup frame under the opaque loading card.
         await afterBrowserPaint();
-        overlay.remove();
-        canvas.focus();
-      } catch (error) {
-        failed(error);
+        ready = true;
+        if (openingRequested) {
+          await reveal();
+        } else {
+          status.hidden = true;
+          door.textContent = readyLabel;
+        }
       } finally {
         signalFirstFrame = undefined;
         showInitializationProgress = undefined;
       }
-    });
-    canvas.addEventListener("pointerdown", unlockAudio, { once: true });
+    }
+
     Promise.all([engine.init(configuration.executable), engine.preloadFile(mainPack, mainPack)])
-      .then(() => { door.disabled = false; })
+      .then(prepareTitle)
       .catch(failed);
   }
 

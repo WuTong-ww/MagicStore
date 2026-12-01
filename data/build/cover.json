@@ -18,6 +18,7 @@
     "edge_px": 24,
     "bottom_vh": 20,
     "short_height_px": 625,
+    "door_fade_ms": 120,
     "text_color": "#f7eedb",
     "track_color": "#eadbc0",
     "fill_color": "#a47851",
