@@ -1,0 +1,206 @@
+"""Same-origin Godot web host and public dialogue gateway for ModelScope Studio."""
+from __future__ import annotations
+
+import json
+import logging
+import mimetypes
+import os
+import re
+import shutil
+import sqlite3
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+from http.client import HTTPException
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path, PurePosixPath
+from urllib.parse import unquote
+
+from .ai import gateway, web_policy
+
+ROOT = gateway.ROOT
+LOGGER = logging.getLogger("magicstore.web")
+DIALOGUE_PATH = "/api/dialogue"
+SESSION_ID = re.compile(r"[A-Za-z0-9_-]{16,128}")
+ASSET_TYPES = {".html", ".js", ".mjs", ".css", ".wasm", ".pck", ".png", ".jpg", ".jpeg", ".webp",
+               ".svg", ".ico", ".woff", ".woff2", ".ttf", ".ogg", ".mp3", ".wav", ".webmanifest"}
+SPECIAL_TYPES = {".wasm": "application/wasm", ".pck": "application/octet-stream",
+                 ".webmanifest": "application/manifest+json", ".js": "text/javascript", ".mjs": "text/javascript"}
+
+
+def public_asset(relative):
+    if not relative.parts or any(part.startswith(".") or "\\" in part or ":" in part for part in relative.parts):
+        return False
+    if relative.parts[0].casefold() == "api":
+        return False
+    if relative == PurePosixPath("build-info.json"):
+        return True
+    if relative.parts[0] == "licenses":
+        return len(relative.parts) == 2 and relative.suffix.lower() in {".txt", ".md"}
+    return relative.suffix.lower() in ASSET_TYPES
+
+
+class StudioServer(ThreadingHTTPServer):
+    def __init__(self, address, handler, worker_count):
+        self.workers = ThreadPoolExecutor(max_workers=worker_count)
+        super().__init__(address, handler)
+
+    def handle_error(self, request, client_address):
+        LOGGER.error("code=HTTP_HANDLER_ERROR")
+
+    def server_close(self):
+        super().server_close()
+        self.workers.shutdown(wait=False, cancel_futures=True)
+
+
+def create_server(address, web_root, *, db_path, settings=None):
+    settings = web_policy.load_settings() if settings is None else settings
+    if not web_policy.settings_valid(settings):
+        raise ValueError("invalid web gateway settings")
+    web_root = Path(web_root).resolve()
+    if not (web_root / "index.html").is_file():
+        raise ValueError("web build index.html is missing")
+    provider = web_policy.deepseek_settings()
+    transport = None
+    if provider is not None:
+        # No authenticated save state is attached to a public request. Keep
+        # prerequisite-gated authored material out of both model stages.
+        topics = {intent: topic for intent, topic in gateway.load_topics().items()
+                  if not topic.get("requires_clue")}
+        gateway.family_guard()  # Verify policy data before opening the public port.
+        quotas = web_policy.Quotas(Path(db_path), settings)
+        transport = web_policy.DeepSeekTransport(provider, settings, quotas, LOGGER)
+    capacity = threading.BoundedSemaphore(settings["concurrent_requests"])
+
+    def run_dialogue(request, session, deadline):
+        try:
+            context = web_policy.prepare_web_request(request, topics, settings["max_input_chars"])
+        except web_policy.QuotaExceeded:
+            return 429, "RATE_LIMITED", None
+        except (ValueError, TypeError, IndexError, KeyError, OverflowError, RecursionError):
+            return 400, "INVALID_REQUEST", None
+        try:
+            if time.monotonic() >= deadline:
+                raise TimeoutError
+            quotas.admit(session)
+            config = {"model": provider["model"], "transport": lambda body, stage: transport.call(body, deadline, stage)}
+            return 200, "OK", gateway.dialogue_result(request, context, topics, config)
+        except web_policy.QuotaExceeded:
+            return 429, "RATE_LIMITED", None
+        except TimeoutError:
+            return 504, "UPSTREAM_TIMEOUT", None
+        except (ValueError, TypeError, KeyError, IndexError, OSError, HTTPException, RecursionError, sqlite3.Error):
+            return 502, "UPSTREAM_INVALID_OR_UNAVAILABLE", None
+
+    class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(settings["timeout_seconds"])
+
+        def log_message(self, *_args):
+            pass
+
+        def do_GET(self):
+            self.serve_asset()
+
+        def do_HEAD(self):
+            self.serve_asset()
+
+        def serve_asset(self):
+            path = self.path.partition("?")[0]
+            if path == DIALOGUE_PATH:
+                self.send_error(405)
+                return
+            try:
+                decoded = unquote(path, errors="strict")
+                parts = decoded[1:].split("/") if decoded.startswith("/") else []
+                if decoded == "/":
+                    parts = ["index.html"]
+                if not parts or any(not part or part in {".", ".."} for part in parts):
+                    self.send_error(404)
+                    return
+                relative = PurePosixPath(*parts)
+                if not public_asset(relative):
+                    self.send_error(404)
+                    return
+                target = web_root.joinpath(*relative.parts).resolve()
+                if not target.is_relative_to(web_root) or not target.is_file():
+                    self.send_error(404)
+                    return
+                source = target.open("rb")
+            except (OSError, RuntimeError, ValueError):
+                self.send_error(404)
+                return
+            with source:
+                suffix = relative.suffix.lower()
+                self.send_response(200)
+                self.send_header("Content-Type", SPECIAL_TYPES.get(suffix) or
+                                 mimetypes.guess_type(relative.name)[0] or "application/octet-stream")
+                self.send_header("Content-Length", str(os.fstat(source.fileno()).st_size))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                if self.command == "GET":
+                    shutil.copyfileobj(source, self.wfile)
+
+        def do_POST(self):
+            if self.path != DIALOGUE_PATH:
+                self.send_error(404)
+                return
+            started = time.monotonic()
+            status, code, reply = self.dialogue(started + settings["timeout_seconds"])
+            LOGGER.info("count=1 status=%d code=%s elapsed_ms=%d", status, code,
+                        round((time.monotonic() - started) * 1000))
+            if reply is None:
+                reply = {"reply_text": settings["messages"][code], "intent": "error", "clue_ids": [],
+                         "branch_id": "", "needs_clarification": False, "error_code": code}
+            content = json.dumps(reply, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(content)))
+            self.send_header("X-Magic-Mode", "online" if status == 200 else "offline")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(content)
+
+        def dialogue(self, deadline):
+            try:
+                raw = gateway.read_post_body(self, deadline=deadline)
+            except (ValueError, OSError):
+                return 400, "INVALID_REQUEST", None
+            if transport is None:
+                return 503, "AI_DISABLED", None
+            session = self.headers.get("X-Magic-Session-ID", "")
+            if self.headers.get_content_type() != "application/json" or not SESSION_ID.fullmatch(session):
+                return 400, "INVALID_REQUEST", None
+            try:
+                request = json.loads(raw)
+            except (ValueError, RecursionError):
+                return 400, "INVALID_REQUEST", None
+            if not capacity.acquire(blocking=False):
+                return 429, "RATE_LIMITED", None
+            try:
+                future = self.server.workers.submit(run_dialogue, request, session, deadline)
+            except RuntimeError:
+                capacity.release()
+                return 502, "UPSTREAM_INVALID_OR_UNAVAILABLE", None
+            future.add_done_callback(lambda _: capacity.release())
+            try:
+                return future.result(timeout=max(0, deadline - time.monotonic()))
+            except FutureTimeout:
+                return 504, "UPSTREAM_TIMEOUT", None
+
+    return StudioServer(address, Handler, settings["concurrent_requests"])
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    state = Path(os.environ.get("MAGIC_AI_STATE_DIR", str(ROOT / ".tools/modelscope-ai-state")))
+    if state.resolve().is_relative_to((ROOT / "site").resolve()):
+        raise SystemExit("MAGIC_AI_STATE_DIR must be outside the public site")
+    with create_server(("0.0.0.0", 7860), ROOT / "site", db_path=state / "quota.sqlite3") as server:
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

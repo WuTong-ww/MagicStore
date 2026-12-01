@@ -783,10 +783,12 @@ def offline_dialogue(request, topics, *, verified_intent="", allow_keywords=Fals
 
 
 def call_upstream(system, context, config, *, stage="general"):
+    body = model_request_policy().build_body(config["model"], system, context, stage)
+    if "transport" in config:
+        return config["transport"](body, stage)
     endpoint = api_endpoint_policy().normalize_chat_url(config.get("url", ""))
     if not endpoint["success"] or not endpoint["url"]:
         raise ValueError(endpoint["message"] or "请填写大模型接口地址。")
-    body = model_request_policy().build_body(config["model"], system, context, stage)
     payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(endpoint["url"], data=payload, headers={
         "Content-Type": "application/json", "Authorization": "Bearer " + config["api_key"]
@@ -920,6 +922,34 @@ class Limits:
         self.slots.release()
 
 
+def read_post_body(self, *, deadline=None, timeout=12):
+    length = int(self.headers.get("Content-Length", "0"))
+    if not 0 < length <= MAX_BODY:
+        raise ValueError("invalid body length")
+    if deadline is None:
+        timeout = float(timeout)
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("invalid request timeout")
+    previous_timeout = self.connection.gettimeout()
+    if deadline is None:
+        if previous_timeout is not None:
+            timeout = min(timeout, previous_timeout)
+        deadline = time.monotonic() + timeout
+    body = bytearray()
+    try:
+        while len(body) < length:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("request body deadline exceeded")
+            self.connection.settimeout(remaining)
+            chunk = self.rfile.read1(length - len(body))
+            if not chunk:
+                raise ValueError("truncated request body")
+            body.extend(chunk)
+    finally:
+        self.connection.settimeout(previous_timeout)
+    return bytes(body)
+
 def make_handler(config, topics, limits, model=call_model, profile_model=call_profile, classifier=classify_topic,
                  profile_choice_model=call_profile_choices, profile_options=None, event_model=call_event_proposal,
                  dialogue_reviewer=call_dialogue_review, person_creator=None, person_auditor=None, background_limits=None):
@@ -944,30 +974,7 @@ def make_handler(config, topics, limits, model=call_model, profile_model=call_pr
             self.send_json(200, {"ok": True}) if self.path == "/health" else self.send_json(404, {"error": "NOT_FOUND"})
 
         def read_post_body(self):
-            length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= MAX_BODY:
-                raise ValueError("invalid body length")
-            previous_timeout = self.connection.gettimeout()
-            timeout = float(config.get("request_timeout", config.get("timeout", 12)))
-            if not math.isfinite(timeout) or timeout <= 0:
-                raise ValueError("invalid request timeout")
-            if previous_timeout is not None:
-                timeout = min(timeout, previous_timeout)
-            deadline = time.monotonic() + timeout
-            body = bytearray()
-            try:
-                while len(body) < length:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        raise TimeoutError("request body deadline exceeded")
-                    self.connection.settimeout(remaining)
-                    chunk = self.rfile.read1(length - len(body))
-                    if not chunk:
-                        raise ValueError("truncated request body")
-                    body.extend(chunk)
-            finally:
-                self.connection.settimeout(previous_timeout)
-            return bytes(body)
+            return read_post_body(self, timeout=config.get("request_timeout", config.get("timeout", 12)))
 
         def offline_dialogue_response(self, request, verified_intent=""):
             try:
