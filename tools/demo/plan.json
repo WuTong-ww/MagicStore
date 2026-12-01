@@ -1,0 +1,277 @@
+{
+  "version": 1,
+  "fps": 30,
+  "width": 1280,
+  "height": 720,
+  "seed": 7312026,
+  "creation_id": "demo_new_7312026",
+  "save_name": "零点杂货铺 · 演示",
+  "cursor_move": 0.38,
+  "cursor_ring": 0.3,
+  "fade": 0.5,
+  "subtitle_fade": 0.4,
+  "cover": {
+    "image": "res://assets/cover/key_art_a_2560x1440.webp",
+    "font": "res://assets/fonts/LongCang-Regular.ttf",
+    "title_font": "res://assets/fonts/ZhiMangXing-Regular.ttf",
+    "title": [
+      "零点",
+      "杂货铺"
+    ],
+    "tagline": "客人带来的，是一段还没说完的故事",
+    "cta": "网页即玩",
+    "credits": [
+      "制作：糖葫芦 · Pastry · Flipped · 冉汀兰",
+      "音乐：Cozy Tunes · Pizza Doggy　音效：Kenney（CC0）　塔罗：Rider–Waite–Smith 1909"
+    ],
+    "seal": "零点"
+  },
+  "teaser": {
+    "box_crop": [0.33,0.24,0.67,0.67],
+    "outside_seconds": 2.3,
+    "box_seconds": 1.8,
+    "notes_seconds": 2.7
+  },
+  "shots": [
+    {
+      "id": "exterior_open",
+      "length": 7,
+      "source": 7,
+      "subtitle": "零点，灯亮了。",
+      "fade": "in",
+      "gain_db": 0,
+      "direction": "S01 关灯，4 秒渐亮至夜景，紫藤保留原有动态。"
+    },
+    {
+      "id": "cover_open",
+      "length": 5,
+      "source": 5,
+      "subtitle": "",
+      "fade": "in",
+      "gain_db": 0,
+      "direction": "封面 A，两行标题渐显，随后加盖红印。"
+    },
+    {
+      "id": "title",
+      "length": 5,
+      "source": 5,
+      "subtitle": "",
+      "fade": "none",
+      "gain_db": 0,
+      "direction": "TitleMenu_new → TitleNewName → TitleCreate。"
+    },
+    {
+      "id": "opening_notes",
+      "length": 7,
+      "source": 7,
+      "subtitle": "她留下的笔记，少了最后两页。",
+      "fade": "none",
+      "gain_db": 0,
+      "direction": "StoryNoteBody 向下，停留在 StoryNotePage_3、StoryNotePage_4。"
+    },
+    {
+      "id": "first_guest",
+      "length": 6,
+      "source": 6,
+      "subtitle": "每位客人，都带着一段没说完的故事。",
+      "fade": "none",
+      "gain_db": 3,
+      "direction": "ReadMorningLetters → ShopFront.begin_button，进入首案。"
+    },
+    {
+      "id": "questions",
+      "length": 8,
+      "source": 16,
+      "subtitle": "",
+      "fade": "none",
+      "gain_db": 0,
+      "direction": "CaseQuestion_* 轮流选择三次，剪辑加速 2 倍。"
+    },
+    {
+      "id": "cards",
+      "length": 10,
+      "source": 10,
+      "subtitle": "牌只给提示。",
+      "fade": "none",
+      "gain_db": 3,
+      "direction": "CaseCard_0 / CaseCard_2 / CaseCard_4，0.5 倍动画。"
+    },
+    {
+      "id": "deductions",
+      "length": 10,
+      "source": 10,
+      "subtitle": "决定，由你来做。",
+      "fade": "none",
+      "gain_db": 3.5,
+      "direction": "CaseEvidence_* 拖至 CaseSlot_*，在对应格选择 CaseAnswer_*。"
+    },
+    {
+      "id": "advice",
+      "length": 5,
+      "source": 5,
+      "subtitle": "",
+      "fade": "out",
+      "gain_db": 0,
+      "direction": "CaseFlowPrimary → CaseAdvicePaper_0 → CaseFlowPrimary，停留在真实微笑的反应画面。"
+    },
+    {
+      "id": "echo_night",
+      "length": 2,
+      "source": 2,
+      "subtitle": "",
+      "fade": "inout",
+      "gain_db": 0,
+      "direction": "S01 夜景过场。"
+    },
+    {
+      "id": "echo",
+      "length": 5,
+      "source": 5,
+      "subtitle": "第二天，回音会来。",
+      "fade": "in",
+      "gain_db": 3,
+      "direction": "LetterReview_*，展示顺次盖章和油灯。"
+    },
+    {
+      "id": "commission",
+      "length": 3,
+      "source": 3,
+      "subtitle": "经营、采集、制作、研习……",
+      "fade": "none",
+      "gain_db": 0,
+      "direction": "CommissionItem_* → CommissionPrimary，成交与送客。"
+    },
+    {
+      "id": "market",
+      "length": 2.5,
+      "source": 2.5,
+      "subtitle": "",
+      "fade": "none",
+      "gain_db": 0,
+      "direction": "Navigate_market → Hotspot_* 或 DrawerBookmark → BuyMaterial_lavender。"
+    },
+    {
+      "id": "gather",
+      "length": 2.5,
+      "source": 2.5,
+      "subtitle": "",
+      "fade": "none",
+      "gain_db": 0,
+      "direction": "Navigate_gathering → Hotspot_basket → GatherSite_riverside。"
+    },
+    {
+      "id": "craft",
+      "length": 2.5,
+      "source": 8.5,
+      "subtitle": "",
+      "fade": "none",
+      "gain_db": 0,
+      "direction": "Navigate_workshop → Hotspot_workbench → CraftRecipe_calming_incense 或 CraftExperiment，研磨、加火。"
+    },
+    {
+      "id": "study",
+      "length": 2.5,
+      "source": 5,
+      "subtitle": "",
+      "fade": "none",
+      "gain_db": 0,
+      "direction": "ShopFront.study_button → LearningList → PracticeMethod_*。"
+    },
+    {
+      "id": "inventory",
+      "length": 2.5,
+      "source": 2.5,
+      "subtitle": "",
+      "fade": "none",
+      "gain_db": 0,
+      "direction": "Navigate_inventory → Hotspot_cabinet，展示已入柜成品。"
+    },
+    {
+      "id": "exterior_daily",
+      "length": 2.5,
+      "source": 2.5,
+      "subtitle": "",
+      "fade": "none",
+      "gain_db": 0,
+      "direction": "S01 白天至夜晚。"
+    },
+    {
+      "id": "teaser",
+      "length": 7,
+      "source": 7,
+      "subtitle": "五个相连的故事。",
+      "fade": "out",
+      "gain_db": 0,
+      "direction": "店外夜景 → 标题插画的雨窗和八音盒特写 → StoryNotePage_3、StoryNotePage_4。"
+    },
+    {
+      "id": "cover_close",
+      "length": 7,
+      "source": 7,
+      "subtitle": "",
+      "fade": "inout",
+      "gain_db": 0,
+      "direction": "封面 A，两行标题、副标题、网页即玩及制作素材署名。"
+    }
+  ],
+  "portrait_plan": {
+    "width": 1080,
+    "height": 1920,
+    "length": 30,
+    "paper": "#EFE3C8",
+    "subtitle_scale": 1.4,
+    "teaser": {
+    "box_crop": [0.33,0.24,0.67,0.67],
+    "outside_seconds": 2.3,
+    "box_seconds": 1.8,
+    "notes_seconds": 2.7
+  },
+  "shots": [
+      [
+        "exterior_open",
+        3.5,
+        0.5
+      ],
+      [
+        "cover_open",
+        3,
+        0.5
+      ],
+      [
+        "cards",
+        4,
+        0.51
+      ],
+      [
+        "deductions",
+        4,
+        0.48
+      ],
+      [
+        "echo",
+        3,
+        0.5
+      ],
+      [
+        "commission",
+        2.5,
+        0.5
+      ],
+      [
+        "gather",
+        2.5,
+        0.5
+      ],
+      [
+        "craft",
+        2.5,
+        0.5
+      ],
+      [
+        "cover_close",
+        5,
+        0.5
+      ]
+    ]
+  }
+}
