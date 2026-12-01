@@ -39,6 +39,8 @@ func _sample(args: Array) -> void:
 			_report.music_track_id = str(track.get("track_id", ""))
 			_report.music_position = audio.music_players[audio.active_player].get_playback_position()
 	_report.screen = host.current_screen
+	_report.save_id = str(GameState.state.get("save_id", ""))
+	_report.save_version = int(GameState.state.get("state_version", 0))
 	_report.world = packs.pack_state("world")
 	_report.oracle = packs.pack_state("oracle")
 	_report.music = packs.pack_state("music")

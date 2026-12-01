@@ -18,6 +18,55 @@ VARIANT_USER_DIR={'preview':'MagicStorePreviewR3','main':'ZeroHourStore','models
 MODELSCOPE_BRIDGE='modelscope-dialogue.js'
 
 def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def expose_save_sync(path):
+    """Expose the completion of a real IDBFS pass on the pinned engine template."""
+    source = path.read_text(encoding='utf8')
+    anchor = 'Module["initFS"]=GodotFS.init;'
+    if source.count(anchor) != 1:
+        raise RuntimeError("Pinned Web template has no single IDBFS initialization hook")
+    bridge = """
+const magicStoreOriginalSync = GodotFS.sync;
+let magicStoreSyncInFlight = null;
+GodotFS.sync = function () {
+    if (!magicStoreSyncInFlight) {
+        magicStoreSyncInFlight = magicStoreOriginalSync().finally(() => {
+            magicStoreSyncInFlight = null;
+        });
+    }
+    return magicStoreSyncInFlight;
+};
+Module["magicStoreFlushUserFS"] = function (progressFile) {
+    if (progressFile) {
+        // Commit the changed primary in one write transaction. A full IDBFS
+        // pass scans unrelated files and yields once per cursor entry.
+        return new Promise((resolve) => {
+            const root = GodotFS._mount_points[0];
+            IDBFS.getDB(root, (error, db) => {
+                if (error) { resolve(error); return; }
+                const tx = db.transaction([IDBFS.DB_STORE_NAME], "readwrite");
+                tx.oncomplete = () => resolve(null);
+                tx.onabort = () => resolve(tx.error || new Error("Save transaction aborted"));
+                const store = tx.objectStore(IDBFS.DB_STORE_NAME);
+                for (const path of [root + "/saves", root + "/" + progressFile]) {
+                    IDBFS.loadLocalEntry(path, (entryError, entry) => {
+                        if (entryError) { tx.abort(); return; }
+                        store.put(entry, path);
+                    });
+                }
+                // Commit after the queued puts without waiting for their main-thread events.
+                if (typeof tx.commit === "function") tx.commit();
+            });
+        });
+    }
+    // An already-running pass may have taken its snapshot before the new write.
+    return magicStoreSyncInFlight
+        ? magicStoreSyncInFlight.then(() => GodotFS.sync())
+        : GodotFS.sync();
+};
+"""
+    path.write_text(source.replace(anchor, anchor + bridge), encoding='utf8')
 def copy_valid(raw):
     return (type(raw) is dict and set(raw)=={'version','copy'} and type(raw['version']) is int and raw['version']==1
             and type(raw['copy']) is dict and set(raw['copy'])==COPY_KEYS
@@ -270,6 +319,7 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
                        str(ROOT/'tests/web/runtime_resources.gd'),'--',str(runtime_inventory)]
         stages.append(run_engine(engine,pack_root,env,'runtime-resources',resource_args,area))
     packs = {} if baseline else split_public_pack(monolith, output, ROOT)
+    expose_save_sync(output/'index.js')
     shell_output = output/'index.html'
     html_text = shell_output.read_text(encoding='utf8')
     html_text = html_text.replace('$WEB_PACKS', json.dumps(packs)).replace('$WEB_WASM', 'index.wasm')

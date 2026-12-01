@@ -513,7 +513,11 @@ func refresh() -> void:
 			story_lines.append(text)
 	if not story_lines.is_empty() and (reply.is_empty() or not prelude.is_empty()):
 		speech_label.text = separator.join(story_lines)
-	var guest_info: String = str(public_view.get("guest_information",Nationality.information(public_view.get("guest",GameState.divination_view().get("guest",{})))))
+	var guest_info := str(public_view.get("guest_information",""))
+	if not public_view.has("guest_information"):
+		var guest: Dictionary = public_view.get("guest",{})
+		if not public_view.has("guest"): guest = GameState.divination_view().get("guest",{})
+		guest_info = Nationality.information(guest)
 	if not guest_info.is_empty(): speech_label.text = guest_info+"\n\n"+speech_label.text
 	cards_row.visible = not _extra_open and not _method_open
 	_refresh_cards()
@@ -559,7 +563,6 @@ func _refresh_cards() -> void:
 		button.get_node("CardName").text = display_name if revealed else ""
 		button.get_node("CardName").visible = revealed
 		button.tooltip_text = display_name if revealed else config.copy.card_tooltip
-		Materials.apply_tarot_card(button,art,"case_card_"+str(index))
 	_queue_table_layout()
 
 func button_card_revealed(index: int) -> bool:
@@ -589,7 +592,6 @@ func _refresh_questions() -> void:
 			button.set_meta("available",true)
 			Units.minimum(button,Vector2(0,float(config.layout.question_height)))
 			question_buttons.add_child(button)
-			Materials.apply_button(button,"paper_tag",button.name)
 		return
 	var prelude := _blocking_prelude()
 	var blocked := not prelude.is_empty()
@@ -613,7 +615,6 @@ func _refresh_questions() -> void:
 		Units.minimum(button,Vector2(0,float(config.layout.question_height)))
 		button.tooltip_text = str(row.get("reason",""))
 		question_buttons.add_child(button)
-		Materials.apply_button(button,"paper_tag","case_question_"+str(row.id))
 
 func _refresh_advice() -> void:
 	var rows: Array = public_view.get("advice",[])
@@ -710,11 +711,11 @@ func _refresh_slots() -> void:
 
 func _refresh_evidence() -> void:
 	var rows: Array = public_view.get("evidence",[])
-	var signature := JSON.stringify([rows,_selected_evidence,public_view.get("closed",false)])
+	var signature := JSON.stringify([rows,public_view.get("phase"),public_view.get("closed",false)])
+	_refresh_evidence_selection()
 	if signature == _evidence_signature: return
 	_evidence_signature = signature
 	_clear(evidence_box)
-	evidence_title.text = config.copy.selected_material if not _selected_evidence.is_empty() else config.copy.evidence_title
 	if rows.is_empty():
 		var guidance := _label(config.copy.evidence_empty,int(config.layout.small_font))
 		guidance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -744,13 +745,20 @@ func _refresh_evidence() -> void:
 		token.button_down.connect(_play_material_paper_sound.bind(token))
 		token.pressed.connect(func():
 			_selected_evidence = str(row.id)
-			_refresh_evidence()
+			_refresh_evidence_selection()
 			# Refreshing the whole flow can briefly resize the notebook and clamp its scroll.
 			if is_instance_valid(flow): flow.guide_arrow.queue_redraw()
 			if ViewportMetrics.measure(self).get("compact",false):
 				_show_materials(false))
 		evidence_box.add_child(token)
 	_queue_material_pages()
+
+func _refresh_evidence_selection() -> void:
+	evidence_title.text = config.copy.selected_material if not _selected_evidence.is_empty() else config.copy.evidence_title
+	for token: Node in evidence_box.get_children():
+		if token is EvidenceToken:
+			token.set_pressed_no_signal(token.evidence_id == _selected_evidence)
+
 
 func _clear(node: Node) -> void:
 	for child: Node in node.get_children():

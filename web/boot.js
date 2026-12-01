@@ -3,6 +3,27 @@
   "use strict";
 
   let signalFirstFrame;
+  let saveEngine;
+
+  function installSaveLifecycle(flush) {
+    if (typeof saveEngine?.rtenv?.magicStoreFlushUserFS !== "function") return false;
+    global.addEventListener("pagehide", () => flush());
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flush();
+    });
+    return true;
+  }
+
+  function synchronizeSave(progressFile, done, version, started) {
+    let pending;
+    try {
+      pending = saveEngine.rtenv.magicStoreFlushUserFS(progressFile);
+    } catch {
+      pending = Promise.reject();
+    }
+    const complete = ok => version === undefined ? done(ok) : done(ok, version, started);
+    pending.then(error => complete(!error), () => complete(false));
+  }
 
   function audioActivation() {
     const key = global.AudioContext ? "AudioContext" : "webkitAudioContext";
@@ -115,6 +136,7 @@
       return;
     }
     const engine = new Engine(configuration);
+    saveEngine = engine;
     door.addEventListener("click", async () => {
       unlockAudio();
       opening = true;
@@ -147,5 +169,7 @@
       .catch(failed);
   }
 
-  global.MagicStoreBoot = { start, firstFrame: () => signalFirstFrame?.() };
+  global.MagicStoreBoot = {
+    start, firstFrame: () => signalFirstFrame?.(), installSaveLifecycle, synchronizeSave
+  };
 })(window);

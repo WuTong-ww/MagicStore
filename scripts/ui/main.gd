@@ -206,7 +206,8 @@ func _ready() -> void:
 	workbench = DivinationWorkbench.new()
 	workbench.host = self
 	_register_modal(workbench,"Workbench")
-	GameState.state_changed.connect(_refresh)
+	GameState.state_changed.connect(_refresh_committed)
+	SaveService.web_save_delayed.connect(show_notice)
 	GameState.modelscope_availability_changed.connect(_refresh)
 	GameState.presentation_events_committed.connect(_on_presentation_events)
 	GameState.action_failed.connect(show_notice)
@@ -248,6 +249,10 @@ func prepare_close_async() -> bool:
 			_closing = false
 			show_notice(close_config.labels.close_failed)
 			return false
+	if SaveService.web_saves_enabled() and not await GameState.flush_web_save_barrier():
+		_closing = false
+		show_notice(SaveService.web_save_message("sync_failed"))
+		return false
 	if is_instance_valid(title_control) and not await title_control.shutdown_async():
 		_closing = false
 		return false
@@ -575,7 +580,18 @@ func _prewarm_next_guest_portrait() -> void:
 		_page_cache.consultation.prepare_guest_portrait(guest)
 	Perf.record("prepare","next_guest_portrait",started)
 
-func _refresh() -> void:
+func _refresh_committed() -> void:
+	# The active Web command refreshes the destination once after it returns.
+	if busy and SaveService.web_saves_enabled(): return
+	_refresh()
+
+
+func _refresh_case_chrome() -> void:
+	await RenderingServer.frame_post_draw
+	_refresh(false)
+
+
+func _refresh(include_screen: bool = true) -> void:
 	var perf_status := Perf.begin()
 	var snapshot: Dictionary = GameState.player_snapshot()
 	energy_bar.visible = not snapshot.is_empty()
@@ -616,7 +632,7 @@ func _refresh() -> void:
 
 	Perf.section("main.status:"+current_screen,perf_status)
 	var perf_screen := Perf.begin()
-	if is_instance_valid(screen):
+	if include_screen and is_instance_valid(screen):
 		screen.call("refresh")
 	Perf.section("main.screen:"+current_screen,perf_screen)
 	var perf_chrome := Perf.begin()
@@ -646,8 +662,12 @@ func run_action(action_type: String, extra: Dictionary = {}, command_id: String 
 	if not snapshot.is_empty() and not action.has("expected_version"):
 		action["expected_version"] = snapshot.get("state_version", 0)
 	var online_chat: bool = action.get("modelscope_followup") == true or (action.get("commission_kind") == "chat" and GameState.modelscope_available())
-	show_notice(str(GameState.modelscope_copy().get("thinking","")) if online_chat else ("正在等对方回应…" if action_type == "talk" else "正在保存…"))
-	if _web_ui("present_busy_frame"):
+	var waits_for_provider: bool = online_chat or action_type == "talk" or (
+		GameState.modelscope_available() and action_type in ["next_customer","read_morning_letters"])
+	var fast_progress: bool = SaveService.web_saves_enabled() and not GameState._web_save_barrier(action_type) and not waits_for_provider
+	if not fast_progress:
+		show_notice(str(GameState.modelscope_copy().get("thinking","")) if online_chat else ("正在等对方回应…" if action_type == "talk" else "正在保存…"))
+	if _web_ui("present_busy_frame") and not fast_progress:
 		if DisplayServer.get_name() == "headless": await get_tree().process_frame
 		else: await RenderingServer.frame_post_draw
 		Perf.record("feedback",action_type,perf_started)
@@ -711,7 +731,13 @@ func run_action(action_type: String, extra: Dictionary = {}, command_id: String 
 	else:
 		if save_window.visible:
 			save_note.text = str(result.get("message", "无法读取，请检查存档。"))
-	if refresh_after_action: _refresh()
+	if refresh_after_action:
+		# The board publishes its reply, card or attachment when this command
+		# returns. Update shell status after that board's first rendered frame.
+		if fast_progress and action_type.begins_with("case_") and current_screen == "consultation" and is_instance_valid(screen) and is_instance_valid(screen.case_board) and screen.case_board._pending:
+			_refresh_case_chrome()
+		else:
+			_refresh()
 	if result.get("success",false) and action_type == "next_day": _open_morning_drawer_once()
 	return result
 
@@ -1485,6 +1511,7 @@ func _build_save_window() -> void:
 func open_saves() -> void:
 	if busy:
 		return
+	if not await _flush_web_before_title(): return
 	for other: Node in _modal_layer.get_children():
 		if other is ModalPanel and other != save_window and other.visible:
 			other.hide()
@@ -2071,8 +2098,18 @@ func _present_revealed_ending(visit_id: String) -> void:
 	page.return_title_requested.connect(_ending_to_title.bind(false))
 	ending_window.present()
 
+func _flush_web_before_title() -> bool:
+	if not SaveService.web_saves_enabled(): return true
+	busy = true
+	var saved: bool = await GameState.flush_web_save_barrier()
+	busy = false
+	if not saved: show_notice(SaveService.web_save_message("sync_failed"))
+	return saved
+
+
 func _ending_to_title(create_new: bool) -> void:
 	if busy or not _title_available(): return
+	if not await _flush_web_before_title(): return
 	if is_instance_valid(ending_window): ending_window.hide()
 	# Reuse the title's name form; its submit path retains the action ID on retry.
 	title_control.dismiss_direct()

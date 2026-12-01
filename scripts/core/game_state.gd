@@ -57,6 +57,10 @@ var _api_url := ""
 var _api_model := ""
 var _api_key := ""
 
+var _web_command_locked := false
+var _web_pending_publish: Callable
+var _web_pending_reply: Dictionary = {}
+var _web_pending_id := ""
 var state: Dictionary = {}
 var content: Dictionary = {}
 var content_error: String = ""
@@ -726,6 +730,7 @@ func pump_background_people(ui_busy: bool = false, force: bool = false) -> void:
 			_generation_sequence += 1
 
 func _admit_next_person() -> void:
+	if _web_command_locked or _web_pending_publish.is_valid(): return
 	var row: Dictionary = _generation_ready[0]
 	if not _generation_jobs.has(row.job_id) or _generation_jobs[row.job_id].token != row.token or _generation_jobs[row.job_id].save_id != state.save_id:
 		_generation_ready.pop_front()
@@ -960,6 +965,70 @@ func clock_text() -> String:
 
 ## UI uses this coroutine-compatible entry. Mock returns immediately; HTTP may await.
 func execute_action_async(action: Dictionary) -> Dictionary:
+	if not SaveService.web_saves_enabled():
+		return await _execute_action_async(action)
+	if _web_command_locked:
+		return _fail("BUSY",SaveService.web_save_message("sync_failed"))
+	if not _web_pending_publish.is_valid() and not _web_save_barrier(action.get("type")):
+		return await _execute_action_async(action)
+	_web_command_locked = true
+	var reply := await _execute_web_save_action(action)
+	_web_command_locked = false
+	return reply
+
+
+func _web_save_barrier(kind: Variant) -> bool:
+	return SaveService.web_checkpoint(kind) or kind in ["new_game","load_game","delete_game"]
+
+
+func _execute_web_save_action(action: Dictionary) -> Dictionary:
+	if _web_pending_publish.is_valid():
+		var replay: bool = action.get("action_id") == _web_pending_id and action.get("type") == _web_pending_reply.get("action_type")
+		var pending := _web_pending_reply
+		if not await _publish_synchronized_checkpoint(): return _web_sync_failure()
+		if replay:
+			var response := pending.duplicate(true)
+			response["replayed"] = true
+			return response
+		return _fail("STALE_VERSION",SaveService.web_save_message("checkpoint_applied"))
+	if action.get("type") in ["new_game","load_game","delete_game"] and not await SaveService.flush_web_progress():
+		return _web_sync_failure()
+	var reply := await _execute_action_async(action)
+	if reply.success and not await _publish_synchronized_checkpoint(): return _web_sync_failure()
+	return reply
+
+
+func flush_web_save_barrier() -> bool:
+	if _web_command_locked: return false
+	_web_command_locked = true
+	var ok: bool = await SaveService.flush_web_progress()
+	if ok: ok = await _publish_synchronized_checkpoint()
+	_web_command_locked = false
+	return ok
+
+
+func _web_sync_failure() -> Dictionary:
+	return _fail("SAVE_SYNC_FAILED",SaveService.web_save_message("sync_failed"))
+
+
+func _stage_web_publication(action: Dictionary, reply: Dictionary, publish: Callable) -> void:
+	_web_pending_id = str(action.get("action_id",""))
+	_web_pending_reply = reply
+	_web_pending_publish = publish
+
+
+func _publish_synchronized_checkpoint() -> bool:
+	if not await SaveService.synchronize_web_storage(): return false
+	if _web_pending_publish.is_valid():
+		var publish := _web_pending_publish
+		_web_pending_publish = Callable()
+		_web_pending_reply = {}
+		_web_pending_id = ""
+		publish.call()
+	return true
+
+
+func _execute_action_async(action: Dictionary) -> Dictionary:
 	if _provider_pending:
 		return _fail("BUSY", "正在等待对话回复，请稍候。")
 	var kind: Variant = action.get("type","")
@@ -1173,12 +1242,22 @@ func _new_game(action: Dictionary) -> Dictionary:
 	preload("res://scripts/ui/r4_performance.gd").record("save",str(action.type),save_started,saved.get("success",false))
 	if not saved.success:
 		return _fail(saved.get("error_code", "SAVE_FAILED"), str(rules.copy.write_failed_prefix) + saved.get("message", ""))
-	_publish_case_session(prepared.session)
+	var publish := _publish_new_game.bind(candidate,prepared.session)
+	if SaveService.web_saves_enabled():
+		SaveService.mark_web_storage_changed()
+		_stage_web_publication(action,reply,publish)
+	else:
+		publish.call()
+	return reply
+
+
+func _publish_new_game(candidate: Dictionary, session: Variant) -> void:
+	_publish_case_session(session)
 	state = candidate
 	_reset_people_generator()
 	_reset_case_generator()
 	state_changed.emit()
-	return reply
+
 
 func _load_game(action: Dictionary) -> Dictionary:
 	if not action.get("save_id") is String or not action.get("recover_backup", false) is bool:
@@ -1594,20 +1673,32 @@ func _commit(candidate: Dictionary, action: Dictionary, message: String, result:
 	candidate.processed_actions[action.action_id] = reply.duplicate(true)
 	if int(candidate.schema_version) >= 18 and not LearningStore.sync_action(candidate,action,prepared.session.data): return _fail("LEARNING_INVALID",LearningStore.message())
 	if practice and LearningStore.world_projection(candidate) != LearningStore.world_projection(state): return _fail("PRACTICE_WORLD_CHANGED",LearningStore.message())
-	var save_started := preload("res://scripts/ui/r4_performance.gd").begin()
-	var saved: Dictionary = SaveService.write_save(candidate)
-	preload("res://scripts/ui/r4_performance.gd").record("save",str(action.type),save_started,saved.get("success",false))
-	if not saved.success:
-		return _fail(saved.get("error_code", "SAVE_FAILED"), "未能保存，本次动作未生效，可重试。" + saved.get("message", ""))
+	var web: bool = SaveService.web_saves_enabled()
+	var checkpoint: bool = web and SaveService.web_checkpoint(action.type)
+	if web and not checkpoint:
+		SaveService.queue_web_progress(candidate)
+	else:
+		var save_started := preload("res://scripts/ui/r4_performance.gd").begin()
+		var saved: Dictionary = SaveService.write_web_checkpoint(candidate) if checkpoint else SaveService.write_save(candidate)
+		preload("res://scripts/ui/r4_performance.gd").record("save",str(action.type),save_started,saved.get("success",false))
+		if not saved.success:
+			return _fail(saved.get("error_code", "SAVE_FAILED"), "未能保存，本次动作未生效，可重试。" + saved.get("message", ""))
 	# Capture this commit's identity before state_changed: a listener may
 	# synchronously commit another action while this local call is still active.
 	var committed_events := _presentation_payload(candidate,presentation_events)
-	_publish_case_session(prepared.session)
+	if checkpoint:
+		_stage_web_publication(action,reply,_publish_commit.bind(candidate,prepared.session,committed_events))
+	else:
+		_publish_commit(candidate,prepared.session,committed_events)
+	return reply
+
+
+func _publish_commit(candidate: Dictionary, session: Variant, committed_events: Array) -> void:
+	_publish_case_session(session)
 	state = candidate
 	state_changed.emit()
 	if not committed_events.is_empty():
 		presentation_events_committed.emit(committed_events)
-	return reply
 
 ## Whitelist only actual past transitions, never a private person or future plan.
 ## The returned array is local; no collector enters candidate, state or result.
