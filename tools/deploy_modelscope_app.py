@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path, PurePosixPath
@@ -12,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from server.ai import gateway, web_policy
-from server.web_app import public_asset
+from server.web_app import PRECOMPRESSED_ASSET_TYPES, public_asset
 
 TEMPLATES = ROOT / "deploy/modelscope_app"
 RUNTIME_FILES = (
@@ -64,15 +65,30 @@ def assemble(web_root, output):
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".modelscope-", dir=output.parent) as tmp:
         staged = Path(tmp) / "bundle"
+        site = staged / "site"
+        compressible = []
         for asset in web_root.rglob("*"):
             relative = asset.relative_to(web_root)
             if not public_asset(PurePosixPath(*relative.parts)) or not asset.is_file():
                 continue
             if asset.is_symlink() or asset.resolve() != asset:
                 raise ValueError("web build asset uses a link: " + relative.as_posix())
-            copy_file(asset, staged / "site" / relative)
-        if not (staged / "site/index.html").is_file():
+            copy_file(asset, site / relative)
+            if relative.suffix.lower() in PRECOMPRESSED_ASSET_TYPES:
+                compressible.append(relative.as_posix())
+        if not (site / "index.html").is_file():
             raise ValueError("web build has no regular index.html")
+        if compressible:
+            node = shutil.which("node")
+            if node is None:
+                raise ValueError("Node.js is required to precompress ModelScope assets")
+            result = subprocess.run(
+                [node, str(ROOT / "tools/modelscope_precompress.cjs")],
+                input=json.dumps(sorted(compressible)), text=True, encoding="utf-8",
+                cwd=site, capture_output=True,
+            )
+            if result.returncode:
+                raise ValueError("ModelScope asset precompression failed: " + result.stderr.strip())
         for relative in (*RUNTIME_FILES, registry_path, *family_files):
             copy_file(ROOT / relative, staged / relative)
         for name in ("Dockerfile", "README.md", "ms_deploy.json", "requirements.txt"):

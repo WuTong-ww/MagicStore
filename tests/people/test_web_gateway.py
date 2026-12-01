@@ -1,4 +1,5 @@
 import copy
+import gzip
 import json
 import logging
 import os
@@ -13,6 +14,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
+from http.client import HTTPResponse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
@@ -213,6 +215,73 @@ class WebGatewayTests(FixtureTestCase):
             self.assertNotIn("PRIVATE_", body["messages"][1]["content"])
         self.assertAlmostEqual(self.calls[0][2]["temperature"], 0.6)
 
+    def test_precompressed_static_asset_selects_encoding_and_wire_metadata(self):
+        files = {"index.wasm": "application/wasm", "core.pck": "application/octet-stream",
+                 "index.js": "text/javascript"}
+        for name in files:
+            (self.web / name).write_bytes(b"raw payload")
+            (self.web / (name + ".br")).write_bytes(b"brotli wire")
+            (self.web / (name + ".gz")).write_bytes(b"gzip wire")
+        base = self.start_app()
+        for name, media in files.items():
+            with self.subTest(asset=name):
+                url = base + "/" + name + "?asset=1"
+                for header, encoding, wire in (
+                    ("gzip, BR", "br", b"brotli wire"),
+                    ("br;q=0.3, gzip;q=0.8", "gzip", b"gzip wire"),
+                    ("br;q=0, gzip", "gzip", b"gzip wire"),
+                    ("br;q=0, *;q=0.5", "gzip", b"gzip wire"),
+                    ("identity;q=1, br;q=0.1", None, b"raw payload"),
+                    ("identity", None, b"raw payload"),
+                    ("", None, b"raw payload"),
+                ):
+                    with self.subTest(accept_encoding=header):
+                        request = {"Accept-Encoding": header}
+                        code, headers, body = exchange(url, headers=request)
+                        self.assertEqual((code, body), (200, wire))
+                        self.assertEqual(headers.get_content_type(), media)
+                        self.assertEqual(headers.get("Content-Encoding"), encoding)
+                        self.assertEqual(headers.get("Vary"), "Accept-Encoding")
+                        self.assertEqual(headers.get("Content-Length"), str(len(wire)))
+                        code, headers, body = exchange(url, headers=request, method="HEAD")
+                        self.assertEqual((code, body), (200, b""))
+                        self.assertEqual(headers.get_content_type(), media)
+                        self.assertEqual(headers.get("Content-Encoding"), encoding)
+                        self.assertEqual(headers.get("Vary"), "Accept-Encoding")
+                        self.assertEqual(headers.get("Content-Length"), str(len(wire)))
+                self.assertEqual(exchange(base + "/" + name + ".br")[0], 404)
+                self.assertEqual(exchange(base + "/" + name + ".gz")[0], 404)
+
+    def test_precompressed_static_asset_falls_back_when_a_sidecar_is_missing(self):
+        (self.web / "index.wasm.gz").write_bytes(b"gzip wire")
+        base = self.start_app()
+        url = base + "/index.wasm"
+        code, body_headers, body = exchange(url, headers={"Accept-Encoding": "br, gzip"})
+        self.assertEqual((code, body_headers.get("Content-Encoding"), body), (200, "gzip", b"gzip wire"))
+        (self.web / "index.wasm.gz").unlink()
+        code, body_headers, body = exchange(url, headers={"Accept-Encoding": "br"})
+        self.assertEqual((code, body_headers.get("Content-Encoding"), body), (200, None, b"wasm"))
+        self.assertEqual(body_headers.get("Vary"), "Accept-Encoding")
+        code, body_headers, _ = exchange(url, headers={"Accept-Encoding": "identity;q=0, *;q=0"})
+        self.assertEqual(code, 406)
+        self.assertEqual(body_headers.get("Vary"), "Accept-Encoding")
+
+    def test_precompressed_asset_survives_client_pause_longer_than_dialogue_deadline(self):
+        wire = b"z" * (8 * 1024 * 1024)
+        (self.web / "index.wasm.br").write_bytes(wire)
+        base = self.start_app(timeout_seconds=0.2)
+        port = int(base.rsplit(":", 1)[1])
+        with socket.socket() as client:
+            client.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32768)
+            client.settimeout(4)
+            client.connect(("127.0.0.1", port))
+            client.sendall(b"GET /index.wasm HTTP/1.0\r\nAccept-Encoding: br\r\n\r\n")
+            with HTTPResponse(client) as response:
+                response.begin()
+                self.assertEqual(response.getheader("Content-Encoding"), "br")
+                time.sleep(0.5)
+                self.assertEqual(response.read(), wire)
+
     def test_each_missing_variable_disables_ai_and_keeps_static_available(self):
         for missing in (*self.environment, "all"):
             with self.subTest(missing=missing), patch.dict(os.environ, {
@@ -386,6 +455,37 @@ class WebGatewayTests(FixtureTestCase):
 
 
 class StudioBundleTests(FixtureTestCase):
+    def test_package_generates_both_encodings_for_the_current_raw_files(self):
+        activity = self.contexts.enter_context(tempfile.TemporaryDirectory())
+        root = Path(activity)
+        web = root / "web"
+        output = root / "studio"
+        (web / "scripts").mkdir(parents=True)
+        (web / "index.html").write_bytes(b"<html>game</html>")
+        (web / "cover.webp").write_bytes(b"not an encoding candidate")
+        (web / "index.wasm.br").write_bytes(b"stale")
+        originals = {"index.wasm": b"wasm sample" * 64, "core.pck": b"pack sample" * 72,
+                     "scripts/game.js": b"/* script */" * 80}
+        for file, raw in originals.items():
+            (web / file).write_bytes(raw)
+        command = [sys.executable, "-B", str(ROOT / "tools/deploy_modelscope_app.py"),
+                   "--web-build", str(web), "--output", str(output)]
+        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for file, raw in originals.items():
+            with self.subTest(asset=file):
+                packed = output / "site" / file
+                self.assertEqual(packed.read_bytes(), raw)
+                self.assertEqual(gzip.decompress(packed.with_name(packed.name + ".gz").read_bytes()), raw)
+                decoded = subprocess.run(
+                    ["node", "-e", "process.stdout.write(require('node:zlib').brotliDecompressSync(require('node:fs').readFileSync(0)))"],
+                    input=packed.with_name(packed.name + ".br").read_bytes(), capture_output=True, check=True,
+                )
+                self.assertEqual(decoded.stdout, raw)
+        for file in ("index.html", "cover.webp"):
+            for extension in (".br", ".gz"):
+                self.assertFalse((output / "site" / (file + extension)).exists())
+
     def test_package_starts_with_only_runtime_files_and_public_assets(self):
         activity = self.contexts.enter_context(tempfile.TemporaryDirectory())
         root = Path(activity)

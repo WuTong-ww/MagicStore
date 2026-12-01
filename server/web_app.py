@@ -28,6 +28,38 @@ SPECIAL_TYPES = {".wasm": "application/wasm", ".pck": "application/octet-stream"
                  ".webmanifest": "application/manifest+json", ".js": "text/javascript", ".mjs": "text/javascript"}
 
 
+PRECOMPRESSED_ASSET_TYPES = frozenset({".wasm", ".pck", ".js"})
+ENCODED_ASSET_SUFFIXES = {"br": ".br", "gzip": ".gz"}
+ENCODING_WEIGHT = re.compile(r"q\s*=\s*(0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)", re.IGNORECASE)
+
+
+def select_asset_encoding(target, web_root, header_values):
+    weights = {}
+    for value in header_values:
+        for item in value.split(","):
+            name, separator, parameter = item.partition(";")
+            name = name.strip().lower()
+            if name not in (*ENCODED_ASSET_SUFFIXES, "identity", "*"):
+                continue
+            weight = ENCODING_WEIGHT.fullmatch(parameter.strip()) if separator else None
+            quality = float(weight[1]) if weight else (0.0 if separator else 1.0)
+            weights[name] = min(weights.get(name, quality), quality)
+
+    choices = sorted(ENCODED_ASSET_SUFFIXES, key=lambda name: weights.get(name, weights.get("*", 0.0)),
+                     reverse=True)
+    explicit_identity = weights.get("identity", 0.0)
+    for coding in choices:
+        quality = weights.get(coding, weights.get("*", 0.0))
+        if quality <= 0 or quality < explicit_identity:
+            break
+        encoded = target.with_name(target.name + ENCODED_ASSET_SUFFIXES[coding]).resolve()
+        if encoded.is_relative_to(web_root) and encoded.is_file():
+            return encoded, coding
+
+    allow_identity = weights.get("identity", 0.0 if weights.get("*") == 0 else 1.0) > 0
+    return (target, None) if allow_identity else (None, None)
+
+
 def public_asset(relative):
     if not relative.parts or any(part.startswith(".") or "\\" in part or ":" in part for part in relative.parts):
         return False
@@ -127,19 +159,34 @@ def create_server(address, web_root, *, db_path, settings=None):
                 if not target.is_relative_to(web_root) or not target.is_file():
                     self.send_error(404)
                     return
+                suffix = relative.suffix.lower()
+                compressible = suffix in PRECOMPRESSED_ASSET_TYPES
+                encoding = None
+                if compressible:
+                    target, encoding = select_asset_encoding(target, web_root, self.headers.get_all("Accept-Encoding", []))
+                    if target is None:
+                        self.send_response(406)
+                        self.send_header("Vary", "Accept-Encoding")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
                 source = target.open("rb")
             except (OSError, RuntimeError, ValueError):
                 self.send_error(404)
                 return
             with source:
-                suffix = relative.suffix.lower()
                 self.send_response(200)
                 self.send_header("Content-Type", SPECIAL_TYPES.get(suffix) or
                                  mimetypes.guess_type(relative.name)[0] or "application/octet-stream")
+                if compressible:
+                    self.send_header("Vary", "Accept-Encoding")
+                if encoding is not None:
+                    self.send_header("Content-Encoding", encoding)
                 self.send_header("Content-Length", str(os.fstat(source.fileno()).st_size))
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.end_headers()
                 if self.command == "GET":
+                    self.connection.settimeout(settings["asset_idle_timeout_seconds"])
                     shutil.copyfileobj(source, self.wfile)
 
         def do_POST(self):

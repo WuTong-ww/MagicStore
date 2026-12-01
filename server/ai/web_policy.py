@@ -29,7 +29,8 @@ class QuotaExceeded(Exception):
 
 
 def settings_valid(value):
-    if not isinstance(value, dict) or set(value) != COUNTS | {"version", "timeout_seconds", "messages", "temperature"}:
+    required = COUNTS | {"version", "timeout_seconds", "asset_idle_timeout_seconds", "messages", "temperature"}
+    if not isinstance(value, dict) or set(value) != required:
         return False
     if not all(type(value[key]) is int and value[key] > 0 for key in COUNTS | {"version"}):
         return False
@@ -38,6 +39,8 @@ def settings_valid(value):
             and value["max_input_chars"] <= 120 and value["max_output_tokens"] <= 400
             and value["per_session_minute"] <= 6 and value["per_session_day"] <= 80
             and type(value["timeout_seconds"]) in (int, float) and 0 < value["timeout_seconds"] <= 8
+            and type(value["asset_idle_timeout_seconds"]) is int
+            and value["timeout_seconds"] <= value["asset_idle_timeout_seconds"] <= 120
             and type(value["temperature"]) in (int, float) and 0 <= value["temperature"] <= 2
             and isinstance(messages, dict) and set(messages) == MESSAGE_CODES
             and all(isinstance(text, str) and text.strip() for text in messages.values()))

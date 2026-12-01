@@ -38,7 +38,7 @@
 
 ## 第四轮网页 AI 对话网关
 
-魔搭 Docker 部署包由 `tools/deploy_modelscope_app.py` 组装。同一个 HTTP 服务提供网页静态文件和 `POST /api/dialogue`，模型由服务器环境中的三项 DeepSeek 配置启用。沿用现有意图、线索、回复和审核校验，发给模型的内容限于公开话题与安全上下文。限额为单会话每分钟 6 次、每日 80 次，全站默认每日最多 1,500 次上游调用；总时限 8 秒。游戏接线、错误回退替换点和云端部署步骤见 [R4-AI 接线说明](codex/review/R4-AI.md)。
+魔搭 Docker 部署包由 `tools/deploy_modelscope_app.py` 组装。同一个 HTTP 服务提供网页静态文件和 `POST /api/dialogue`，模型由服务器环境中的三项 DeepSeek 配置启用。沿用现有意图、线索、回复和审核校验，发给模型的内容限于公开话题与安全上下文。限额为单会话每分钟 6 次、每日 80 次，全站默认每日最多 1,500 次上游调用；总时限 8 秒。部署工具预先生成 .wasm、.pck 和 .js 的 Brotli 与 gzip 副本。游戏接线、错误回退替换点和云端部署步骤见 [R4-AI 接线说明](codex/review/R4-AI.md)。
 
 ## 第三轮公开网页版与预览发布
 
