@@ -483,13 +483,13 @@ func layout() -> void:
 	if is_instance_valid(board.host) and board.host.shell_dock != null: bottom = Metrics.css_rect(board.host.shell_dock,metrics).position.y-margin
 	var bounds := Rect2(margin,top,client.x-margin*2,maxf(1,bottom-top))
 	Layout.apply(stack,Layout.fit_minimum(bounds.size,bounds,metrics))
+	if is_instance_valid(board.host) and board.host.has_method("_queue_notice_layout"):
+		board.host._queue_notice_layout()
 	# VBox owns the three bands. Every case surface uses only the middle band.
 	var area := Metrics.css_rect(content,metrics)
 	if area.size.y <= 0: return
 	if mobile:
 		compact_layout.layout(area,metrics)
-		if is_instance_valid(board.host) and board.host.has_method("_queue_notice_layout"):
-			board.host._queue_notice_layout()
 		return
 	var lane := Units.css(board,float(f.portrait_width))
 	var work := Rect2(area.position+Vector2(lane+margin,0),Vector2(maxf(1,area.size.x-lane-margin),area.size.y))

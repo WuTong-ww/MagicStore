@@ -744,7 +744,7 @@ func _build_title() -> void:
 	notebook.name = "OpenStoryNotes"
 	notebook.set_meta("chrome_role","notes")
 	_header_notes = notebook
-	_header_notes.visible = not _compact_chrome
+	_header_notes.visible = not _header_menu.visible
 	shell_header.get_child(0).add_child(notebook)
 
 func _build_title_unavailable() -> void:
@@ -1212,9 +1212,10 @@ func show_notice(message: String) -> void:
 	notice_paper.modulate.a = 1
 	notice_paper.show()
 	_reflow_notice()
-	_notice_tween = create_tween()
-	_notice_tween.tween_interval(float(shell_config.feedback.seconds))
-	_notice_tween.tween_property(notice_paper,"modulate:a",0.0,float(shell_config.feedback.fade_seconds))
+	var fade := float(shell_config.feedback.fade_seconds)
+	_notice_tween = create_tween().set_ignore_time_scale(true)
+	_notice_tween.tween_interval(float(shell_config.feedback.seconds)-fade)
+	_notice_tween.tween_property(notice_paper,"modulate:a",0.0,fade)
 	_notice_tween.tween_callback(notice_paper.hide)
 
 func _queue_notice_layout() -> void:
@@ -1230,11 +1231,16 @@ func _reflow_notice() -> void:
 	Units.ensure_tree(notice_paper)
 	var gap := Units.css(self,float(shell_config.layout.gap))
 	var width := minf(Units.css(self,float(shell_config.feedback.width)),metrics.visible_css.x-gap*2)
+	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+gap
 	var left := Rect2()
-	if _compact_case_notice():
-		var board: Control = screen.case_board
-		if is_instance_valid(board.flow) and board.flow.compact_layout.active:
-			left = ViewportMetrics.css_rect(board.flow.compact_layout.left_view,metrics)
+	var flow := _notice_case_flow()
+	if flow != null:
+		top = maxf(top,ViewportMetrics.css_rect(flow.step_band,metrics).end.y+gap)
+		if flow.compact_layout.active:
+			left = ViewportMetrics.css_rect(flow.compact_layout.left_view,metrics)
+		else:
+			left = ViewportMetrics.css_rect(flow.content,metrics)
+			left.size.x = minf(left.size.x,Units.css(self,float(flow.board.config.flow.portrait_width)))
 	elif _compact_chrome and current_screen == "consultation" and is_instance_valid(screen):
 		var commission: Control = screen.get("commission_panel")
 		if is_instance_valid(commission) and commission.is_visible_in_tree():
@@ -1249,9 +1255,8 @@ func _reflow_notice() -> void:
 	notice.size.x = text_width
 	var text_size := notice.get_theme_font("font").get_multiline_string_size(notice.text,HORIZONTAL_ALIGNMENT_LEFT,text_width,notice.get_theme_font_size("font_size"))
 	var extent := Vector2(width,(text_size.y+inset.y)*metrics.css_per_local_unit.y)
-	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+gap
 	var position := Vector2((metrics.visible_css.x-extent.x)/2.0,top)
-	if left.has_area(): position = Vector2(left.position.x,left.position.y+gap)
+	if left.has_area(): position = Vector2(left.position.x,maxf(top,left.position.y+gap))
 	ResponsiveLayout.apply(notice_paper,ResponsiveLayout.fit_minimum(extent,Rect2(position,extent),metrics))
 
 func _visible_drawer_notice() -> Control:
@@ -1841,20 +1846,21 @@ func _layout_presentation_chrome() -> void:
 	if _closing or not is_instance_valid(shell_header) or not is_instance_valid(shell_dock): return
 	var metrics := presentation_metrics()
 	if not ViewportMetrics.valid(metrics): return
-	_set_compact_chrome(bool(metrics.compact))
+	var client: Vector2 = metrics.visible_css
+	var compact_chrome := bool(metrics.compact)
+	_set_compact_header(compact_chrome or client.x < float(_compact_config.header_width))
+	_set_compact_chrome(compact_chrome)
 	Units.ensure_tree(shell_header)
 	Units.ensure_tree(shell_dock)
 	if _compact_chrome:
 		_layout_compact_chrome(metrics)
 		return
-	var client: Vector2 = metrics.visible_css
 	var pad := Units.local(self,float(readability_config.horizontal_padding))
 	var actions: Array[Button] = []
 	var needed := 0.0
 	var header_row := shell_header.get_child(0) as HBoxContainer
 	for child: Control in header_row.get_children():
-		if child == _header_menu: continue
-		if child is Button:
+		if child is Button and child != _header_menu and child.visible:
 			child.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			actions.append(child)
 			if not child.has_meta("chrome_full_text"): child.set_meta("chrome_full_text",child.text)
@@ -1892,16 +1898,21 @@ func _layout_presentation_chrome() -> void:
 	var dock_box := Rect2(Vector2(margin,client.y-dock_height),Vector2(client.x-margin*2.0,dock_height))
 	shell_dock.set_anchors_preset(Control.PRESET_TOP_LEFT,true)
 	ResponsiveLayout.apply(shell_dock,ResponsiveLayout.fit_minimum(dock_box.size,dock_box,metrics,Vector2(0.5,1),true))
+	_layout_compact_popup(metrics)
+
+func _set_compact_header(in_menu: bool) -> void:
+	if in_menu == _header_menu.visible: return
+	_header_menu.visible = in_menu
+	_header_settings.visible = not in_menu
+	open_button.visible = not in_menu
+	if is_instance_valid(_header_notes): _header_notes.visible = not in_menu
+	if not in_menu and _menu_kind == "header": _close_compact_menu()
 
 func _set_compact_chrome(compact: bool) -> void:
 	if compact == _compact_chrome: return
 	_compact_chrome = compact
-	if not compact: _close_compact_menu()
+	if not compact and _menu_kind == "navigation": _close_compact_menu()
 	_header_brand.visible = not compact
-	_header_settings.visible = not compact
-	if is_instance_valid(_header_notes): _header_notes.visible = not compact
-	open_button.visible = not compact
-	_header_menu.visible = compact
 	if is_instance_valid(_save_next_name): _save_next_name.visible = compact
 	_nav_menu.hide()
 	if is_instance_valid(status_strip): status_strip.set_compact(compact)
@@ -1975,13 +1986,15 @@ func _sync_drawer_input_order() -> void:
 	elif not drawer_visible and scene_holder.get_index() != _scene_holder_input_index:
 		move_child(scene_holder,_scene_holder_input_index)
 
-func _compact_case_notice() -> bool:
-	if not _compact_chrome or current_screen != "consultation" or not is_instance_valid(screen): return false
+func _notice_case_flow() -> Control:
+	if current_screen != "consultation" or not is_instance_valid(screen): return null
 	var case_board := screen.get("case_board") as Control
-	return is_instance_valid(case_board) and case_board.is_visible_in_tree()
+	if not is_instance_valid(case_board) or not case_board.is_visible_in_tree(): return null
+	var flow: Control = case_board.flow
+	return flow if is_instance_valid(flow) and is_instance_valid(flow.step_band) and flow.step_band.is_visible_in_tree() else null
 
 func notice_band_height() -> float:
-	if _compact_case_notice(): return 0.0
+	if _notice_case_flow() != null: return 0.0
 	if not is_instance_valid(notice_paper) or not notice_paper.is_visible_in_tree(): return 0.0
 	var metrics := presentation_metrics()
 	return ViewportMetrics.css_rect(notice_paper,metrics).size.y+Units.css(self,float(shell_config.layout.gap)) if ViewportMetrics.valid(metrics) else 0.0

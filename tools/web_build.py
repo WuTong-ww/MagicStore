@@ -12,13 +12,29 @@ from web_engine_template import select_template
 
 ROOT=Path(__file__).resolve().parents[1]
 RUNTIME=('assets','data','scenes','scripts','themes','shaders','web')
-COPY_KEYS={'title','loading','local','storage','progress','retry','failure','canvas','note_title','note','open','opening'}
+COPY_KEYS={'title','loading','local','storage','storage_preview','progress','retry','failure','canvas','note_title','note','open','opening'}
+DEPLOYMENTS=('github','modelscope')
 
 def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
 def copy_valid(raw):
     return (type(raw) is dict and set(raw)=={'version','copy'} and type(raw['version']) is int and raw['version']==1
             and type(raw['copy']) is dict and set(raw['copy'])==COPY_KEYS
             and all(type(s) is str and s.strip() and len(s)<300 for s in raw['copy'].values()))
+
+def render_loading_shell(template, copy, variant, deployment):
+    assert copy_valid(copy)
+    if deployment not in DEPLOYMENTS:
+        raise ValueError(f"Unknown Web deployment: {deployment}")
+    values = copy['copy'].copy()
+    preview_storage = values.pop('storage_preview')
+    if variant == 'preview' and deployment == 'github':
+        values['storage'] = preview_storage
+    shell = web_cover.shell_values(template, variant)
+    shell = shell.replace('$R3_FAILURE_JSON', json.dumps(values['failure'], ensure_ascii=True))
+    for key in sorted(values, key=len, reverse=True):
+        shell = shell.replace('$R3_'+key.upper(), html.escape(values[key]))
+    return shell
+
 def export_loading_font(copy,output):
     assert copy_valid(copy)
     font=TTFont(str(ROOT/'assets/fonts/LXGWWenKai-Regular.ttf'))
@@ -123,12 +139,16 @@ def run_engine(engine,stage,env,label,args,area):
     print(json.dumps(result),flush=True)
     if code or errors: raise RuntimeError('Godot stage failed: '+label)
     return result
-def build(variant='preview',baseline=False,music=False,attempt='',fixture_music=False):
+def build(variant='preview',baseline=False,music=False,attempt='',fixture_music=False,deployment='github'):
+    if deployment not in DEPLOYMENTS:
+        raise ValueError(f"Unknown Web deployment: {deployment}")
     if fixture_music and (music or variant != 'preview' or baseline):
         raise ValueError("Fixture music is allowed only in a local optimized preview")
     with_music = music or fixture_music
     mode = '-fixture-music' if fixture_music else '-music' if music else ''
     label=variant+('-baseline' if baseline else '-optimized')+mode
+    if deployment != 'github':
+        label+='-'+deployment
     if attempt:
         assert re.fullmatch('[a-z0-9-]+',attempt)
         label+='-'+attempt
@@ -170,11 +190,8 @@ def build(variant='preview',baseline=False,music=False,attempt='',fixture_music=
                 path.write_text(content,encoding='utf8')
             if re.search(r'(?m)^compress/mode=1$',content):
                 compressed.append(original)
-    copy=json.loads((ROOT/'web/copy.json').read_text(encoding='utf8')); assert copy_valid(copy)
-    shell=web_cover.shell_values((ROOT/'web/shell.html').read_text(encoding='utf8'),variant)
-    shell=shell.replace('$R3_FAILURE_JSON',json.dumps(copy['copy']['failure'],ensure_ascii=True))
-    for key in sorted(copy['copy'], key=len, reverse=True):
-        shell=shell.replace('$R3_'+key.upper(),html.escape(copy['copy'][key]))
+    copy=json.loads((ROOT/'web/copy.json').read_text(encoding='utf8'))
+    shell=render_loading_shell((ROOT/'web/shell.html').read_text(encoding='utf8'),copy,variant,deployment)
     # Keep the existing production root mount so its previous saves remain visible.
     mounts=['/userfs/'+user_dir] if variant=='preview' else ['/userfs']
     shell=shell.replace('$R3_PERSISTENT_PATHS',json.dumps(mounts))
@@ -251,7 +268,7 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
     commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=str(ROOT)).decode().strip()
     files=[{'path':p.relative_to(output).as_posix(),'bytes':p.stat().st_size,'sha256':sha(p)} for p in sorted(output.rglob('*')) if p.is_file()]
     dirty=bool(subprocess.check_output(['git','status','--porcelain'],cwd=str(ROOT)).strip())
-    info={'version':1,'commit':commit,'source_dirty':dirty,'engine':expected,'web_template':template_info,'threads':False,'variant':variant,'music_included':with_music,'music_fixture':fixture_music,'packs':packs,'user_dir':user_dir,'persistent_paths':mounts,'files':files}
+    info={'version':1,'commit':commit,'source_dirty':dirty,'engine':expected,'web_template':template_info,'threads':False,'variant':variant,'deployment':deployment,'music_included':with_music,'music_fixture':fixture_music,'packs':packs,'user_dir':user_dir,'persistent_paths':mounts,'files':files}
     if music: info['music_provenance']=web_audio.proof()
     (output/'build-info.json').write_text(json.dumps(info,ensure_ascii=True,indent=2)+'\n',encoding='utf8')
     report={'variant':label,'source_commit':commit,'copied_files':copied,'excluded':skipped,'lossy_imports':compressed,'stages':stages,'web_template':template_info,'site_bytes':sum(p.stat().st_size for p in output.rglob('*') if p.is_file()),'files':files,'output':str(output),'music_included':with_music,'packs':packs,'font_source_sha256':sha(ROOT/'assets/fonts/LXGWWenKai-Regular.ttf')}
@@ -261,4 +278,5 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__); parser.add_argument('--variant',choices=['preview','main'],default='preview'); parser.add_argument('--baseline',action='store_true'); parser.add_argument('--with-music',action='store_true'); parser.add_argument('--attempt',default='')
     parser.add_argument('--fixture-music',action='store_true')
-    args=parser.parse_args(); build(args.variant,args.baseline,args.with_music,args.attempt,args.fixture_music)
+    parser.add_argument('--deployment',choices=DEPLOYMENTS,default='github')
+    args=parser.parse_args(); build(args.variant,args.baseline,args.with_music,args.attempt,args.fixture_music,args.deployment)

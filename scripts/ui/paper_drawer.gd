@@ -68,6 +68,7 @@ var notification_panel: PanelContainer
 var notification_label: Label
 var notification_dot: Panel
 var notification_fade: Tween
+var notification_obstacle: Control
 var _content_order: Array[Node] = []
 
 static func _number(value: Variant, low: float, high: float) -> bool:
@@ -102,6 +103,7 @@ static func config_valid(data: Dictionary) -> bool:
 	if not notification is Dictionary: return false
 	for key: String in ["seconds","fade_seconds","width","gap","dot_size"]:
 		if not _number(notification.get(key),0.01,4096): return false
+	if notification.fade_seconds > notification.seconds: return false
 	if not _number(notification.get("font_size"),16,64) or not _pair(notification.get("padding"),0,128) or not _pair(notification.get("dot_offset"),0,128) or not _color(notification.get("dot_color")): return false
 	for key: String in ["new_letter","day_complete"]:
 		if not notification.get(key) is String or notification[key].strip_edges().is_empty(): return false
@@ -196,9 +198,10 @@ func set_notification(text: String) -> void:
 	notification_panel.show()
 	notification_dot.show()
 	_layout()
-	notification_fade = create_tween()
-	notification_fade.tween_interval(float(config.drawer_notification.seconds))
-	notification_fade.tween_property(notification_panel,"modulate:a",0.0,float(config.drawer_notification.fade_seconds))
+	var fade := float(config.drawer_notification.fade_seconds)
+	notification_fade = create_tween().set_ignore_time_scale(true)
+	notification_fade.tween_interval(float(config.drawer_notification.seconds)-fade)
+	notification_fade.tween_property(notification_panel,"modulate:a",0.0,fade)
 	notification_fade.tween_callback(notification_panel.hide)
 
 func clear_notification() -> void:
@@ -342,19 +345,33 @@ func _layout() -> void:
 		var close_box := Rect2(Vector2(client.x-close_size.x-float(responsive_config.safe_margin),gap),close_size)
 		ResponsiveLayout.apply(compact_close,ResponsiveLayout.fit_minimum(close_size,close_box,metrics))
 		compact_close.z_index = int(responsive_config.title_z)
-	_layout_notification(metrics,toggle_box)
+	_layout_notification(metrics,toggle_box,header,client.y-dock)
 	input_overlay_changed.emit()
 
-func _layout_notification(metrics: Dictionary, toggle_box: Rect2) -> void:
+func _layout_notification(metrics: Dictionary, toggle_box: Rect2, header_bottom: float, dock_top: float) -> void:
 	if not is_instance_valid(notification_panel): return
 	var settings: Dictionary = config.drawer_notification
 	var margin := Units.css(self,float(responsive_config.safe_margin))
-	var width := minf(Units.css(self,float(settings.width)),maxf(1,toggle_box.position.x-margin-Units.css(self,float(settings.gap))))
+	var gap := Units.css(self,float(settings.gap))
+	var width := minf(Units.css(self,float(settings.width)),maxf(1,toggle_box.position.x-margin-gap))
 	var padding := Units.css_vector(self,Vector2(settings.padding[0],settings.padding[1]))
 	var text_width := maxf(1,(width-padding.x*2.0)/metrics.css_per_local_unit.x)
 	var font: Font = notification_label.get_theme_font("font")
 	var height: float = font.get_multiline_string_size(notification_label.text,HORIZONTAL_ALIGNMENT_LEFT,text_width,notification_label.get_theme_font_size("font_size")).y*metrics.css_per_local_unit.y+padding.y*2.0
-	var note_box := Rect2(Vector2(toggle_box.position.x-Units.css(self,float(settings.gap))-width,toggle_box.position.y),Vector2(width,maxf(1,height)))
+	var top := header_bottom+gap
+	var bottom := maxf(top,dock_top-gap-height)
+	var note_box := Rect2(Vector2(toggle_box.position.x-gap-width,clampf(toggle_box.position.y,top,bottom)),Vector2(width,maxf(1,height)))
+	if is_instance_valid(notification_obstacle):
+		var obstacle := ViewportMetrics.css_rect(notification_obstacle,metrics).grow(gap)
+		if note_box.intersects(obstacle):
+			var above := obstacle.position.y-note_box.size.y
+			var below := obstacle.end.y
+			if above >= top and (below > bottom or note_box.position.y-above <= below-note_box.position.y):
+				note_box.position.y = above
+			elif below <= bottom:
+				note_box.position.y = below
+			elif obstacle.position.x-note_box.size.x >= margin:
+				note_box.position.x = obstacle.position.x-note_box.size.x
 	ResponsiveLayout.apply(notification_panel,ResponsiveLayout.fit_minimum(note_box.size,note_box,metrics))
 	notification_panel.z_index = bookmark.z_index
 	var dot_size := Vector2.ONE*Units.css(self,float(settings.dot_size))

@@ -407,9 +407,17 @@ func _layout() -> void:
 		label.size = label.get_combined_minimum_size()
 		var margin := Units.vector(self,Vector2.ONE*float(row.get("viewport_margin",0)))
 		label.position = Vector2(clampf(point.x-label.size.x/2.0,margin.x,maxf(margin.x,size.x-label.size.x-margin.x)),clampf(point.y,margin.y,maxf(margin.y,size.y-label.size.y-margin.y)))
-		label.visible = not label_occluders.any(func(occluder: Control) -> bool: return is_instance_valid(occluder) and occluder.is_visible_in_tree() and occluder.get_global_rect().intersects(label.get_global_rect()))
+	update_hotspot_labels()
 	if is_instance_valid(motion_controller):
 		motion_controller.sync_layers()
+
+func update_hotspot_labels() -> void:
+	for row: Dictionary in hotspot_labels:
+		var label: Label = row.node
+		var can_show: Callable = row.can_show
+		var bounds := label.get_global_rect()
+		label.visible = (not can_show.is_valid() or bool(can_show.call())) and not label_occluders.any(
+			func(occluder: Control) -> bool: return is_instance_valid(occluder) and occluder.is_visible_in_tree() and occluder.get_global_rect().intersects(bounds))
 
 func interaction_z_index() -> int:
 	var foreground_z := 0
@@ -417,7 +425,7 @@ func interaction_z_index() -> int:
 		foreground_z = maxi(foreground_z,art.z_index)
 	return foreground_z+1
 
-func hotspot(key: String, callback: Callable) -> Button:
+func hotspot(key: String, callback: Callable, can_show_label := Callable()) -> Button:
 	var entry: Dictionary = config.scenes[scene_id].hotspots[key]
 	var settings := load_hotspot_settings()
 	if settings.is_empty():
@@ -455,7 +463,7 @@ func hotspot(key: String, callback: Callable) -> Button:
 		button.focus_entered.connect(restyle)
 		button.focus_exited.connect(restyle)
 		add_child(label)
-		hotspot_labels.append({"node":label,"button":button,"settings":settings,"position":entry.get("label_position",[entry.rect[0]+entry.rect[2]/2.0,entry.rect[1]+entry.rect[3]/2.0]),"viewport_margin":settings.viewport_margin})
+		hotspot_labels.append({"node":label,"button":button,"settings":settings,"position":entry.get("label_position",[entry.rect[0]+entry.rect[2]/2.0,entry.rect[1]+entry.rect[3]/2.0]),"viewport_margin":settings.viewport_margin,"can_show":can_show_label})
 		_layout()
 	return button
 

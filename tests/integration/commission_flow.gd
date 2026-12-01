@@ -5,6 +5,7 @@ const CommissionPanel = preload("res://scripts/ui/commission_panel.gd")
 const Shop = preload("res://scripts/shop/shop.gd")
 const Events = preload("res://scripts/divination/event_rules.gd")
 const DailyLoop = preload("res://scripts/core/daily_loop.gd")
+const CAPTURES := "res://.tools/r4-topbar-audit"
 var checks := 0
 var failures := 0
 var game: Node
@@ -126,6 +127,35 @@ func closing_projection(config: Dictionary) -> void:
 		invalid.sale_minutes = malformed
 		check(not Shop.config_valid(invalid),"sale duration is strictly validated / "+str(malformed))
 
+func pronoun_buttons(config: Dictionary) -> void:
+	var host := ActionHost.new()
+	root.add_child(host)
+	host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := CommissionPanel.new()
+	host.add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.setup(host)
+	for entry: Array in [["female","她"],["male","他"],["neutral","来客"],["","来客"]]:
+		var state := fixture()
+		state.visits[0].visit_id += str(entry[0])
+		state.active_visit_id = state.visits[0].visit_id
+		state.people.arrivals.a_shop.visit_id = state.active_visit_id
+		if not entry[0].is_empty(): state.people.profiles.n_shop.gender_group = entry[0]
+		var view := Flow.public_view(state,catalog_fixture(),config)
+		panel.refresh(view)
+		check(panel.primary.text == ("为%s挑一件" % entry[1]),"pick button uses the recorded form / "+str(entry[0]))
+		await panel.advance()
+		check(panel.primary.text == ("交给%s" % entry[1]),"handover uses the same form / "+str(entry[0]))
+		check(panel.hint.text.contains(panel.primary.text),"selection hint agrees with the handover button")
+		if DisplayServer.get_name() != "headless" and entry[0] in ["female","male"]:
+			await process_frame
+			await RenderingServer.frame_post_draw
+			DirAccess.make_dir_recursive_absolute(CAPTURES)
+			var path := "%s/commission-%s.png" % [CAPTURES,entry[0]]
+			check(root.get_texture().get_image().save_png(path) == OK,"rendered handover / "+path)
+	host.queue_free()
+	await process_frame
+
 func late_shopping_fixture(label: String, minute: int, product_id: String) -> bool:
 	check((await act("new_game",{"name":label})).success,"create isolated closing-time commission save")
 	for kind: String in ["read_morning_letters","next_customer","end_visit","next_customer"]:
@@ -177,7 +207,7 @@ func closing_transactions(config: Dictionary) -> void:
 	host.add_child(panel)
 	panel.setup(host)
 	panel.refresh(view)
-	check(view.items.is_empty() and panel.primary.text == str(config.copy.refuse) and panel.hint.text == str(config.copy.closing_hint),"late panel offers polite refusal with its JSON closing-time explanation")
+	check(view.items.is_empty() and panel.primary.text == str(config.copy.refuse) and panel.hint.text == str(config.copy.closing_hint).format({"pronoun":view.get("guest_pronoun","")}),"late panel offers polite refusal with its JSON closing-time explanation")
 	before = game.snapshot()
 	var bytes := FileAccess.get_sha256(saves._path(before.save_id))
 	saves.fail_next_write = true
@@ -332,6 +362,7 @@ func run() -> void:
 		return
 	projection_contract(config)
 	closing_projection(config)
+	await pronoun_buttons(config)
 	await durable_button_flow()
 	await closing_transactions(config)
 	print("COMMISSION FLOW: %d checks, %d failures" % [checks,failures])

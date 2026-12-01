@@ -50,7 +50,7 @@ func config_checks() -> void:
 	var config := Shell.load_config()
 	check(Drawer.config_valid(config),"production cloth bookmark and notification settings validate")
 	check(float(config.drawer_seconds) <= 0.2,"journal slide is at most 200ms")
-	check(is_equal_approx(float(config.drawer_notification.seconds),2.5),"notification rests for 2.5 seconds")
+	check(is_equal_approx(float(config.drawer_notification.seconds),2.5),"notification duration includes its fade within 2.5 seconds")
 	var invalid := config.duplicate(true)
 	invalid.drawer_seconds = 0.21
 	check(not Drawer.config_valid(invalid),"reject a slide over 200ms")

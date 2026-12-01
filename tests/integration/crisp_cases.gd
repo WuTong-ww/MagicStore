@@ -166,7 +166,8 @@ func commission_projection() -> void:
 	var before: Dictionary = game.snapshot()
 	var copy: Dictionary = panel.config.copy
 	board.hide()
-	panel.refresh({"enabled":true,"save_id":before.save_id,"visit_id":"crisp_commission_projection","kind":"shopping","guest_name":str(game.divination_view().get("guest",{}).get("name","")),"opening":str(copy.shopping_hint),"items":[{"item_id":"crisp_item","name":str(copy.heading),"use":str(copy.shopping_hint),"price":4}]})
+	var preview := str(copy.shopping_hint).format({"pronoun":"来客"})
+	panel.refresh({"enabled":true,"save_id":before.save_id,"visit_id":"crisp_commission_projection","kind":"shopping","guest_name":str(game.divination_view().get("guest",{}).get("name","")),"opening":preview,"items":[{"item_id":"crisp_item","name":str(copy.heading),"use":preview,"price":4}]})
 	await panel.advance()
 	for dimensions: Vector2i in [Vector2i(1920,1080),Vector2i(1280,720),Vector2i(1024,528)]:
 		root.size = dimensions
