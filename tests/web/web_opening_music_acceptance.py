@@ -5,6 +5,7 @@ from functools import partial
 from http.server import ThreadingHTTPServer
 import json
 from math import log10
+import os
 from pathlib import Path
 import re
 from threading import Thread
@@ -27,7 +28,7 @@ INSTALL_METER = """
 (() => {
   const contextName = window.AudioContext ? "AudioContext" : "webkitAudioContext";
   const NativeContext = window[contextName];
-  const report = window.openingAudioMeter = { contexts: [], blocks: [], errors: [] };
+  const report = window.openingAudioMeter = { contexts: [], blocks: [], errors: [], timings: {} };
   if (!NativeContext) return;
   const nativeConnect = AudioNode.prototype.connect;
   const tapsByContext = new WeakMap();
@@ -38,6 +39,41 @@ INSTALL_METER = """
       const taps = { context, sources: new Map(), meter: null };
       tapsByContext.set(context, taps);
       report.contexts.push(taps);
+      function stamp(name) {
+        if (!report.click || name in report.timings) return;
+        report.timings[name] = {
+          wall: performance.now() - report.click.at,
+          render: (context.currentTime - report.click.frame / context.sampleRate) * 1000,
+        };
+      }
+
+      context.addEventListener("statechange", () => {
+        if (context.state === "running") stamp("context_running");
+      });
+      for (const [method, started, finished] of [
+        ["resume", "resume_called", "resume_resolved"],
+        ["decodeAudioData", "decode_called", "decode_resolved"],
+      ]) {
+        const original = context[method];
+        context[method] = function(...args) {
+          stamp(started);
+          const result = original.apply(this, args);
+          result?.then(() => stamp(finished), () => {});
+          return result;
+        };
+      }
+      const createBufferSource = context.createBufferSource;
+      context.createBufferSource = function(...args) {
+        const node = createBufferSource.apply(this, args);
+        const start = node.start;
+        node.start = function(...startArgs) {
+          const result = start.apply(this, startArgs);
+          stamp("first_buffer_scheduled");
+          return result;
+        };
+        return node;
+      };
+
       if (!context.audioWorklet) {
         report.errors.push("This browser does not expose AudioWorklet");
         return context;
@@ -47,6 +83,7 @@ INSTALL_METER = """
           numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [1],
         });
         meter.port.onmessage = ({data}) => {
+          stamp("first_meter_delivery");
           const observedAt = performance.now();
           const output = context.getOutputTimestamp?.();
           for (const block of data) {
@@ -105,12 +142,50 @@ class AudioHandler(QuietHandler):
         self.wfile.write(source)
 
 
-def longest_duration(blocks, matches, sample_rate):
-    longest = consecutive = 0
-    for block in blocks:
-        consecutive = consecutive + block[1] if matches(block) else 0
-        longest = max(longest, consecutive)
-    return longest * 1000 / sample_rate
+def longest_run(blocks, matches):
+    start = best_start = best_end = duration = best_duration = 0
+    for index, block in enumerate(blocks):
+        if not matches(block):
+            start = index + 1
+            duration = 0
+            continue
+        duration += block[1]
+        if duration > best_duration:
+            best_start = start
+            best_end = index + 1
+            best_duration = duration
+    return blocks[best_start:best_end]
+
+
+def duration_ms(blocks, sample_rate):
+    return round(sum(block[1] for block in blocks) * 1000 / sample_rate, 1)
+
+
+def peak_dbfs(blocks, channel):
+    peak = max(block[channel] for block in blocks)
+    return round(20 * log10(peak), 1) if peak > 0 else None
+
+
+def gap_summary(blocks, channel, click_frame, sample_rate):
+    gap = longest_run(blocks, lambda block: block[channel] <= AUDIBLE_RMS)
+    if not gap:
+        return None
+    return {
+        "start_render_ms": round((gap[0][0] - click_frame) * 1000 / sample_rate, 1),
+        "duration_ms": duration_ms(gap, sample_rate),
+        "shell_peak_dbfs": peak_dbfs(gap, 2),
+        "godot_peak_dbfs": peak_dbfs(gap, 3),
+        "both_quiet_ms": duration_ms(
+            [block for block in gap if max(block[2:4]) <= AUDIBLE_RMS], sample_rate,
+        ),
+    }
+
+
+def format_timings(timings):
+    return {
+        event: {f"{clock}_ms": round(value, 1) for clock, value in point.items()}
+        for event, point in timings.items()
+    }
 
 
 def summarize_audio(measurement):
@@ -126,17 +201,38 @@ def summarize_audio(measurement):
     assert last_shell < len(blocks) - 1, "The shell never faded out"
     transition = blocks[first_shell:]
     first = transition[0]
+    click_frame = click["frame"]
+    handoff_start = min(first_godot, last_shell + 1)
+    handoff_end = max(first_godot, last_shell + 1)
+    def overlap(block):
+        return min(block[2:4]) > AUDIBLE_RMS
+
+    mixed_phases = {
+        "before_handoff": blocks[first_shell:handoff_start],
+        "handoff": blocks[handoff_start:handoff_end],
+        "after_handoff": blocks[handoff_end:],
+    }
+    mixed_gap = gap_summary(transition, 4, click_frame, sample_rate)
     return {
         "click_to_shell_audio_ms": round(first[5] - click["at"], 1),
         "click_to_shell_render_ms": round((first[0] - click["frame"]) * 1000 / sample_rate, 1),
         "click_to_shell_output_clock_ms": round(first[6] - click["at"], 1) if first[6] is not None else None,
-        "click_to_godot_render_ms": round((blocks[first_godot][0] - click["frame"]) * 1000 / sample_rate, 1),
-        "longest_mixed_gap_ms_below_minus_60_dbfs": round(longest_duration(
-            transition, lambda block: block[4] <= AUDIBLE_RMS, sample_rate), 1),
-        "longest_overlap_ms_above_minus_60_dbfs": round(longest_duration(
-            transition, lambda block: min(block[2:4]) > AUDIBLE_RMS, sample_rate), 1),
-        "shell_peak_rms_dbfs": round(20 * log10(max(b[2] for b in transition)), 1),
-        "godot_peak_rms_dbfs": round(20 * log10(max(b[3] for b in transition)), 1),
+        "click_to_godot_render_ms": round((blocks[first_godot][0] - click_frame) * 1000 / sample_rate, 1),
+        "last_shell_render_ms": round((blocks[last_shell][0] - click_frame) * 1000 / sample_rate, 1),
+        "longest_mixed_gap_ms_below_minus_60_dbfs": (mixed_gap or {}).get("duration_ms", 0.0),
+        "longest_overlap_ms_above_minus_60_dbfs": duration_ms(longest_run(transition, overlap), sample_rate),
+        "total_overlap_ms_above_minus_60_dbfs": duration_ms([b for b in transition if overlap(b)], sample_rate),
+        "shell_peak_rms_dbfs": peak_dbfs(transition, 2),
+        "godot_peak_rms_dbfs": peak_dbfs(transition, 3),
+        "mixed_gaps": {
+            phase: gap_summary(phase_blocks, 4, click_frame, sample_rate)
+            for phase, phase_blocks in mixed_phases.items()
+        },
+        "source_gaps": {
+            "shell": gap_summary(blocks[first_shell:last_shell + 1], 2, click_frame, sample_rate),
+            "godot": gap_summary(blocks[first_godot:], 3, click_frame, sample_rate),
+        },
+        "timings_since_click": format_timings(measurement["timings"]),
         "post_handoff_godot_only_ms": round((blocks[-1][0] - blocks[last_shell][0]) * 1000 / sample_rate, 1),
         "render_quantum_ms": round(first[1] * 1000 / sample_rate, 2),
         "measured_render_blocks": len(transition),
@@ -253,9 +349,9 @@ def measure_handoff(page, url, output, pack_metadata, steps):
         last[0] - lastShell[0] > 0.35 * contexts[0].context.sampleRate;
     }""", arg=AUDIBLE_RMS, timeout=8000)
     measurement = page.evaluate("""() => {
-      const { blocks, click, contexts, errors, godotTracks, trackPoll } = window.openingAudioMeter;
+      const { blocks, click, contexts, errors, timings, godotTracks, trackPoll } = window.openingAudioMeter;
       clearInterval(trackPoll);
-      return { blocks, click, errors, godotTracks: [...godotTracks], sampleRate: contexts[0].context.sampleRate };
+      return { blocks, click, errors, timings, godotTracks: [...godotTracks], sampleRate: contexts[0].context.sampleRate };
     }""")
     assert not measurement["errors"], measurement["errors"]
     steps.update(summarize_audio(measurement))
@@ -277,9 +373,16 @@ def measure_handoff(page, url, output, pack_metadata, steps):
     click_to_output = steps["click_to_shell_output_clock_ms"]
     if click_to_output is None:
         click_to_output = steps["click_to_shell_audio_ms"]
-    assert 0 <= click_to_output <= CLICK_BUDGET_MS, steps
-    assert steps["longest_mixed_gap_ms_below_minus_60_dbfs"] <= GAP_BUDGET_MS, steps
-    assert steps["longest_overlap_ms_above_minus_60_dbfs"] <= SAME_TRACK_OVERLAP_BUDGET_MS, steps
+    gap = steps["longest_mixed_gap_ms_below_minus_60_dbfs"]
+    overlap = steps["longest_overlap_ms_above_minus_60_dbfs"]
+    failures = []
+    if not 0 <= click_to_output <= CLICK_BUDGET_MS:
+        failures.append(f"click to output {click_to_output} ms exceeds budget {CLICK_BUDGET_MS} ms")
+    if gap > GAP_BUDGET_MS:
+        failures.append(f"mixed gap {gap} ms exceeds budget {GAP_BUDGET_MS} ms")
+    if overlap > SAME_TRACK_OVERLAP_BUDGET_MS:
+        failures.append(f"same-track overlap {overlap} ms exceeds budget {SAME_TRACK_OVERLAP_BUDGET_MS} ms")
+    assert not failures, ", ".join(failures)
     page.screenshot(path=output / "title.png", timeout=5000)
 
 
@@ -297,6 +400,8 @@ def run_browser(browser, url, output, pack_metadata):
         result["failure"] = str(error).splitlines()[0]
         result["errors"] = dict(errors)
         with suppress(PlaywrightError):
+            timings = page.evaluate("window.openingAudioMeter?.timings") or {}
+            result["steps"].setdefault("timings_since_click", format_timings(timings))
             result["last_godot_sample"] = snapshot(page)
         with suppress(PlaywrightError):
             page.screenshot(path=output / "failure.png", timeout=5000)
@@ -331,6 +436,8 @@ def main():
                         )
                 except PlaywrightError as error:
                     reports[name] = {"passed": False, "failure": str(error).splitlines()[0]}
+                if name == "webkit" and "fakeaudiosink:" in os.environ.get("GST_PLUGIN_FEATURE_RANK", ""):
+                    reports[name].get("steps", {})["output_clock_source"] = "GStreamer fakeaudiosink"
                 print(name, json.dumps(reports[name], ensure_ascii=False), flush=True)
                 (args.report / "audio.json").write_text(
                     json.dumps(reports, ensure_ascii=False, indent=2), encoding="utf-8",

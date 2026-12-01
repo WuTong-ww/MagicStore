@@ -39,6 +39,15 @@ static func config_valid(data: Dictionary) -> bool:
 		return false
 	if data.shutdown_poll_frames != floor(float(data.shutdown_poll_frames)):
 		return false
+	var readiness: Variant = data.get("opening_stream_readiness")
+	if not readiness is Dictionary:
+		return false
+	for key: String in ["window_seconds", "minimum_rate", "maximum_rate", "timeout_seconds"]:
+		var value: Variant = readiness.get(key)
+		if not (value is int or value is float) or not is_finite(float(value)) or value <= 0:
+			return false
+	if readiness.minimum_rate > 1.0 or readiness.maximum_rate < 1.0 or readiness.timeout_seconds < readiness.window_seconds:
+		return false
 	if not data.get("silence_db") is float and not data.get("silence_db") is int:
 		return false
 	if not is_finite(float(data.silence_db)) or data.silence_db >= 0 or not str(data.get("settings_path", "")).begins_with("user://"):
@@ -229,17 +238,49 @@ func _start_opening_music(args: Array, epoch: int, path: String, stream: AudioSt
 	_opening_music_callback = null
 	var position := 0.0
 	var seconds := 0.0
+	var duration := stream.get_length()
 	if args.size() == 2 and typeof(args[0]) in [TYPE_INT, TYPE_FLOAT] and typeof(args[1]) in [TYPE_INT, TYPE_FLOAT]:
-		var duration := stream.get_length()
 		if is_finite(args[0]) and is_finite(args[1]) and args[1] > 0.0 and is_finite(duration) and duration > 0.0:
 			var elapsed := float(Time.get_ticks_usec() - sampled_at) / 1000000.0
 			position = fposmod(float(args[0]) + elapsed, duration)
 			seconds = float(args[1])
 	if seconds <= 0.0:
 		_dismiss_opening_music()
-	_fade_music_to(_play_music_voice(path, stream, position), epoch, seconds)
-	if seconds > 0.0:
-		_opening_music_bridge.acknowledgeHandoff()
+		_fade_music_to(_play_music_voice(path, stream), epoch)
+		return
+	var next := _play_music_voice(path, stream, position, true)
+	active_player = next
+	if not await _await_opening_stream(next, epoch, duration):
+		return
+	_fade_music_to(next, epoch, seconds)
+	_opening_music_bridge.acknowledgeHandoff()
+
+func _await_opening_stream(index: int, epoch: int, duration: float) -> bool:
+	var player: AudioStreamPlayer = music_players[index]
+	var generation := _voice_generations[index]
+	var readiness: Dictionary = config.opening_stream_readiness
+	var window_started := Time.get_ticks_usec()
+	var deadline := window_started + int(float(readiness.timeout_seconds) * 1000000.0)
+	var previous_position := player.get_playback_position()
+	# The Web stream playhead advances when the mixer supplies frames. Give the
+	# worklet time to receive them before fading out the browser source.
+	while not is_zero_approx(float(volumes.music)):
+		await get_tree().process_frame
+		if _shutting_down or epoch != _transition_epoch or generation != _voice_generations[index]:
+			return false
+		var now := Time.get_ticks_usec()
+		if now >= deadline:
+			break
+		var elapsed := float(now - window_started) / 1000000.0
+		if elapsed < float(readiness.window_seconds):
+			continue
+		var current_position := player.get_playback_position()
+		var rate := fposmod(current_position - previous_position, duration) / elapsed
+		if rate >= float(readiness.minimum_rate) and rate <= float(readiness.maximum_rate):
+			break
+		window_started = now
+		previous_position = current_position
+	return true
 
 func _dismiss_opening_music() -> void:
 	if _opening_music_bridge == null or _opening_music_dismissed:
@@ -248,13 +289,14 @@ func _dismiss_opening_music() -> void:
 	_opening_music_bridge.dismiss()
 	_opening_music_callback = null
 
-func _play_music_voice(path: String, stream: AudioStream, position: float = 0.0) -> int:
+func _play_music_voice(path: String, stream: AudioStream, position: float = 0.0, start_muted: bool = false) -> int:
 	var next := (active_player + 1) % music_players.size()
 	_release_music_voice(next)
 	var player: AudioStreamPlayer = music_players[next]
 	_voice_paths[next] = path
 	player.stream = stream
-	player.volume_db = float(config.silence_db)
+	if start_muted:
+		player.volume_linear = 0.0
 	player.play(position)
 	_remember_playback(player)
 	return next
@@ -274,6 +316,9 @@ func _fade_music_to(next: int, epoch: int, opening_seconds: float = 0.0) -> void
 			# Match the shell's linear ramp of the same recording.
 			fade.tween_property(player, "volume_linear", 1.0, seconds)
 		else:
+			# A route change can interrupt the opening before its linear fade starts.
+			if is_inf(player.volume_db):
+				player.volume_db = float(config.silence_db)
 			fade.tween_property(player,"volume_db",0.0 if index == next else float(config.silence_db),seconds)
 	var generations: Array[int] = _voice_generations.duplicate()
 	fade.finished.connect(_finish_music_fade.bind(epoch,generations),CONNECT_ONE_SHOT)
