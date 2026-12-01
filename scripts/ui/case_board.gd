@@ -504,7 +504,7 @@ func _card_clue_excerpt(text: String, font: Font, font_size: int, width: float, 
 	return "\n".join(lines)
 
 
-func refresh() -> void:
+func refresh(refresh_flow: bool = true) -> void:
 	if config.is_empty() or _pending:
 		return
 	public_view = public_view_getter.call() if public_view_getter.is_valid() else GameState.case_board_view()
@@ -544,8 +544,13 @@ func refresh() -> void:
 	if not guest_info.is_empty(): speech_label.text = guest_info+"\n\n"+speech_label.text
 	cards_row.visible = not _extra_open and not _method_open
 	_refresh_cards()
-	_refresh_slots()
-	_refresh_evidence()
+	# The question/card pages do not display the deduction book. Populate
+	# its rows when they become relevant, including a resumed deduction.
+	if not OS.has_feature("web") or phase == "deduction" or closed:
+		_refresh_slots()
+	# Keep newly earned material available for the question feedback flight.
+	if not OS.has_feature("web") or phase != "questions" or int(public_view.get("round",0)) > 0:
+		_refresh_evidence()
 	_refresh_questions()
 	_refresh_advice()
 	extra_button.visible = bool(public_view.get("can_extra_question",false)) and not closed
@@ -562,7 +567,7 @@ func refresh() -> void:
 			reaction_label.text += separator+separator.join(story_lines)
 	_set_busy(bool(host.busy) if is_instance_valid(host) else false)
 	_refresh_material_name()
-	if is_instance_valid(flow): flow.refresh()
+	if refresh_flow and is_instance_valid(flow): flow.refresh()
 
 func _blocking_prelude() -> Dictionary:
 	var value: Variant = public_view.get("prelude",{})
@@ -666,6 +671,7 @@ func _refresh_slots() -> void:
 		_slot_signatures[row.id] = signature
 		_clear(slot)
 		Materials.apply_panel(slot,"plain")
+		queue_units(slot)
 		var column := VBoxContainer.new()
 		column.name = "CaseSlotContent"
 		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -779,6 +785,11 @@ func _refresh_evidence_selection() -> void:
 	for token: Node in evidence_box.get_children():
 		if token is EvidenceToken:
 			token.set_pressed_no_signal(token.evidence_id == _selected_evidence)
+
+
+func queue_units(control: Control) -> void:
+	if is_instance_valid(host) and host.has_method("queue_case_units"):
+		host.queue_case_units(control)
 
 
 func _clear(node: Node) -> void:

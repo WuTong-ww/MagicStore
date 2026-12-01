@@ -254,15 +254,7 @@ func refresh() -> void:
 	if reaction_seen and echo.get("enabled",false): primary.text = str(echo.copy.revisit if echo.get("review_available",false) and not echo.get("revealed",false) else echo.copy.departure)
 	primary.disabled = not pending.is_empty() or board._pending or (is_instance_valid(board.host) and board.host.busy)
 	primary.set_meta("available",pending.is_empty())
-	Materials.apply_button(primary,"paper_tag" if primary.disabled else "wax")
-	if primary.disabled:
-		var gray := StyleBoxFlat.new()
-		gray.bg_color = Color(board.config.colors.disabled)
-		gray.set_corner_radius_all(int(board.config.layout.slot_padding))
-		gray.content_margin_left = float(board.config.flow.gap)
-		gray.content_margin_right = float(board.config.flow.gap)
-		primary.add_theme_stylebox_override("disabled",gray)
-		primary.add_theme_color_override("font_disabled_color",Color(board.config.colors.ink))
+	_apply_primary_style()
 	primary.modulate = Color.WHITE
 	reason.text = pending
 	reason.visible = not pending.is_empty()
@@ -279,7 +271,7 @@ func refresh() -> void:
 	page.visible = current in [0,4] or (current == 1 and view.get("phase") != "questions") or not utility_mode.is_empty()
 	var utility_rows: Array = view.get("extra_questions",[]) if utility_mode == "extra" else view.get("method_tools",[])
 	var signature := JSON.stringify([identity,current,view.get("closed",false),reaction_seen,selected_advice,view.get("advice",[]),view.get("review",[]),view.get("question_history",[]),view.get("followup",{}),prelude,utility_mode,utility_rows,echo])
-	if signature != _page_signature:
+	if page.visible and signature != _page_signature:
 		_page_signature = signature
 		if compact_layout.active: page_scroll.set_deferred("scroll_vertical",0)
 		board._clear(body)
@@ -397,8 +389,24 @@ func _save_tarot_intro(receipt: String, visit_id: String) -> void:
 		_tarot_intro_visible = true
 	refresh()
 
+func _apply_primary_style() -> void:
+	var disabled := int(primary.disabled)
+	if primary.get_meta("case_primary_disabled_style",-1) == disabled: return
+	primary.set_meta("case_primary_disabled_style",disabled)
+	Materials.apply_button(primary,"paper_tag" if primary.disabled else "wax")
+	if primary.disabled:
+		var gray := StyleBoxFlat.new()
+		gray.bg_color = Color(board.config.colors.disabled)
+		gray.set_corner_radius_all(int(board.config.layout.slot_padding))
+		gray.content_margin_left = float(board.config.flow.gap)
+		gray.content_margin_right = float(board.config.flow.gap)
+		primary.add_theme_stylebox_override("disabled",gray)
+		primary.add_theme_color_override("font_disabled_color",Color(board.config.colors.ink))
+	board.queue_units(primary)
+
 func _refresh_steps() -> void:
 	var compact: Dictionary = board.responsive_config.compact
+	var restyled := false
 	for index: int in range(steps.get_child_count()):
 		var button: Button = steps.get_child(index)
 		var label := str(board.config.flow.steps[index])
@@ -407,10 +415,17 @@ func _refresh_steps() -> void:
 		button.modulate = Color(board.config.colors.muted) if index > reached else Color.WHITE
 		button.set_meta("current_step",index == current)
 		button.set_meta("compact_step",compact_layout.active)
+		if compact_layout.active:
+			button.text = label if index == current else label.get_slice(" ",0)
+		else:
+			button.text = (str(board.config.flow.check)+" " if index < reached and not board.public_view.get("closed",false) else "")+label
+		var style_key := Vector2i(int(compact_layout.active),int(index == current))
+		if button.get_meta("case_step_style",Vector2i(-1,-1)) == style_key: continue
+		button.set_meta("case_step_style",style_key)
+		restyled = true
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER if compact_layout.active else Control.SIZE_FILL
 		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if compact_layout.active else Control.SIZE_EXPAND_FILL
 		if compact_layout.active:
-			button.text = label if index == current else label.get_slice(" ",0)
 			var style := StyleBoxFlat.new()
 			style.bg_color = Color(board.config.colors.seal if index == current else board.config.colors.paper)
 			style.set_corner_radius_all(int(compact.step_height/2.0))
@@ -428,12 +443,12 @@ func _refresh_steps() -> void:
 			button.add_theme_color_override("font_pressed_color",button.get_theme_color("font_color"))
 			Units.minimum(button,Vector2.ONE*float(compact.tap_target))
 		else:
-			button.text = (str(board.config.flow.check)+" " if index < reached and not board.public_view.get("closed",false) else "")+label
 			for state: String in ["font_color","font_hover_color","font_pressed_color"]:
 				button.remove_theme_color_override(state)
 			Units.minimum(button,Vector2(0,float(board.config.flow.button_height)))
 			Materials.apply_button(button,"wax" if index == current else "paper_tag")
-	if compact_layout.active: Units.ensure_tree(steps)
+		board.queue_units(button)
+	if restyled and compact_layout.active: Units.ensure_tree(steps)
 
 func _refresh_case_regions() -> void:
 	var utility_open: bool = board._extra_open or board._method_open

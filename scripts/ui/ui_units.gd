@@ -160,7 +160,16 @@ static func ensure_tree(root: Node) -> bool:
 	root.set_meta("ui_units_scaled_text",scaled_text)
 	return scaled_text.is_empty()
 
+static func ensure_control(node: Control) -> void:
+	_apply_node_units(node)
+
+
 static func _ensure_node(node: Node, scaled_text: Array[String]) -> void:
+	_apply_node_units(node,scaled_text)
+	for child: Node in node.get_children(): _ensure_node(child,scaled_text)
+
+
+static func _apply_node_units(node: Node, scaled_text: Variant = null) -> void:
 	if node is Control or node is Window:
 		var m := Metrics.measure(node)
 		if Metrics.valid(m):
@@ -177,8 +186,7 @@ static func _ensure_node(node: Node, scaled_text: Array[String]) -> void:
 					var original: Rect2 = node.get_meta(RECT_SOURCE)
 					node.position = original.position*_factor(m)
 					node.size = original.size*_factor(m)
-				if _text_control(node) and not _unit_ancestry(node): scaled_text.append(str(node.get_path()))
-	for child: Node in node.get_children(): _ensure_node(child,scaled_text)
+				if scaled_text != null and _text_control(node) and not _unit_ancestry(node): scaled_text.append(str(node.get_path()))
 
 static func _text_control(node: Control) -> bool:
 	return node is Label or node is RichTextLabel or node is BaseButton or node is LineEdit or node is TextEdit or node is SpinBox or node is ItemList or node is Tree or node is TabBar or node is ProgressBar

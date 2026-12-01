@@ -80,7 +80,7 @@ func _ready() -> void:
 		_detail = _active and "r4detail=1" in query
 		benchmark = "r4bench=1" in query and _active
 		if _active:
-			bridge.call("eval","(() => {const c=document.getElementById('canvas');if(!c||window.__r4InputInstalled)return;window.__r4InputInstalled=true;window.__r4Input=0;c.addEventListener('pointerup',()=>{window.__r4Input=performance.now();},true);c.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')window.__r4Input=performance.now();},true);})()",true)
+			bridge.call("eval","(() => {const c=document.getElementById('canvas');if(!c||window.__r4InputInstalled)return;window.__r4InputInstalled=true;window.__r4Input=0;const mark=()=>{window.__r4Input=performance.now();};c.addEventListener('pointerdown',mark,true);c.addEventListener('pointerup',mark,true);c.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')window.__r4Input=performance.now();},true);})()",true)
 	elif "--r4-perf" in OS.get_cmdline_user_args():
 		_active = true
 		_detail = "--r4-detail" in OS.get_cmdline_user_args()
