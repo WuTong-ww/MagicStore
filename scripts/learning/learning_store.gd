@@ -222,10 +222,21 @@ static func view(state: Dictionary, deck_catalog: Dictionary) -> Dictionary:
 	if b.is_empty() or not state.get("learning") is Dictionary: return {}
 	var rows := Progress.public_view(state.learning.progress,b.config)
 	for row: Dictionary in rows:
-		row["book_price"] = int(b.config.methods[row.method_id].book_price)
-		row["can_practice"] = str(state.active_visit_id).is_empty() and gate(state,row.method_id,b.config)
+		var method: Dictionary = b.config.methods[row.method_id]
+		var copy: Dictionary = b.config.ui.copy
+		var practice_block := ""
+		var late_gate := not Rules.advanced_allowed(state,row.method_id)
+		if not str(state.active_visit_id).is_empty():
+			practice_block = str(copy.active_visit)
+		elif late_gate:
+			practice_block = str(copy.late_gate)
+		elif not gate(state,row.method_id,b.config):
+			practice_block = String(copy.locked).format({"method":b.config.methods[method.prerequisite].title})
+		row["book_price"] = int(method.book_price)
+		row["can_practice"] = practice_block.is_empty()
+		row["practice_block_reason"] = practice_block
 		row["debug_origin"] = state.learning.provenance.debug_refs.has(row.method_id)
-		row["late_gate"] = not Rules.advanced_allowed(state,row.method_id)
+		row["late_gate"] = late_gate
 	var practice := {}
 	var active: Dictionary = state.learning.progress.fiction.runs.get(state.learning.active_run_id,{})
 	if not active.is_empty(): practice = Practice.public_view(active,b)

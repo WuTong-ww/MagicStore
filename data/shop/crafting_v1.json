@@ -783,6 +783,8 @@
       "invalid_config": "工坊资料暂不可用。",
       "invalid_draft": "操作记录不完整，请重新摆好这一炉。",
       "materials_low": "原料不足，这一炉没有开始。",
+      "feeding_finished": "研磨开始后，不能再投料或调整份数。",
+      "ingredients_full": "这一炉的投料已达上限。",
       "incomplete_grind": "还要再慢慢磨几圈。",
       "incomplete_fire": "火候还差一点，请继续。",
       "no_match": "这一炉还没成形。原料已经用掉，新的尝试会更有把握。",

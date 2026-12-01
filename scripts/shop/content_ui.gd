@@ -22,7 +22,7 @@ static func config_valid(data: Variant) -> bool:
 			return false
 	if data.layout.note_font < 14 or data.layout.body_font < 18 or data.layout.heading_font < data.layout.body_font or data.layout.quantity_width < 120 or data.layout.quantity_min != 1 or data.layout.quantity_max > 99 or data.layout.quantity_max < data.layout.quantity_min or data.layout.quantity_step != 1:
 		return false
-	var copy_fields := ["unavailable","workshop_intro","no_inspiration","inspiration_pending","known","register_demand","demand_text","demand_authorship","research","craft","base_variant","ingredients","ingredient","input_cost","partial_input_cost","quality","demand_heading","demand_shop","demand_advice","demand_statement","source_format","source_unknown","quality_unknown","item_unknown","quantity","source_details","batch_quality","record_time","weather","weather_unknown","gather_remaining","gather_window","gather_drops","gather_open","gather_closed","gather_weather_blocked","gather_action","use_self","use_current","use_waiting","use_sale_required","use_visit_required","use_waiting_required","use_heading","use_title","use_details","use_batches","use_batch","feedback_open","result_attribute","result_waiting","result_traffic","result_traffic_scheduled","result_option","result_clue","result_event","result_relationship","result_relationship_actual","result_feedback","result_other","owner_player","owner_guest","attribute_energy"]
+	var copy_fields := ["unavailable","workshop_intro","no_inspiration","inspiration_pending","known","register_demand","demand_text","demand_authorship","research","craft","base_variant","ingredients","ingredient","input_cost","partial_input_cost","quality","demand_heading","demand_shop","demand_advice","demand_statement","source_format","source_unknown","quality_unknown","item_unknown","quantity","source_details","batch_quality","record_time","weather","weather_unknown","gather_remaining","gather_window","gather_drops","gather_open","gather_closed","gather_active_visit","gather_site_closed","gather_weather_unknown","gather_site_exhausted","gather_energy_low","gather_not_enough_time","gather_weather_blocked","experiment_active_visit","experiment_unavailable","workshop_active_visit","workshop_funds_low","workshop_energy_low","workshop_time_low","workshop_materials_low","workshop_inspiration_needed","workshop_inspiration_ready","demand_visit_required","demand_product_available","demand_recorded","product_sale_visit_required","market_stock_low","market_reputation_low","market_book_registered","gather_scroll","gather_action","use_self","use_current","use_waiting","use_sale_required","use_visit_required","use_waiting_required","use_heading","use_title","use_details","use_batches","use_batch","feedback_open","result_attribute","result_waiting","result_traffic","result_traffic_scheduled","result_option","result_clue","result_event","result_relationship","result_relationship_actual","result_feedback","result_other","owner_player","owner_guest","attribute_energy"]
 	if not _keys(data.copy,copy_fields) or not data.copy.values().all(func(value: Variant) -> bool: return _text(value)):
 		return false
 	if not ["{start_day}","{start}","{end_day}","{end}"].all(func(field: String) -> bool: return data.copy.result_traffic_scheduled.contains(field)):
@@ -31,6 +31,19 @@ static func config_valid(data: Variant) -> bool:
 		if not data[key] is Dictionary or data[key].is_empty() or not data[key].keys().all(func(value: Variant) -> bool: return _text(value)) or not data[key].values().all(func(value: Variant) -> bool: return _text(value)):
 			return false
 	return _keys(data.weather_labels,["sunny","cloudy","rainy"]) and _keys(data.effect_labels,["attribute","option","event","patience","clue","relationship","traffic"]) and ["purchase","gather","gift_hidden"].all(func(key: String) -> bool: return data.source_labels.has(key))
+
+static func gather_hint(site: Dictionary, state: Dictionary, copy: Dictionary) -> String:
+	if state.get("open",false):
+		return str(copy.gather_open)
+	var key: String = {
+		"ACTIVE_VISIT":"gather_active_visit",
+		"SITE_CLOSED":"gather_site_closed",
+		"SITE_WEATHER_BLOCKED":"gather_weather_blocked" if state.get("weather_known",false) else "gather_weather_unknown",
+		"SITE_EXHAUSTED":"gather_site_exhausted",
+		"ENERGY_LOW":"gather_energy_low",
+		"NOT_ENOUGH_TIME":"gather_not_enough_time",
+	}.get(state.get("blocked_by",""),"gather_closed")
+	return String(copy[key]).format({"energy":site.energy})
 
 static func format_time(at: int) -> String:
 	return "%02d:%02d" % [floori(float(at%1440)/60.0),at%60]

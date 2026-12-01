@@ -14,6 +14,9 @@ class FollowupUiBoard extends Control:
 	var _pending := false
 	var sent := {}
 
+	func show_disabled_reason(_message: String) -> void:
+		pass
+
 	func _submit(action: String, values: Dictionary, action_id: String) -> void:
 		sent = {"action":action,"values":values,"id":action_id}
 		_pending = true
@@ -101,8 +104,10 @@ func _check_followup_ui() -> void:
 	var editor := flow.body.get_node("CaseFollowupInput") as LineEdit
 	var send := flow.body.get_node("CaseFollowupSubmit") as Button
 	_check(editor.max_length == 80 and send.disabled,"followup starts empty and the native input is limited to 80 characters")
+	_check(send.get_meta("disabled_reason","") == root.get_node("GameState").modelscope_copy().invalid_input,"empty follow-up explains why it cannot submit")
 	editor.text = "我想再问一句。"
 	editor.text_changed.emit(editor.text)
+	_check(not send.disabled and str(send.get_meta("disabled_reason","")).is_empty(),"valid text clears the disabled reason")
 	send.pressed.emit()
 	_check(board.sent.get("id") == "pending-followup" and board._pending,"followup waits for the controlled action boundary")
 	_check(flow._followup_waiting.visible and flow._followup_waiting_text.text == "……","pending follows the configured avatar hint")

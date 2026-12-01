@@ -298,7 +298,7 @@ static func handle(state: Dictionary, action: Dictionary, config: Dictionary = {
 		"receive_material_gift":
 			return _gift(state, action, data)
 		"gather_material":
-			return _gather(state, action, data)
+			return _gather(state, action, data, population_config)
 		"register_demand":
 			return _demand(state, action, data)
 		"research_recipe", "craft_item":
@@ -378,24 +378,30 @@ static func _gift(state: Dictionary, action: Dictionary, data: Dictionary) -> Di
 	_record(state, action, "gift", result)
 	return _ok("客人留下的原料已经收好。", result)
 
-static func _gather(state: Dictionary, action: Dictionary, data: Dictionary) -> Dictionary:
-	if not str(state.get("active_visit_id", "")).is_empty():
+static func _gather_block(state: Dictionary, site: Dictionary, remaining: int, weather: String, data: Dictionary) -> Dictionary:
+	if not str(state.get("active_visit_id","")).is_empty():
 		return _fail("ACTIVE_VISIT", "请先结束接待再外出采集。")
+	if site.has("allowed_weather") and weather not in site.allowed_weather:
+		return _fail("SITE_WEATHER_BLOCKED",_content_copy(data,"weather_blocked"))
+	var minute := int(state.clock_minutes) % 1440
+	if minute < int(site.opening) or minute + int(site.minutes) > int(site.closing):
+		return _fail("SITE_CLOSED", "采集点当前不可进入，或剩余开放时间不足。")
+	if remaining <= 0:
+		return _fail("SITE_EXHAUSTED", "今天的采集资源已用尽，明天会恢复。")
+	return _cost(state,int(site.minutes),int(site.energy),data.rules)
+
+static func _gather(state: Dictionary, action: Dictionary, data: Dictionary, population_config: Dictionary) -> Dictionary:
 	var site_id: Variant = action.get("site_id", "riverside")
 	if not site_id is String or not data.gather_sites.has(site_id):
+		if not str(state.get("active_visit_id","")).is_empty():
+			return _fail("ACTIVE_VISIT", "请先结束接待再外出采集。")
 		return _fail("INVALID_SITE", "采集地点不存在。")
 	var site: Dictionary = data.gather_sites[site_id]
-	var clock := int(state.clock_minutes)
-	var key := "%s_%d" % [site_id, floori(float(clock) / 1440.0)]
-	if site.has("allowed_weather"):
-		var weather: String = str(state.get("people",{}).get("days",{}).get(str(floori(float(clock)/1440.0)),{}).get("weather",""))
-		if weather.is_empty() or weather not in site.allowed_weather:
-			return _fail("SITE_WEATHER_BLOCKED",_content_copy(data,"weather_blocked"))
-	if clock % 1440 < int(site.opening) or clock % 1440 + int(site.minutes) > int(site.closing):
-		return _fail("SITE_CLOSED", "采集点当前不可进入，或剩余开放时间不足。")
-	if int(state.shop.gather_counts.get(key, 0)) >= int(site.daily_limit):
-		return _fail("SITE_EXHAUSTED", "今天的采集资源已用尽，明天会恢复。")
-	var blocked := _cost(state, int(site.minutes), int(site.energy), data.rules)
+	var day := floori(float(state.clock_minutes)/1440.0)
+	var key := "%s_%d" % [site_id,day]
+	var remaining := int(site.daily_limit)-int(state.shop.gather_counts.get(key,0))
+	var weather := Population.weather_for_day(state,day,population_config)
+	var blocked := _gather_block(state,site,remaining,weather,data)
 	if not blocked.is_empty():
 		return blocked
 	var drops: Dictionary = site.drops.duplicate(true)
@@ -865,7 +871,7 @@ static func _public_use(use: Dictionary) -> Dictionary:
 			component.result.erase("rel_id")
 	return result
 
-static func view(state: Dictionary, config: Dictionary = {}) -> Dictionary:
+static func view(state: Dictionary, config: Dictionary = {}, population_config: Dictionary = {}) -> Dictionary:
 	var data := config if not config.is_empty() else load_config()
 	if state.is_empty() or not state.has("shop"):
 		return {}
@@ -889,14 +895,14 @@ static func view(state: Dictionary, config: Dictionary = {}) -> Dictionary:
 	var gather_states := {}
 	var clock := int(state.clock_minutes)
 	var day := floori(float(clock)/1440.0)
-	var weather: String = str(state.get("people",{}).get("days",{}).get(str(day),{}).get("weather",""))
+	var weather := Population.weather_for_day(state,day,population_config)
 	for id: String in data.gather_sites:
 		var site: Dictionary = data.gather_sites[id]
 		var remaining := maxi(0,int(site.daily_limit)-int(state.shop.gather_counts.get("%s_%d" % [id,day],0)))
 		var allowed: bool = not site.has("allowed_weather") or (not weather.is_empty() and weather in site.allowed_weather)
-		var opened: bool = allowed and remaining > 0 and clock%1440 >= int(site.opening) and clock%1440+int(site.minutes) <= int(site.closing) and str(state.active_visit_id).is_empty() and _cost(state,int(site.minutes),int(site.energy),data.rules).is_empty()
-		gather_states[id] = {"open":opened,"weather_known":not weather.is_empty(),"weather_allowed":allowed,"weather_id":weather,"remaining":remaining}
-	return {"items":state.player.items.duplicate(true),"catalog":data.duplicate(true),"shop":work,"arrival_bonus":arrival_bonus(state),"recipe_states":recipe_states,"gather_states":gather_states}
+		var blocked := _gather_block(state,site,remaining,weather,data)
+		gather_states[id] = {"open":blocked.is_empty(),"blocked_by":blocked.get("error_code",""),"weather_known":not weather.is_empty(),"weather_allowed":allowed,"weather_id":weather,"remaining":remaining}
+	return {"items":state.player.items.duplicate(true),"catalog":data.duplicate(true),"shop":work,"arrival_bonus":arrival_bonus(state),"recipe_states":recipe_states,"gather_states":gather_states,"weather_id":weather}
 
 static func validate(state: Dictionary) -> String:
 	if not state.get("player") is Dictionary or not state.player.get("items") is Dictionary or not state.get("visits") is Array or not _integer(state.get("clock_minutes"), 0, MAX_VALUE):

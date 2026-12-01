@@ -433,6 +433,7 @@ func _build_shell() -> void:
 	notice_paper.name = "OperationFeedbackPaper"
 	notice_paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	notice_paper.z_index = int(responsive.title_z)-2
+	notice_paper.set_meta("default_z",notice_paper.z_index)
 	add_child(notice_paper)
 	var notice_margin := UI.margin(int(readability_config.horizontal_padding))
 	notice_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1302,6 +1303,10 @@ func show_notice(message: String) -> void:
 			notice_paper.hide()
 			return
 	if is_instance_valid(_notice_tween): _notice_tween.kill()
+	notice_paper.z_index = int(notice_paper.get_meta("default_z"))
+	var shop_drawer := screen.get_node_or_null("SceneControls") as ScreenDrawer if is_instance_valid(screen) else null
+	if shop_drawer != null and shop_drawer.expanded:
+		notice_paper.z_index = maxi(notice_paper.z_index,shop_drawer.panel.z_index+1)
 	notice.text = message
 	notice_paper.modulate.a = 1
 	notice_paper.show()
@@ -1389,7 +1394,11 @@ func open_craft(target_id: String = "") -> bool:
 		return false
 	if is_instance_valid(craft_window) and craft_window.visible: return false
 	var config := preload("res://scripts/shop/craft_config.gd").load_config(GameState.shop_view().get("catalog",{}))
-	if config.is_empty() or not GameState.active_visit().is_empty(): return false
+	if config.is_empty() or not GameState.active_visit().is_empty():
+		var copy: Dictionary = preload("res://scripts/shop/content_ui.gd").load_config().get("copy",{})
+		var key := "experiment_unavailable" if config.is_empty() else "experiment_active_visit"
+		show_notice(str(copy.get(key,"")))
+		return false
 	if not is_instance_valid(craft_window):
 		var design := Vector2(config.ui.layout.design_width,config.ui.layout.design_height)
 		craft_window = make_modal("CraftWindow",str(config.ui.copy.title),design)

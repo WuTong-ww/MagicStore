@@ -6,6 +6,8 @@ const Fonts = preload("res://scripts/ui/font_policy.gd")
 const Style = preload("res://scripts/ui/style_config.gd")
 const Materials = preload("res://scripts/ui/panel_materials.gd")
 const Units = preload("res://scripts/ui/ui_units.gd")
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
+const Responsive = preload("res://scripts/ui/responsive_config.gd")
 static var GOLD := Palette.PAPER_ACCENT
 static var MUTED := Palette.MUTED
 
@@ -45,6 +47,30 @@ static func button(text: String, callback: Callable, role: String = "secondary")
 			if audio != null:
 				audio.play_ui(str(node.get_meta("material_audio_key","click"))))
 	return node
+
+static func explain_disabled(button: Button, feedback: Callable) -> void:
+	button.gui_input.connect(func(event: InputEvent) -> void:
+		if not button.disabled or str(button.get_meta("disabled_reason","")).is_empty():
+			return
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			button.set_meta("disabled_press_origin",event.global_position)
+			return
+		if not event is InputEventMouse or not button.has_meta("disabled_press_origin"):
+			return
+		var started: Vector2 = button.get_meta("disabled_press_origin")
+		var scale: Vector2 = Metrics.measure(button).get("css_per_local_unit",Vector2.ONE)
+		var distance: float = ((event.global_position-started)*scale).length()
+		var threshold := float(Responsive.load_config().get("compact",{}).get("drag_threshold",0))
+		if distance > threshold:
+			button.remove_meta("disabled_press_origin")
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			button.remove_meta("disabled_press_origin")
+			if Rect2(Vector2.ZERO,button.size).has_point(event.position):
+				feedback.call(str(button.get_meta("disabled_reason"))))
+
+static func set_disabled_reason(button: Button, reason: String) -> void:
+	button.set_meta("disabled_reason",reason)
+	button.tooltip_text = reason
 
 static func panel(role: String = "paper", variant: String = "") -> PanelContainer:
 	var node := PanelContainer.new()

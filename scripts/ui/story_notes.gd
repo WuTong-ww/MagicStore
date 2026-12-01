@@ -134,7 +134,9 @@ func _refresh() -> void:
 		button.disabled = not row.unlocked
 		button.set_meta("note_id",row.id)
 		button.toggle_mode = true
-		button.tooltip_text = "" if row.unlocked else str(tab_config.get("locked_hint",config.copy.locked)).format({"title":unlock_titles.get(row.id,tab_config.get("unknown_case",""))})
+		if button.disabled:
+			UI.explain_disabled(button,_update_progress)
+			UI.set_disabled_reason(button,str(tab_config.get("locked_hint",config.copy.locked)).format({"title":unlock_titles.get(row.id,tab_config.get("unknown_case",""))}))
 		if not tab_config.is_empty():
 			Units.minimum(button,Vector2(config.layout.page_number_minimum_width,tab_config.height))
 			Units.font(button,"font_size",float(tab_config.font_size))
@@ -160,7 +162,6 @@ func _refresh() -> void:
 			dot.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 			dot.position = Units.vector(dot,Vector2(-float(tab_config.dot_inset),float(tab_config.dot_inset)))
 			dot.draw.connect(func(): dot.draw_circle(Vector2.ZERO,Units.local(dot,float(tab_config.dot_radius)),Color(tab_config.dot_color)))
-	progress_label.text = str(config.copy.progress).format({"count":_rows.filter(func(row: Dictionary) -> bool: return row.unlocked).size(),"total":int(config.note_count)})
 	ending_label.visible = bool(_ending.get("has_ending",false)) and _ending.get("text") is String and not str(_ending.text).is_empty()
 	ending_label.text = str(_ending.get("text","")) if ending_label.visible else ""
 	if ending_label.visible and _ending.get("status") == "complete" and _ending.get("title") is String and not str(_ending.title).is_empty():
@@ -170,7 +171,13 @@ func _refresh() -> void:
 		_selected_id = str(open[0].id) if not open.is_empty() else (str(_rows[0].id) if not _rows.is_empty() else "")
 	_render_page()
 
+func _update_progress(locked_reason: String = "") -> void:
+	progress_label.text = str(config.copy.progress).format({"count":_rows.filter(func(row: Dictionary) -> bool: return row.unlocked).size(),"total":int(config.note_count)})
+	if not locked_reason.is_empty():
+		progress_label.text += " · "+locked_reason
+
 func _render_page() -> void:
+	_update_progress()
 	for button: Button in page_buttons.get_children():
 		var selected: bool = str(button.get_meta("note_id","")) == _selected_id and not button.disabled
 		button.set_pressed_no_signal(selected)

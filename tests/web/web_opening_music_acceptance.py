@@ -81,6 +81,38 @@ def silence_runs(blocks, channel, rate):
     return [round(frames * 1000 / rate, 1) for frames in runs if frames * 1000 / rate >= MIN_GAP_MS]
 
 
+def pcm_window(capture, start, end, channel):
+    """Retain the quieter repeated stamp and treat unobserved samples as silent."""
+    rate = capture["rate"]
+    next_frame = round(start * rate)
+    stop = round(end * rate)
+    blocks = [block for block in capture["blocks"] if next_frame <= block[0] < stop]
+    assert blocks, "PCM probe did not sample the requested window"
+    timeline = []
+    repeated = 0
+    missing = 0
+    for raw in blocks:
+        frame, count = raw[:2]
+        block = [frame, min(count, stop - frame), *raw[2:]]
+        if timeline and block[:2] == timeline[-1][:2]:
+            repeated += 1
+            if block[channel] < timeline[-1][channel]:
+                timeline[-1] = block
+            continue
+        gap = frame - next_frame
+        assert gap >= 0, "PCM probe emitted overlapping frame ranges"
+        if gap:
+            timeline.append([next_frame, gap] + [0] * (len(block) - 2))
+            missing += gap
+        timeline.append(block)
+        next_frame = frame + block[1]
+    if next_frame < stop:
+        gap = stop - next_frame
+        timeline.append([next_frame, gap] + [0] * (len(timeline[-1]) - 2))
+        missing += gap
+    return timeline, {"repeated_blocks": repeated, "unobserved_frames": missing}
+
+
 def summarize(capture, candidate):
     marks = {stamp["label"]: stamp for stamp in capture["marks"]}
     rate = capture["rate"]
@@ -96,11 +128,17 @@ def summarize(capture, candidate):
             else:
                 grouped.append((start, end))
         runs = []
+        repeated = 0
+        unobserved = 0
+        channel = 2 if candidate else 5
         for start, end in grouped:
-            blocks = blocks_between(capture, start, end)
-            assert len(blocks) > 1 and blocks[-1][0] >= (end - 0.04) * rate
-            runs.extend(silence_runs(blocks, 2 if candidate else 5, rate))
+            blocks, coverage = pcm_window(capture, start, end, channel)
+            repeated += coverage["repeated_blocks"]
+            unobserved += coverage["unobserved_frames"]
+            runs.extend(silence_runs(blocks, channel, rate))
         results[prefix] = {
+            "probe_repeated_blocks": repeated,
+            "probe_unobserved_ms": round(unobserved * 1000 / rate, 3),
             "trusted_clicks": len(matching),
             "max_ui_frame_gap_ms": round(max(stamp.get("maxFrameGap", 0) for stamp in matching), 1),
             "dropouts_at_least_60ms": len(runs),
@@ -208,9 +246,11 @@ def run_gameplay(page, url, candidate, result):
     page.wait_for_function("""start => bgmQA.blocks.at(-1)?.[0] / bgmQA.context.sampleRate >= start + 1.3""",
                            arg=stress)
     stress_capture = recording(page)
-    stall = blocks_between(stress_capture, stress, stress + 1.25)
-    runs = silence_runs(stall, 2 if candidate else 5, stress_capture["rate"])
-    result["controlled_750ms_stall"] = {"dropouts_at_least_60ms": len(runs), "longest_dropout_ms": max(runs, default=0)}
+    channel = 2 if candidate else 5
+    stall, coverage = pcm_window(stress_capture, stress, stress + 1.25, channel)
+    runs = silence_runs(stall, channel, stress_capture["rate"])
+    result["controlled_750ms_stall"] = {"dropouts_at_least_60ms": len(runs),
+                                       "longest_dropout_ms": max(runs, default=0), **coverage}
     if candidate:
         result["track_starts"] = capture["starts"]
         result["gain_ramps"] = capture["ramps"]
@@ -218,8 +258,10 @@ def run_gameplay(page, url, candidate, result):
         title, shop = capture["starts"]
         assert abs(title["hertz"] - 220) < 12 and abs(shop["hertz"] - 331) < 12, capture["starts"]
         assert title["loop"] and shop["loop"], capture["starts"]
-        transition = blocks_between(capture, shop["when"] - 0.4, shop["when"] + 1.5)
-        assert not silence_runs(transition, 2, capture["rate"]), "Audible gap during scene change"
+        transition, coverage = pcm_window(capture, shop["when"] - 0.4, shop["when"] + 1.5, 2)
+        coverage["unobserved_ms"] = round(coverage.pop("unobserved_frames") * 1000 / capture["rate"], 3)
+        result["transition_coverage"] = coverage
+        assert not silence_runs(transition, 2, capture["rate"]), "Audible or unobserved gap during scene change"
         for voice, target, seconds in [(title, 1, 1), (title, 0, 1.5), (shop, 1, 1.5)]:
             assert any(r["id"] == voice["gain"] and r["value"] == target
                        and abs(r["end"] - r["now"] - seconds) < 0.06 for r in capture["ramps"]), capture["ramps"]

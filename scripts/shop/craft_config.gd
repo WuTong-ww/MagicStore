@@ -23,7 +23,7 @@ static func _normalize(value: Variant) -> Variant:
 	return value
 
 const ROOT_FIELDS := ["version","status","ruleset_id","quality_policy","debug_one_click","limits","potency","grind","fire","quality","economy","experiment","effect_policy","materials","targets","ui"]
-const COPY_FIELDS := ["title","loading","grinding","heating","calm","alert","warm","cool","ingredient_count","quantity","start","hold_grind","spill","hold_fire","inspiration_hint","experiment","unknown","finalize","cancel","saving","saved","discovered","invalid_config","invalid_draft","materials_low","incomplete_grind","incomplete_fire","no_match","stale","retry","debug","reset","feed_hint","known","ready","cost","selected","no_ingredients","fire_status","grind_status","completed","close"]
+const COPY_FIELDS := ["title","loading","grinding","heating","calm","alert","warm","cool","ingredient_count","quantity","start","hold_grind","spill","hold_fire","inspiration_hint","experiment","unknown","finalize","cancel","saving","saved","discovered","invalid_config","invalid_draft","materials_low","feeding_finished","ingredients_full","incomplete_grind","incomplete_fire","no_match","stale","retry","debug","reset","feed_hint","known","ready","cost","selected","no_ingredients","fire_status","grind_status","completed","close"]
 
 static func keys(value: Variant, names: Array) -> bool:
 	return value is Dictionary and value.size() == names.size() and names.all(func(key: String) -> bool: return value.has(key))

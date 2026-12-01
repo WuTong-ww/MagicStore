@@ -246,15 +246,22 @@ func _workshop(view: Dictionary) -> void:
 	var copy: Dictionary = content_settings.copy
 	text(copy.workshop_intro,int(content_settings.layout.body_font))
 	var craft_config := preload("res://scripts/shop/craft_config.gd").load_config(view.catalog)
+	var snapshot: Dictionary = GameState.player_snapshot()
+	var active: Dictionary = GameState.active_visit()
 	if not craft_config.is_empty():
 		var experiment := UI.button(craft_config.ui.copy.experiment,func(): host.open_craft())
 		experiment.name = "CraftExperiment"
-		experiment.disabled = not GameState.active_visit().is_empty()
 		body.add_child(experiment)
+		experiment.disabled = not active.is_empty()
+		if experiment.disabled:
+			_explain_disabled(experiment,str(copy.experiment_active_visit))
+			var reason := UI.label(copy.experiment_active_visit,int(content_settings.layout.note_font))
+			reason.name = "CraftExperimentRestriction"
+			body.add_child(reason)
 	for id: String in view.catalog.recipes:
 		var base: Dictionary = view.catalog.recipes[id]
 		var state: Dictionary = view.get("recipe_states",{}).get(id,{})
-		var row := _item_row(base.output,base.name)
+		var row := _item_row(base.output,base.name,false)
 		row.name = "RecipeActions_"+id
 		if state.get("known",false):
 			var selector := CardChoice.new()
@@ -279,31 +286,43 @@ func _workshop(view: Dictionary) -> void:
 			var recipe := ContentUI.selected_recipe(view.catalog,id,selected_id)
 			var params := {"recipe_id":id}
 			if not selected_id.is_empty(): params["variant_id"] = selected_id
+			var craft_hint := _recipe_hint(view,recipe,snapshot,active,false)
 			var craft: Button
 			if view.catalog.get("debug_one_click",false):
-				craft = _content_action(String(copy.craft).format({"minutes":recipe.minutes,"energy":recipe.energy}),"craft_item",params,_can_craft(view,recipe))
+				craft = _content_action(String(copy.craft).format({"minutes":recipe.minutes,"energy":recipe.energy}),"craft_item",params,craft_hint.is_empty())
 			else:
 				craft = UI.button(String(copy.craft).format({"minutes":recipe.minutes,"energy":recipe.energy}),func(): host.open_craft(selected_id if not selected_id.is_empty() else id),"primary")
-				craft.disabled = not _can_craft(view,recipe)
+				craft.disabled = not craft_hint.is_empty()
 				craft.set_meta("action_kind","craft_open")
 				craft.set_meta("action_params",params.duplicate(true))
 			craft.name = "CraftRecipe_"+id
 			row.add_child(craft)
+			_button_reason(row,craft,craft_hint)
 			_row_text(row,copy.known,int(content_settings.layout.note_font))
 			_recipe_information(view,recipe,row)
 		else:
-			_row_text(row,copy.inspiration_pending if state.get("inspired",false) else copy.no_inspiration,int(content_settings.layout.body_font))
+			_row_text(row,(copy.inspiration_pending if not active.is_empty() else copy.workshop_inspiration_ready) if state.get("inspired",false) else copy.no_inspiration,int(content_settings.layout.body_font))
 			_recipe_information(view,base,row)
 			var tags: Array = base.get("need_tags",[]).duplicate()
 			var needs: Array = tags.map(func(tag: String) -> String: return str(view.catalog.need_tags[tag]))
 			var record: String = String(copy.demand_text).format({"item":view.catalog.items[base.output].name,"needs":"、".join(needs)})
-			var can_record: bool = not GameState.active_visit().is_empty() and int(view.items.get(base.output,0)) <= 0
-			var demand := _content_action(copy.register_demand,"register_demand",{"recipe_id":id,"need_tags":tags,"text":record},can_record)
+			var demand_hint := ""
+			if active.is_empty():
+				demand_hint = str(copy.demand_visit_required)
+			elif int(view.items.get(base.output,0)) > 0:
+				demand_hint = str(copy.demand_product_available)
+			elif view.shop.demands.has("demand_%s_%s" % [active.visit_id,id]):
+				demand_hint = str(copy.demand_recorded)
+			var demand := _content_action(copy.register_demand,"register_demand",{"recipe_id":id,"need_tags":tags,"text":record},demand_hint.is_empty())
 			demand.name = "RegisterDemand_"+id
 			row.add_child(demand)
+			_button_reason(row,demand,demand_hint)
 			var research := _content_action(String(copy.research).format({"coins":base.coins,"minutes":base.research_minutes,"energy":base.research_energy}),"research_recipe",{"recipe_id":id},state.get("researchable",false))
 			research.name = "ResearchRecipe_"+id
 			row.add_child(research)
+			if research.disabled:
+				var hint := _recipe_hint(view,base,snapshot,active,true) if state.get("inspired",false) else str(copy.workshop_inspiration_needed)
+				_button_reason(row,research,hint)
 	text(copy.demand_heading,int(content_settings.layout.heading_font))
 	text(copy.demand_authorship,int(content_settings.layout.note_font))
 	for demand: Dictionary in view.shop.demands.values():
@@ -324,6 +343,9 @@ func _market(view: Dictionary) -> void:
 			var book_button := UI.button(String(learning.copy.buy_book_short).format({"coins":course.book_price}),func(): await host.run_learning_action("purchase_method_book",{"method_id":course.method_id}))
 			book_button.name = "MarketBook_"+str(course.method_id)
 			book_button.disabled = course.book_registered or course.mastered
+			if book_button.disabled:
+				book_button.text = learning.copy.mastered if course.mastered else content_settings.copy.market_book_registered
+				_explain_disabled(book_button,book_button.text)
 			book_row.add_child(book_button)
 		body.add_child(UI.button(learning.copy.title,func(): host.open_learning()))
 		body.add_child(UI.Materials.make_divider())
@@ -375,7 +397,7 @@ func _market(view: Dictionary) -> void:
 			buy_button.set_meta("trade_kind", "buy")
 			if int(view.shop.reputation) < int(item.get("requires_reputation", 0)):
 				buy_button.disabled = true
-				buy_button.tooltip_text = "需要口碑 %d" % int(item.requires_reputation)
+				_explain_disabled(buy_button,String(content_settings.copy.market_reputation_low).format({"reputation":item.requires_reputation}))
 			market_action_buttons.append(buy_button)
 			row.add_child(buy_button)
 		else:
@@ -383,9 +405,13 @@ func _market(view: Dictionary) -> void:
 			sell_button.name = "SellMaterial_"+id
 			sell_button.set_meta("item_id", id)
 			sell_button.set_meta("trade_kind", "sell")
-			sell_button.disabled = stock < market_quantity
 			market_action_buttons.append(sell_button)
 			row.add_child(sell_button)
+			var hint := UI.label("",int(content_settings.layout.note_font))
+			row.add_child(hint)
+			sell_button.set_meta("stock_hint",hint)
+			_explain_disabled(sell_button,"")
+			_update_stock_hint(sell_button,stock)
 		if item.has("requires_reputation"):
 			text("%s · 解锁口碑 %d" % [item.name, int(item.requires_reputation)], 14)
 	if market_mode == "buy":
@@ -404,17 +430,28 @@ func _update_market_action_buttons() -> void:
 			trade_button.text = "购买一份" if market_quantity == 1 else "购买 ×%d" % market_quantity
 		else:
 			trade_button.text = "出售 ×%d" % market_quantity
-			trade_button.disabled = int(stock_view.get(item_id, 0)) < market_quantity
+			_update_stock_hint(trade_button,int(stock_view.get(item_id,0)))
 		trade_button.set_meta("action_params",{"item_id":item_id,"quantity":market_quantity})
 
+func _update_stock_hint(control: Button, stock: int) -> void:
+	var hint := control.get_meta("stock_hint") as Label
+	control.disabled = stock < market_quantity
+	hint.text = String(content_settings.copy.market_stock_low).format({"stock":stock,"quantity":market_quantity})
+	hint.visible = control.disabled
+	UI.set_disabled_reason(control,hint.text if control.disabled else "")
+
 func _gathering(view: Dictionary) -> void:
-	text("选择一个采集点。不同地点的材料、耗时和每日次数独立计算。")
 	var copy: Dictionary = content_settings.copy
+	text(copy.gather_scroll,int(content_settings.layout.note_font))
+	var site_states: Dictionary = view.get("gather_states",{})
+	var weather_id := str(view.get("weather_id",""))
+	var weather: String = str(content_settings.weather_labels.get(weather_id,copy.weather_unknown))
+	text(String(copy.weather).format({"weather":weather}) if not weather_id.is_empty() else copy.weather_unknown,int(content_settings.layout.body_font))
 	var site_ids: Array = view.catalog.gather_sites.keys()
 	site_ids.sort()
 	for id: String in site_ids:
 		var site: Dictionary = view.catalog.gather_sites[id]
-		var state: Dictionary = view.get("gather_states",{}).get(id,{})
+		var state: Dictionary = site_states.get(id,{})
 		var drops: PackedStringArray = []
 		for item_id: String in site.drops:
 			drops.append("%s ×%d" % [view.catalog.items[item_id].name, int(site.drops[item_id])])
@@ -424,26 +461,34 @@ func _gathering(view: Dictionary) -> void:
 		panel.add_child(column)
 		column.add_child(UI.label(site.name,int(content_settings.layout.heading_font),UI.GOLD))
 		column.add_child(UI.label(String(copy.gather_drops).format({"materials":"、".join(drops)}),int(content_settings.layout.note_font)))
-		var weather: String = str(content_settings.weather_labels.get(state.get("weather_id",""),copy.weather_unknown))
-		column.add_child(UI.label(String(copy.weather).format({"weather":weather}) if state.get("weather_known",false) else copy.weather_unknown,int(content_settings.layout.body_font)))
 		column.add_child(UI.label(String(copy.gather_remaining).format({"remaining":state.get("remaining",0)}),int(content_settings.layout.note_font)))
 		column.add_child(UI.label(String(copy.gather_window).format({"start":ContentUI.format_time(int(site.opening)),"end":ContentUI.format_time(int(site.closing)),"minutes":site.minutes,"energy":site.energy}),int(content_settings.layout.note_font),UI.MUTED))
-		column.add_child(UI.label(copy.gather_open if state.get("open",false) else (copy.gather_weather_blocked if not state.get("weather_allowed",true) else copy.gather_closed),int(content_settings.layout.note_font)))
+		var hint := ContentUI.gather_hint(site,state,copy)
+		var reason := UI.label(hint,int(content_settings.layout.note_font))
+		reason.name = "GatherRestriction_"+id
+		column.add_child(reason)
 		var gather := _content_action(String(copy.gather_action).format({"site":site.name}),"gather_material",{"site_id":id},state.get("open",false))
 		gather.name = "GatherSite_"+id
+		if not state.get("open",false):
+			_explain_disabled(gather,hint)
 		column.add_child(gather)
+		# Give the last button clearance at the scrollbar's rounded end position.
+		var bottom := Control.new()
+		bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		Units.minimum(bottom,Vector2(0,int(content_settings.layout.gap)))
+		column.add_child(bottom)
 
 func _item_texture(id: String, small: bool = true) -> Texture2D:
 	return ItemArt.texture_for(visuals,id,small)
 
-func _item_row(id: String, label: String) -> VBoxContainer:
+func _item_row(id: String, label: String, show_purposes: bool = true) -> VBoxContainer:
 	var group := VBoxContainer.new()
 	group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(group)
 	var information := HBoxContainer.new()
 	group.add_child(information)
 	var item: Dictionary = GameState.shop_view().get("catalog",{}).get("items",{}).get(id,{})
-	var icon := ItemArt.icon_control(visuals,id,item.get("purposes",[]))
+	var icon := ItemArt.icon_control(visuals,id,item.get("purposes",[]) if show_purposes else [])
 	information.add_child(icon)
 	var line := UI.label(label,20)
 	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -469,6 +514,8 @@ func _inventory_item_actions(view: Dictionary, id: String) -> void:
 	elif item.get("kind") == "product":
 		var sell := _content_action("出售给当前来客","sell_product",{"item_id":id},not GameState.active_visit().is_empty())
 		row.add_child(sell)
+		if sell.disabled:
+			_button_reason(row,sell,str(content_settings.copy.product_sale_visit_required))
 		var actions: Array = _use_actions(view,id).filter(func(action: Dictionary) -> bool: return action.target != "sale")
 		_add_use_actions(row,actions,id)
 		if actions.is_empty():
@@ -488,14 +535,40 @@ func _recipe_information(view: Dictionary, recipe: Dictionary, row: BoxContainer
 	var quality: String = str(view.catalog.get("quality_levels",{}).get(recipe.get("quality","standard"),{}).get("label",content_settings.copy.quality_unknown))
 	_row_text(row,String(content_settings.copy.quality).format({"quality":quality}),int(content_settings.layout.note_font))
 
-func _can_craft(view: Dictionary, recipe: Dictionary) -> bool:
-	var snapshot: Dictionary = GameState.player_snapshot()
-	if not GameState.active_visit().is_empty() or int(snapshot.get("player",{}).get("energy",0)) < int(recipe.get("energy",0)):
-		return false
-	var closing: int = int(view.catalog.get("rules",{}).get("closing_minute",0))
-	if int(snapshot.get("clock_minutes",0))%1440+int(recipe.get("minutes",0)) > closing:
-		return false
-	return recipe.get("ingredients",{}).keys().all(func(id: String) -> bool: return int(view.items.get(id,0)) >= int(recipe.ingredients[id]))
+func _recipe_hint(view: Dictionary, recipe: Dictionary, snapshot: Dictionary, active: Dictionary, research: bool) -> String:
+	var copy: Dictionary = content_settings.copy
+	if not active.is_empty():
+		return str(copy.workshop_active_visit)
+	if research and int(snapshot.player.coins) < int(recipe.coins):
+		return String(copy.workshop_funds_low).format({"coins":recipe.coins})
+	var energy := int(recipe.research_energy if research else recipe.energy)
+	if int(snapshot.player.energy) < energy:
+		return String(copy.workshop_energy_low).format({"energy":energy})
+	var minutes := int(recipe.research_minutes if research else recipe.minutes)
+	if int(snapshot.clock_minutes)%1440+minutes > int(view.catalog.rules.closing_minute):
+		return str(copy.workshop_time_low)
+	if not research:
+		var shortages: PackedStringArray = []
+		for id: String in recipe.ingredients:
+			var missing := int(recipe.ingredients[id])-int(view.items.get(id,0))
+			if missing > 0:
+				shortages.append("%s ×%d" % [view.catalog.items[id].name,missing])
+		if not shortages.is_empty():
+			return String(copy.workshop_materials_low).format({"materials":"、".join(shortages)})
+	return ""
+
+func _button_reason(row: BoxContainer, control: Button, hint: String) -> void:
+	if hint.is_empty():
+		return
+	_explain_disabled(control,hint)
+	_row_text(row,hint,int(content_settings.layout.note_font))
+
+func _explain_disabled(control: Button, hint: String) -> void:
+	UI.set_disabled_reason(control,hint)
+	UI.explain_disabled(control,func(message: String):
+		if is_instance_valid(host) and host.has_method("show_notice"):
+			host.show_notice(message))
+
 
 func _content_action(label: String, kind: String, params: Dictionary, enabled: bool = true) -> Button:
 	var control := Button.new()

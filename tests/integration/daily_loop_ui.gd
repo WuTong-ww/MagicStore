@@ -48,6 +48,15 @@ func run() -> void:
 	var letters: Button = main.screen.find_child("ReadMorningLetters",true,false)
 	check(letters != null and letters.visible and not letters.disabled,"morning letter action is available")
 	check(main.screen.begin_button.disabled,"morning cannot start reception before reading letters")
+	var morning_drawer: Control = main.screen.drawer
+	var morning_expanded: bool = morning_drawer.expanded
+	morning_drawer.set_expanded(false,false)
+	var consultation_entry: Button = main.screen.scene_visual.get_node("Hotspot_consultation")
+	consultation_entry.pressed.emit()
+	await settle()
+	check_front_notification("晨信","consultation hotspot explains what to do before opening")
+	check(game.daily_loop_view().phase == "morning","consultation hotspot does not start a visit before morning letters")
+	morning_drawer.set_expanded(morning_expanded,false)
 	await capture_sizes("morning")
 	if letters == null:
 		await finish()
@@ -63,6 +72,8 @@ func run() -> void:
 	check(game.daily_loop_view().phase == "reception" and not main.screen.begin_button.disabled,"reading saved letters unlocks the next customer")
 	check(not letters.visible,"committed reading removes the morning action")
 	var total := int(game.daily_loop_view().total)
+	resize_viewport(SIZES[0])
+	await check_closing_blocked(str(total)+" 位","before the first visit")
 	for index: int in range(total):
 		before = game.snapshot()
 		if index == 0:
@@ -73,11 +84,24 @@ func run() -> void:
 		main.screen.begin_button.pressed.emit()
 		await settle()
 		check(main.current_screen == "consultation" and not game.active_visit().is_empty(),"next customer immediately opens a real consultation / "+str(index))
+		if index == 0:
+			await main.show_screen("front")
+			await check_closing_blocked("结束当前接待","during the first visit")
+			var study: Button = main.screen.study_button
+			check(study.is_visible_in_tree() and not study.disabled,"front study accepts a click while a visit is active")
+			if not study.disabled: study.pressed.emit()
+			await settle()
+			var study_hint := main.screen.find_child("FrontActionHint",true,false) as Label
+			check(is_instance_valid(study_hint) and study_hint.is_visible_in_tree() and study_hint.text.contains("当前接待"),"front study explains why it must wait")
+			check(game.active_visit().get("npc_id","") == "npc_lin","trying to study keeps the current visit active")
+			await main.show_screen("consultation")
+			await settle()
 		check((await main.run_action("end_visit")).get("success",false),"real consultation ends / "+str(index))
 		await settle()
 		check(main.current_screen == "front" and int(game.daily_loop_view().completed) == index+1,"front reflects only committed reception progress / "+str(index))
 		if index == 0:
 			check(not main.screen.begin_button.disabled,"first completion immediately offers the next customer")
+			await check_closing_blocked(str(total-1)+" 位","with some visits still waiting")
 			await capture_sizes("served")
 	check(main.screen.begin_button.disabled and not main.screen.next_button.disabled,"all customers served enables closing instead of more admissions")
 	before = game.snapshot()
@@ -94,11 +118,42 @@ func run() -> void:
 	check(monologue != null and monologue.visible and not monologue.text.is_empty(),"night summary includes the shopkeeper's saved monologue")
 	check(main.screen.scene_visual.current_period == "night","closing shows the actual saved night storefront")
 	await capture_sizes("closing")
+	var night: Dictionary = game.snapshot()
+	check((await main.run_action("load_game",{"save_id":night.save_id})).get("success",false),"reload the committed night checkpoint")
+	await settle()
+	check(game.snapshot() == night and game.daily_loop_view().phase == "closing","reload keeps the completed roster and night summary")
 	main.screen.next_button.pressed.emit()
 	await settle()
 	check(game.daily_loop_view().phase == "morning" and int(game.daily_loop_view().day) == 2,"next day returns to morning letters")
 	check(int(game.player_snapshot().player.energy) == 100,"next-day controls show the restored daily energy")
+	main.screen.daily_read_button.pressed.emit()
+	await settle()
+	var next_view: Dictionary = game.daily_loop_view()
+	check(next_view.phase == "reception" and not next_view.letters.is_empty() and not next_view.next_guest.is_empty(),"next day still reveals letters and offers its first guest")
 	await finish()
+
+func check_closing_blocked(text: String, scenario: String) -> void:
+	main.screen.drawer.set_expanded(true,false)
+	await settle()
+	var button: Button = main.screen.next_button
+	var before: Dictionary = game.snapshot()
+	check(button.is_visible_in_tree() and not button.disabled,"closing accepts a click / "+scenario)
+	var point := button.get_global_rect().get_center()
+	for pressed: bool in [true,false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		event.position = point
+		event.pressed = pressed
+		root.push_input(event,true)
+	await settle()
+	var hint := main.screen.find_child("CloseShopHint",true,false) as Label
+	check(is_instance_valid(hint) and hint.is_visible_in_tree() and hint.text.contains(text),"closing explains what to do / "+scenario)
+	check(game.snapshot() == before and game.daily_loop_view().phase == "reception","blocked closing leaves the roster and save untouched / "+scenario)
+
+func check_front_notification(text: String, label: String) -> void:
+	var drawer: Control = main.screen.drawer
+	check(drawer.notification_panel.is_visible_in_tree() and drawer.notification_label.text.contains(text),label)
 
 func capture_sizes(phase: String) -> void:
 	var before: Dictionary = game.snapshot()

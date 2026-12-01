@@ -69,6 +69,7 @@ func _ready() -> void:
 	step_band.add_child(steps)
 	for index: int in range(board.config.flow.steps.size()):
 		var button := UI.button(str(board.config.flow.steps[index]),func(): navigate(index))
+		UI.explain_disabled(button,board.show_disabled_reason)
 		button.name = "CaseFlowStep_"+str(index)
 		Units.minimum(button,Vector2(0,float(board.config.flow.button_height)))
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -305,6 +306,8 @@ func refresh() -> void:
 				var action := "case_extra_question" if utility_mode == "extra" else str(row.action)
 				var values: Dictionary = {"question_id":row.id} if utility_mode == "extra" else row.params
 				var button := UI.button(str(row.get("text","")),func(): await board._submit(action,values))
+				UI.explain_disabled(button,board.show_disabled_reason)
+				UI.set_disabled_reason(button,str(row.get("reason","")))
 				button.name = ("CaseExtraChoice_" if utility_mode == "extra" else "CaseMethodChoice_")+str(body.get_child_count())
 				button.set_meta("available",bool(row.get("enabled",true)))
 				button.disabled = board._pending or not row.get("enabled",true)
@@ -319,6 +322,8 @@ func refresh() -> void:
 				body.add_child(UI.label(str(prelude.get("text","")),int(board.config.flow.font_size)))
 				for row: Dictionary in prelude.get("options",[]):
 					var button := UI.button(str(row.get("text","")),func(): await board._submit("story_choice",{"choice_id":row.id}))
+					UI.explain_disabled(button,board.show_disabled_reason)
+					UI.set_disabled_reason(button,str(row.get("reason","")))
 					button.name = "CasePreludeChoice_"+str(body.get_child_count())
 					button.set_meta("choice_id",str(row.id))
 					button.set_meta("available",bool(row.get("enabled",true)))
@@ -361,6 +366,8 @@ func refresh() -> void:
 						selected_advice = str(row.id)
 						refresh())
 					button.name = "CaseAdvicePaper_"+str(advice_grid.get_child_count())
+					UI.explain_disabled(button,board.show_disabled_reason)
+					UI.set_disabled_reason(button,str(row.get("reason","")))
 					button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 					button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 					Units.minimum(button,Vector2(0,float(board.config.flow.advice_height)))
@@ -435,6 +442,8 @@ func _refresh_steps() -> void:
 		var button: Button = steps.get_child(index)
 		var label := str(board.config.flow.steps[index])
 		button.disabled = index > reached or board._pending
+		var reason_key := "step_locked" if index > reached else ""
+		UI.set_disabled_reason(button,str(board.config.flow.get(reason_key,"")))
 		button.set_meta("available",index <= reached)
 		button.modulate = Color(board.config.colors.muted) if index > reached else Color.WHITE
 		button.set_meta("current_step",index == current)
@@ -605,14 +614,17 @@ func _build_ai_followup(view: Dictionary) -> void:
 		if is_instance_valid(editor) and editor.is_inside_tree():
 			editor.editable = true
 	var send := UI.button(str(words.followup),submit)
+	UI.explain_disabled(send,board.show_disabled_reason)
 	send.name = "CaseFollowupSubmit"
 	send.disabled = true
 	send.set_meta("available",false)
+	UI.set_disabled_reason(send,str(words.invalid_input))
 	Units.font(send,"font_size",float(board.config.flow.font_size))
 	body.add_child(send)
 	var update_send := func(value: String) -> void:
 		send.set_meta("available",not value.strip_edges().is_empty())
 		send.disabled = not send.get_meta("available")
+		UI.set_disabled_reason(send,str(words.invalid_input) if send.disabled else "")
 	editor.text_changed.connect(update_send)
 	editor.text_submitted.connect(func(_value: String) -> void: submit.call())
 	_mount_followup_input(editor,update_send,submit)

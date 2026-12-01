@@ -876,12 +876,27 @@ static func _natural_arrival(people: Dictionary, config: Dictionary, rng: Random
 		"referrer_npc_id": "", "case_id": "", "visit_id": ""}
 	return id
 
+static func weather_for_day(state: Dictionary, day: int, config: Dictionary = {}) -> String:
+	var story_weather := str(state.get("story",{}).get("days",{}).get(str(day),{}).get("weather_id",""))
+	if not story_weather.is_empty():
+		return story_weather
+	var people: Dictionary = state.get("people",{})
+	var recorded := str(people.get("days",{}).get(str(day),{}).get("weather",""))
+	if not recorded.is_empty() or state.get("daily_loop",{}).get("mode") != "sequential" or not people.has("seed"):
+		return recorded
+	var population := config if not config.is_empty() else load_config()
+	var choices: Array = population.get("arrival",{}).get("weather",[])
+	return str(_weighted(choices,_day_random(people,day)).id) if not choices.is_empty() else ""
+
+static func _day_random(people: Dictionary, day: int) -> RandomNumberGenerator:
+	return _random(int(people.seed) + day * 104729)
+
 static func plan_day(people: Dictionary, config: Dictionary, day: int, reputation: int = 0, forced_count: int = -1, experience: int = 0, traffic_bonus: float = 0.0, context: Dictionary = {}) -> void:
 	var key := str(day)
 	if people.days.has(key) or day < floori(float(people.clock) / 1440.0):
 		return
 	people["arrival_limit_per_day"] = _daily_limit(people,config)
-	var rng := _random(int(people.seed) + day * 104729)
+	var rng := _day_random(people,day)
 	var rules: Dictionary = config.arrival
 	var weather := _weighted(rules.weather, rng)
 	var coefficients: Dictionary = rules.expectation

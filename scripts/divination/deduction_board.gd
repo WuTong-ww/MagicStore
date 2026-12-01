@@ -256,7 +256,9 @@ static func public_view(state: Dictionary, visit: Dictionary, case: Dictionary, 
 	for round_questions: Array in definition.questions:
 		for question: Dictionary in round_questions:
 			var known := _familiarity(state,visit) >= int(question.requires_familiarity)
-			var row := {"id":question.id,"text":question.text,"enabled":not closed and known and question.id not in board.questions_asked,"reason":"" if known else rules.copy.familiarity_required}
+			var asked: bool = question.id in board.questions_asked
+			var reason := str(rules.copy.question_asked if asked else ("" if known else rules.copy.familiarity_required))
+			var row := {"id":question.id,"text":question.text,"enabled":not closed and known and not asked,"reason":reason}
 			if board.phase == "questions" and question in definition.questions[int(board.round)]:
 				view.questions.append(row.duplicate(true))
 			if question.id not in board.questions_asked:
@@ -267,8 +269,19 @@ static func public_view(state: Dictionary, visit: Dictionary, case: Dictionary, 
 	for row: Dictionary in board.tool_clues:
 		view.evidence.append({"id":row.id,"text":row.text,"kind":"tool","slot_ids":row.slot_ids.duplicate()})
 	var deck: Array = Cards.load_decks().get("tarot",[])
+	var card_reason := ""
+	if closed or board.phase not in ["cards","deduction"]:
+		card_reason = str(rules.copy.wrong_phase)
+	elif board.flipped_indices.size() >= int(rules.limits.base_cards):
+		if rules.skills.extra_card not in state.divination.skills:
+			card_reason = str(rules.copy.skill_required)
+		elif board.flipped_indices.size() >= int(rules.limits.base_cards)+_extra_cards(board,rules):
+			card_reason = str(rules.copy.card_limit)
+		elif int(state.player.energy) < int(rules.costs.extra_card.energy):
+			card_reason = str(rules.copy.energy_low)
 	for index: int in range(board.card_order.size()):
-		var row := {"index":index,"revealed":index in board.flipped_indices,"enabled":not closed and board.phase in ["cards","deduction"] and index not in board.flipped_indices and (board.flipped_indices.size()<int(rules.limits.base_cards) or (rules.skills.extra_card in state.divination.skills and board.flipped_indices.size()<int(rules.limits.base_cards)+_extra_cards(board,rules) and int(state.player.energy)>=int(rules.costs.extra_card.energy)))}
+		var revealed: bool = index in board.flipped_indices
+		var row := {"index":index,"revealed":revealed,"enabled":not revealed and card_reason.is_empty(),"reason":"" if revealed else card_reason}
 		if row.revealed:
 			var card: Dictionary = definition.cards[int(board.card_order[index])]
 			var face := _find(deck,card.deck_id)
@@ -278,10 +291,14 @@ static func public_view(state: Dictionary, visit: Dictionary, case: Dictionary, 
 		var unlocked := _unlocked(board,definition,slot)
 		var candidates: Array = []
 		for answer: Dictionary in slot.answers:
-			candidates.append({"id":answer.id,"text":answer.text,"enabled":not closed and board.phase == "deduction" and unlocked and answer.id not in board.eliminations.get(slot.id,[])})
+			var eliminated: bool = answer.id in board.eliminations.get(slot.id,[])
+			candidates.append({"id":answer.id,"text":answer.text,"enabled":not closed and board.phase == "deduction" and unlocked and not eliminated,"reason":str(rules.copy.invalid_answer) if eliminated else ""})
 		view.slots.append({"id":slot.id,"title":slot.title,"unlocked":unlocked,"candidates":candidates,"selected":board.answers.get(slot.id,""),"attached_ids":board.attachments.get(slot.id,[]).duplicate()})
+	var deductions_complete := complete(board,definition)
 	for advice: Dictionary in definition.advice:
-		view.advice.append({"id":advice.id,"text":advice.text,"reaction_mood":advice.mood,"enabled":not closed and board.phase == "deduction" and complete(board,definition) and _advice_enabled(board,advice)})
+		var available: bool = not closed and board.phase == "deduction" and deductions_complete and _advice_enabled(board,advice)
+		var reason := "" if available else str(rules.copy.advice_unavailable if deductions_complete else rules.copy.incomplete)
+		view.advice.append({"id":advice.id,"text":advice.text,"reaction_mood":advice.mood,"enabled":available,"reason":reason})
 	view["method_tools"] = []
 	view["method_hint"] = ""
 	if board.has("mechanics"):

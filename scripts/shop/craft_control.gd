@@ -142,7 +142,11 @@ func _build() -> void:
 	actions.add_child(cancel_button)
 	for button: Button in quantity_buttons+[action_button,cancel_button,reset_button,fire_button]:
 		Units.font(button,"font_size",int(config.ui.layout.minimum_font))
+		UI.explain_disabled(button,_show_disabled_reason)
 	_refresh_shelf()
+
+func _show_disabled_reason(reason: String) -> void:
+	note.text = reason
 
 func _quantity(value: int) -> void:
 	if stage != "feeding": return
@@ -150,10 +154,12 @@ func _quantity(value: int) -> void:
 	_refresh_shelf()
 
 func feed(item_id: String) -> void:
-	if stage != "feeding" or not config.materials.has(item_id): return
+	if not config.materials.has(item_id): return
 	var counts: Dictionary = Rules.ingredient_state(draft,config).counts
-	if (int(counts.get(item_id,0))+1)*int(draft.quantity) > int(basis.player.items.get(item_id,0)): return
-	if draft.ingredients.size() >= config.limits.ingredient_rows_max: return
+	var reason := _feed_restriction(item_id,counts)
+	if not reason.is_empty():
+		_show_disabled_reason(reason)
+		return
 	draft.ingredients.append({"item_id":item_id,"units":1})
 	var values: Array = Rules.ingredient_state(draft,config).point
 	if pointer_tween != null and pointer_tween.is_valid(): pointer_tween.kill()
@@ -170,6 +176,16 @@ func reset_feeding() -> void:
 	disk.queue_redraw()
 	_refresh_shelf()
 
+func _feed_restriction(item_id: String, counts: Dictionary) -> String:
+	var copy: Dictionary = config.ui.copy
+	if stage != "feeding":
+		return str(copy.feeding_finished)
+	if (int(counts.get(item_id,0))+1)*int(draft.quantity) > int(basis.player.items.get(item_id,0)):
+		return str(copy.materials_low)
+	if draft.ingredients.size() >= config.limits.ingredient_rows_max:
+		return str(copy.ingredients_full)
+	return ""
+
 func _refresh_shelf() -> void:
 	for child: Node in shelf.get_children(): shelf.remove_child(child); child.queue_free()
 	var counts: Dictionary = Rules.ingredient_state(draft,config).counts
@@ -181,7 +197,10 @@ func _refresh_shelf() -> void:
 		button.name = "CraftMaterial_"+id
 		button.text = config.materials[id].name+"\n"+String(config.ui.copy.ingredient_count).format({"stock":stock,"selected":counts.get(id,0)})
 		Units.font(button,"font_size",int(config.ui.layout.minimum_font))
-		button.disabled = stage != "feeding" or (int(counts.get(id,0))+1)*int(draft.quantity) > stock
+		var reason := _feed_restriction(id,counts)
+		button.disabled = not reason.is_empty()
+		UI.explain_disabled(button,_show_disabled_reason)
+		UI.set_disabled_reason(button,reason)
 		button.pressed.connect(func(): feed(id))
 		preload("res://scripts/ui/panel_materials.gd").apply_button(button,"paper_tag")
 		shelf.add_child(button)
@@ -189,8 +208,10 @@ func _refresh_shelf() -> void:
 	for id: String in counts: names.append(str(config.materials[id].name)+" × "+str(counts[id]))
 	selected_label.text = config.ui.copy.no_ingredients if names.is_empty() else String(config.ui.copy.selected).format({"items":"、".join(names)})
 	for index: int in range(quantity_buttons.size()):
-		quantity_buttons[index].disabled = stage != "feeding"
-		quantity_buttons[index].button_pressed = index+1 == int(draft.quantity)
+		var quantity_button: Button = quantity_buttons[index]
+		quantity_button.disabled = stage != "feeding"
+		UI.set_disabled_reason(quantity_button,str(config.ui.copy.feeding_finished) if quantity_button.disabled else "")
+		quantity_button.button_pressed = index+1 == int(draft.quantity)
 
 func start_grinding() -> void:
 	if stage == "ready" or stage == "retry":
@@ -209,6 +230,8 @@ func start_grinding() -> void:
 	note.text = config.ui.copy.hold_grind
 	action_button.disabled = true
 	reset_button.disabled = true
+	UI.set_disabled_reason(reset_button,str(config.ui.copy.feeding_finished))
+	UI.set_disabled_reason(action_button,str(config.ui.copy.hold_grind))
 	_refresh_shelf()
 
 func _process(delta: float) -> void:
@@ -241,6 +264,7 @@ func _sample() -> void:
 			mortar.hide()
 			fire.show()
 			fire_button.show()
+			UI.set_disabled_reason(action_button,str(config.ui.copy.hold_fire))
 			accumulator = 0.0
 			_sound("fire_sound")
 	elif stage == "heating":
@@ -254,6 +278,7 @@ func _sample() -> void:
 		if result.complete:
 			stage = "ready"
 			fire_button.disabled = true
+			UI.set_disabled_reason(fire_button,str(config.ui.copy.ready))
 			note.text = config.ui.copy.ready
 			action_button.text = config.ui.copy.finalize
 			action_button.disabled = false
@@ -262,6 +287,8 @@ func _incomplete() -> void:
 	stage = "incomplete"
 	note.text = config.ui.copy.invalid_draft
 	fire_button.disabled = true
+	UI.set_disabled_reason(fire_button,note.text)
+	UI.set_disabled_reason(action_button,note.text)
 
 func finalize() -> void:
 	if pending or stage not in ["ready","retry"]: return
@@ -270,6 +297,8 @@ func finalize() -> void:
 	action_button.disabled = true
 	cancel_button.disabled = true
 	note.text = config.ui.copy.saving
+	UI.set_disabled_reason(action_button,note.text)
+	UI.set_disabled_reason(cancel_button,note.text)
 	var reply: Dictionary = await host.run_action("craft_finalize",{"expected_version":draft.base_version,"draft":draft.duplicate(true)},command_id)
 	pending = false
 	cancel_button.disabled = false
@@ -283,6 +312,7 @@ func finalize() -> void:
 		stage = "retry" if reply.get("error_code") == "SAVE_WRITE_FAILED" else "stale"
 		note.text = reply.get("message",config.ui.copy.retry)
 		action_button.disabled = stage != "retry"
+	UI.set_disabled_reason(action_button,note.text if action_button.disabled else "")
 
 func close() -> void:
 	if pending: return

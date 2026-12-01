@@ -11,6 +11,19 @@ func check(ok: bool, text: String) -> void:
 		printerr("R4 NOTES FAIL: "+text)
 func settle() -> void:
 	for frame: int in range(8): await process_frame
+func tap(button: Button) -> void:
+	var point := button.get_global_transform_with_canvas()*(button.size*0.5)
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	root.push_input(motion,true)
+	for down: bool in [true,false]:
+		var event := InputEventMouseButton.new()
+		event.position = point
+		event.global_position = point
+		event.pressed = down
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.device = InputEvent.DEVICE_ID_EMULATION
+		root.push_input(event,true)
 func run() -> void:
 	var config := Config.load_config()
 	check(Config.valid(config),"note tab JSON validates")
@@ -39,6 +52,12 @@ func run() -> void:
 		if count > 0:
 			notes.select_page("note_"+str(count))
 			check(notes.page_buttons.get_child(count-1).get_meta("current_page",false),"current page highlighted")
+		if count == 1:
+			var active: String = notes._selected_id
+			tap(notes.page_buttons.get_child(1))
+			await settle()
+			check(notes.progress_label.is_visible_in_tree() and notes.progress_label.text.contains("完成《"),"locked page tap explains which case unlocks it")
+			check(notes._selected_id == active,"looking up a locked page leaves the current page selected")
 		if DisplayServer.get_name() != "headless":
 			await process_frame
 			RenderingServer.force_draw()

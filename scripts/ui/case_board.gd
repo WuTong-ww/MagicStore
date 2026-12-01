@@ -286,6 +286,7 @@ func _image_icon(id: String, side: float, tint: Color) -> TextureRect:
 
 func _button(text: String, callback: Callable) -> Button:
 	var button := UI.button(text,callback)
+	UI.explain_disabled(button,show_disabled_reason)
 	Units.minimum(button,Vector2(0,float(config.layout.card_name_height)))
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -590,7 +591,10 @@ func _refresh_cards() -> void:
 		if display_name.is_empty(): display_name = str(config.card_view.fallback)
 		button.get_node("CardName").text = display_name if revealed else ""
 		button.get_node("CardName").visible = revealed
-		button.tooltip_text = display_name if revealed else config.copy.card_tooltip
+		var reason := str(row.get("reason",""))
+		UI.set_disabled_reason(button,reason)
+		if reason.is_empty():
+			button.tooltip_text = display_name if revealed else config.copy.card_tooltip
 	_queue_table_layout()
 
 func button_card_revealed(index: int) -> bool:
@@ -638,7 +642,7 @@ func _refresh_questions() -> void:
 			button.set_meta("choice_id",str(row.id))
 		button.set_meta("available",bool(row.get("enabled",true)))
 		Units.minimum(button,Vector2(0,float(config.layout.question_height)))
-		button.tooltip_text = str(row.get("reason",""))
+		UI.set_disabled_reason(button,str(row.get("reason","")))
 		question_buttons.add_child(button)
 
 func _refresh_advice() -> void:
@@ -654,6 +658,7 @@ func _refresh_advice() -> void:
 		var button := _button(text,func(): await _submit("case_close",{"advice_id":row.id}))
 		button.name = "CaseAdvice_"+str(advice_buttons.get_child_count())
 		button.set_meta("available",bool(row.get("enabled",false)))
+		UI.set_disabled_reason(button,str(row.get("reason","")))
 		advice_buttons.add_child(button)
 		button.theme_type_variation = "WaxButton"
 		Materials.apply_button(button,"wax","case_advice_"+str(row.id))
@@ -712,6 +717,7 @@ func _refresh_slots() -> void:
 				button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				button.set_meta("available",bool(answer.get("enabled",true)) and not public_view.get("closed",false) and _blocking_prelude().is_empty())
+				UI.set_disabled_reason(button,str(answer.get("reason","")))
 				answers.add_child(button)
 				var selected: bool = str(row.get("selected","")) == str(answer.id)
 				Materials.apply_candidate(button,str(row.id)+":"+str(answer.id),selected)
@@ -762,7 +768,10 @@ func _refresh_evidence() -> void:
 		token.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		var attachable: bool = not row.get("bonus",false) and public_view.get("phase") == "deduction" and not public_view.get("closed",false)
 		token.set_meta("available",attachable)
-		if row.get("bonus",false): token.disabled = true
+		if row.get("bonus",false):
+			token.disabled = true
+			UI.explain_disabled(token,show_disabled_reason)
+			UI.set_disabled_reason(token,str(config.copy.bonus_evidence))
 		Materials.apply_evidence(token,kind,str(row.id))
 		token.toggle_mode = true
 		token.set_pressed_no_signal(str(row.id) == _selected_evidence)
@@ -800,6 +809,10 @@ func _clear(node: Node) -> void:
 func _set_busy(value: bool) -> void:
 	for button: Node in find_children("*","Button",true,false):
 		button.disabled = value or not bool(button.get_meta("available",true))
+
+func show_disabled_reason(message: String) -> void:
+	if is_instance_valid(host) and not _pending and not host.busy:
+		host.show_notice(message)
 
 func can_drop_material(slot_id: String, payload: Variant) -> bool:
 	return not _pending and not bool(host.busy) and _blocking_prelude().is_empty() and public_view.get("phase") == "deduction" and not public_view.get("closed",false) and payload is Dictionary and payload.get("kind") == "case_evidence" and payload.get("evidence_id") is String and slot_nodes.has(slot_id) and public_view.get("evidence",[]).any(func(row: Dictionary) -> bool: return row.id == payload.evidence_id and not row.get("bonus",false))
