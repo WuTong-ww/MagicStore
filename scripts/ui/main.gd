@@ -456,12 +456,14 @@ func _toggle_compact_menu(kind: String) -> void:
 func _layout_compact_popup(metrics: Dictionary) -> void:
 	if not is_instance_valid(_compact_menu) or not ViewportMetrics.valid(metrics): return
 	var gap := float(_compact_config.gap)
-	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+gap
+	var header_end := ViewportMetrics.css_rect(shell_header,metrics).end
+	var top := header_end.y+gap
 	var bottom := ViewportMetrics.css_rect(shell_dock,metrics).position.y-gap
-	var width := minf(float(_compact_config.menu_width),metrics.visible_css.x-gap*2)
+	var right: float = header_end.x if _menu_kind == "header" else metrics.visible_css.x
+	var width := minf(float(_compact_config.menu_width),right-gap*2)
 	var count := 3 if _menu_kind == "header" else _nav_buttons.size()
 	var height := maxf(1,minf(float(_compact_config.tap_target)*count+gap*4,bottom-top))
-	var point := Vector2(metrics.visible_css.x-width-gap,top) if _menu_kind == "header" else Vector2((metrics.visible_css.x-width)*0.5,bottom-height)
+	var point := Vector2(right-width-gap,top) if _menu_kind == "header" else Vector2((right-width)*0.5,bottom-height)
 	var bounds := Rect2(point,Vector2(width,height))
 	ResponsiveLayout.apply(_compact_menu,ResponsiveLayout.fit_minimum(bounds.size,bounds,metrics,Vector2.ZERO,true))
 
@@ -792,6 +794,9 @@ func set_title_blocking(value: bool) -> void:
 		for popup: Node in [people_window,history_window,workbench]:
 			if is_instance_valid(popup): popup.hide()
 	_title_blocking = value
+	if OS.has_feature("web"):
+		var fullscreen := JavaScriptBridge.get_interface("MagicStoreFullscreen")
+		if fullscreen != null: fullscreen.setTitleVisible(value and _title_available())
 	for node: Control in [shell_header,shell_dock,notice,cancel_button]:
 		node.visible = not value and (node != cancel_button or busy)
 	if value: _isolate_gameplay_inputs()
@@ -1072,7 +1077,11 @@ func _fit_window(window: Window, desired: Vector2i) -> void:
 		if compact and close != null:
 			close.reset_size()
 			var gap := Units.vector(close,Vector2.ONE*float(_compact_config.gap))
-			close.position = Vector2(window.content_scale_size.x-close.size.x-gap.x,gap.y)
+			var reserved: Vector2 = metrics.top_right_control
+			var units: Vector2 = ViewportMetrics.measure(close).css_per_local_unit
+			var right := float(window.content_scale_size.x)-gap.x
+			var left := right-close.size.x-reserved.x/units.x
+			close.position = Vector2(left,gap.y) if left >= gap.x else Vector2(right-close.size.x,gap.y+reserved.y/units.y)
 		return
 	var inset := int(shell_config.layout.margin)*2
 	window.size = design.min(Vector2i(size)-Vector2i(inset,inset))
@@ -1087,6 +1096,7 @@ func _compact_window_close(window: Window, compact: bool) -> Button:
 			else:
 				window.close_requested.emit())
 		close.name = "CompactWindowClose"
+		close.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		close.set_meta("compact_window_close",true)
 		close.set_as_top_level(true)
 		window.add_child(close)
@@ -1986,6 +1996,17 @@ func _prepare_presentation_chrome() -> void:
 func _queue_presentation_chrome() -> void:
 	_layout_presentation_chrome.call_deferred()
 
+func _header_width(metrics: Dictionary) -> float:
+	var reserved: Vector2 = metrics.top_right_control
+	return metrics.visible_css.x-(reserved.x+float(_compact_config.gap) if reserved.x > 0.0 else 0.0)
+
+func _header_box(metrics: Dictionary, height: float) -> Rect2:
+	var width := _header_width(metrics)
+	var reserved: Vector2 = metrics.top_right_control
+	if reserved.x > 0.0 and shell_header.get_combined_minimum_size().x*metrics.css_per_local_unit.x > width:
+		return Rect2(0.0,reserved.y+float(_compact_config.gap),metrics.visible_css.x,height)
+	return Rect2(0.0,0.0,width,height)
+
 func _layout_presentation_chrome() -> void:
 	if _closing or not is_instance_valid(shell_header) or not is_instance_valid(shell_dock): return
 	var metrics := presentation_metrics()
@@ -2011,7 +2032,8 @@ func _layout_presentation_chrome() -> void:
 			needed += child.get_theme_font("font").get_string_size(str(child.get_meta("chrome_full_text")),HORIZONTAL_ALIGNMENT_LEFT,-1,child.get_theme_font_size("font_size")).x+pad*2
 		elif child.visible or child == _header_brand: needed += child.get_combined_minimum_size().x
 	needed += Units.local(self,float(shell_config.layout.gap))*(header_row.get_child_count()-1)
-	var compact: bool = needed*metrics.css_per_local_unit.x > client.x
+	var header_width := _header_width(metrics)
+	var compact: bool = needed*metrics.css_per_local_unit.x > header_width
 	for button: Button in actions:
 		var full := str(button.get_meta("chrome_full_text"))
 		var target_text := "" if compact else full
@@ -2030,10 +2052,10 @@ func _layout_presentation_chrome() -> void:
 			width_with_brand += child.get_combined_minimum_size().x
 			visible_children += 1
 	width_with_brand += maxi(0,visible_children-1)*header_row.get_theme_constant("separation")
-	_header_brand.visible = width_with_brand*metrics.css_per_local_unit.x <= client.x
+	_header_brand.visible = width_with_brand*metrics.css_per_local_unit.x <= header_width
 	var header_minimum: Vector2 = shell_header.get_combined_minimum_size()*metrics.css_per_local_unit
 	var header_height := maxf(Units.css(self,float(shell_config.top_height)),header_minimum.y)
-	var header_box := Rect2(Vector2.ZERO,Vector2(client.x,header_height))
+	var header_box := _header_box(metrics,header_height)
 	shell_header.set_anchors_preset(Control.PRESET_TOP_LEFT,true)
 	ResponsiveLayout.apply(shell_header,ResponsiveLayout.fit_minimum(header_box.size,header_box,metrics,Vector2(0.5,0),true))
 	var dock_minimum: Vector2 = shell_dock.get_combined_minimum_size()*metrics.css_per_local_unit
@@ -2079,7 +2101,7 @@ func _layout_compact_chrome(metrics: Dictionary) -> void:
 	var client: Vector2 = metrics.visible_css
 	var gap := float(_compact_config.gap)
 	var header_height := maxf(float(_compact_config.tap_target),shell_header.get_combined_minimum_size().y*metrics.css_per_local_unit.y)
-	var header_box := Rect2(Vector2.ZERO,Vector2(client.x,header_height))
+	var header_box := _header_box(metrics,header_height)
 	shell_header.set_anchors_preset(Control.PRESET_TOP_LEFT,true)
 	ResponsiveLayout.apply(shell_header,ResponsiveLayout.fit_minimum(header_box.size,header_box,metrics,Vector2.ZERO,true))
 	var width := 0.0

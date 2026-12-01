@@ -126,6 +126,7 @@
       try {
         await engine.start({ canvas, args: ["--main-pack", mainPack, ...configuration.args] });
         overlay.remove();
+        global.MagicStoreFullscreen.setGameReady();
         canvas.focus();
       } catch (error) {
         failed(error);

@@ -33,6 +33,18 @@
     @media (prefers-reduced-motion:reduce) { progress:indeterminate { animation:none; background-position:50% 0; } }
     button { font:inherit; color:$R4_BACKGROUND_COLOR; background:$R4_TRACK_COLOR; padding:8px 24px; border:0; cursor:pointer; }
     button:focus-visible { outline:2px solid $R4_TEXT_COLOR; outline-offset:4px; }
+    .fullscreen-paper { position:fixed; z-index:2; margin:0; padding:7px 12px; color:$R4_BACKGROUND_COLOR;
+      font:16px/1.35 MidnightLoading,'Segoe UI Symbol','Apple Symbols','Noto Sans Symbols 2',serif; background:$R4_TRACK_COLOR;
+      border:1px solid $R4_FILL_COLOR; border-radius:3px 7px 4px 3px; box-shadow:0 2px 7px #38271966; }
+    #fullscreen-toggle { top:max(5px,env(safe-area-inset-top)); right:max(8px,env(safe-area-inset-right)); min-height:44px; }
+    #fullscreen-toggle:hover { background:$R4_TEXT_COLOR; }
+    #fullscreen-hint,#fullscreen-fallback { pointer-events:none; max-width:calc(100% - 16px); }
+    #fullscreen-hint { top:max(10px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
+      animation:fullscreen-hint-out 240ms ease $R4_FULLSCREEN_HINT_DELAY_MSms forwards; }
+    #fullscreen-fallback { top:calc(max(5px,env(safe-area-inset-top)) + 52px); right:max(8px,env(safe-area-inset-right)); }
+    @media (max-width:480px) { #fullscreen-toggle:not([hidden]) ~ #fullscreen-hint { top:calc(max(5px,env(safe-area-inset-top)) + 52px); } }
+    @keyframes fullscreen-hint-out { to { opacity:0; } }
+    @media (prefers-reduced-motion:reduce) { #fullscreen-hint { animation-duration:1ms; } }
     [hidden] { display:none!important; }
   </style>
   <link rel="preload" href="$WEB_WASM" as="fetch" crossorigin="anonymous">
@@ -54,6 +66,11 @@
       <button id="retry" hidden type="button">$R3_RETRY</button>
     </div>
   </section>
+  <button id="fullscreen-toggle" class="fullscreen-paper" type="button" data-short-height="$R4_FULLSCREEN_HEIGHT_PX"
+    data-enter="$R3_FULLSCREEN_ENTER" data-exit="$R3_FULLSCREEN_EXIT" hidden>$R3_FULLSCREEN_ENTER</button>
+  <p id="fullscreen-hint" class="fullscreen-paper" role="status" hidden>$R3_FULLSCREEN_HINT</p>
+  <p id="fullscreen-fallback" class="fullscreen-paper" role="status" hidden>$R3_FULLSCREEN_FALLBACK</p>
+  <script src="fullscreen.js"></script>
   <script src="wheel-focus.js"></script>
   <script src="$GODOT_URL"></script>
   <script src="boot.js"></script>

@@ -153,6 +153,7 @@ func _ready() -> void:
 	add_child(bookmark)
 	compact_close = UI.button(str(responsive_config.compact.copy.close),func(): set_expanded(false,false))
 	compact_close.name = "CompactDrawerClose"
+	compact_close.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	compact_close.hide()
 	add_child(compact_close)
 	_build_notification()
@@ -342,7 +343,10 @@ func _layout() -> void:
 	if compact_close.visible:
 		var gap := float(compact_config.gap)
 		var close_size: Vector2 = (compact_close.get_combined_minimum_size()*metrics.css_per_local_unit).max(Vector2.ONE*float(compact_config.tap_target))
-		var close_box := Rect2(Vector2(client.x-close_size.x-float(responsive_config.safe_margin),gap),close_size)
+		var reserved: Vector2 = metrics.top_right_control
+		var left_edge := client.x-close_size.x-float(responsive_config.safe_margin)
+		var origin := Vector2(left_edge-reserved.x,gap) if left_edge-reserved.x >= gap else Vector2(left_edge,gap+reserved.y)
+		var close_box := Rect2(origin,close_size)
 		ResponsiveLayout.apply(compact_close,ResponsiveLayout.fit_minimum(close_size,close_box,metrics))
 		compact_close.z_index = int(responsive_config.title_z)
 	_layout_notification(metrics,toggle_box,header,client.y-dock)

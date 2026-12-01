@@ -202,7 +202,10 @@ func play() -> void:
 	layout_checks()
 	await capture("result")
 func run() -> void:
-	root.size = Vector2i(1280,585)
+	var dimensions := Vector2i(1280,585)
+	var args := OS.get_cmdline_user_args()
+	if args.size() >= 2: dimensions = Vector2i(int(args[0]),int(args[1]))
+	root.size = dimensions
 	root.gui_embed_subwindows = true
 	game = root.get_node("GameState")
 	root.get_node("SaveService").base_dir = "res://.tools/hotfix-click-saves/"+game.make_id("run")
@@ -211,6 +214,8 @@ func run() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	await settle()
+	var metrics := Metrics.measure(main)
+	check(metrics.visible_css == Vector2(dimensions) and not metrics.compact,"desktop click fixture uses exact CSS viewport / "+str(dimensions))
 	for action: String in ["new_game","read_morning_letters"]:
 		check((await main.run_action(action,{"name":"矮视窗点击验收"} if action == "new_game" else {})).get("success",false),action)
 	await settle()
@@ -219,5 +224,5 @@ func run() -> void:
 	main.queue_free()
 	await process_frame
 	await Teardown.drain(self)
-	print("HOTFIX CLICKS: %d checks, %d failures"%[checks,failures])
+	print("HOTFIX CLICKS %s: %d checks, %d failures"%[dimensions,checks,failures])
 	quit(1 if failures else 0)

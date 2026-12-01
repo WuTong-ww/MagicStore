@@ -13,6 +13,10 @@
     "note_title": "前任店主的笔记",
     "note": "客人带来的，常常不是一个问题，是一段还没说完的故事。如果你接下这家店，晚上记得留一盏灯。",
     "open": "开门",
-    "opening": "正在开门…"
+    "opening": "正在开门…",
+    "fullscreen_enter": "⛶ 全屏游玩",
+    "fullscreen_exit": "退出全屏",
+    "fullscreen_hint": "全屏游玩更舒适",
+    "fullscreen_fallback": "请点击页面右上角的 ⛶ 全屏"
   }
 }

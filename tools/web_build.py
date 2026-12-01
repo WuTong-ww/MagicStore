@@ -12,7 +12,8 @@ from web_engine_template import select_template
 
 ROOT=Path(__file__).resolve().parents[1]
 RUNTIME=('assets','data','scenes','scripts','themes','shaders','web')
-COPY_KEYS={'title','loading','local','storage','storage_preview','progress','retry','failure','canvas','note_title','note','open','opening'}
+COPY_KEYS={'title','loading','local','storage','storage_preview','progress','retry','failure','canvas','note_title','note','open','opening',
+           'fullscreen_enter','fullscreen_exit','fullscreen_hint','fullscreen_fallback'}
 DEPLOYMENTS=('github','modelscope')
 
 def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -257,7 +258,7 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
                        str(ROOT/'tests/web/deferred_packs.gd'), '--', str(output), str(manifest)]
         stages.append(run_engine(engine,pack_root,env,'deferred-packs',unpack_args,area))
         monolith.replace(area/'single-pack.pck')
-    for script in ('wheel-focus.js', 'boot.js'):
+    for script in ('wheel-focus.js', 'fullscreen.js', 'boot.js'):
         shutil.copy2(ROOT/'web'/script, output/script)
     export_loading_font(copy,output/'loading.woff2')
     web_cover.copy_public_files(output)

@@ -44,6 +44,13 @@ func run() -> void:
 		check(near(taller.ui_scale,1.5),"1080 CSS height increases text to the configured maximum")
 		var short: Dictionary = adapter.call("from_web_box",box(1280,529,2),Vector2(1920,1080))
 		check(near(short.ui_scale,1),"short windows preserve base text rather than shrinking it")
+		var reserved := box(1280,529,2)
+		reserved.top_right_control = [112.5,49]
+		var with_button: Dictionary = adapter.call("from_web_box",reserved,Vector2(1920,1080))
+		check(with_button.top_right_control == Vector2(112.5,49) and with_button.visible_css == short.visible_css,"fullscreen paper reserves CSS space without changing the canvas size")
+		check(with_button.revision > short.revision and with_button.ui_scale_revision == short.ui_scale_revision,"fullscreen control changes invalidate header layout without rescaling text")
+		reserved.top_right_control = [1281,49]
+		check(not Metrics.web_box_valid(reserved),"a reservation outside the canvas is invalid")
 		for css: Vector2i in [Vector2i(1276,441),Vector2i(844,390),Vector2i(915,412),Vector2i(800,360),Vector2i(759,480)]:
 			var compact: Dictionary = adapter.call("from_web_box",box(css.x,css.y,3),Vector2(1920,1080))
 			check(compact.get("compact",false) and near(compact.ui_scale,1),"compact from CSS size at any DPR / "+str(css))

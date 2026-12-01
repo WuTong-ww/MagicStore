@@ -1,11 +1,14 @@
 extends SceneTree
 const Teardown = preload("res://tests/ui_teardown.gd")
 const Readability = preload("res://scripts/ui/readability.gd")
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
+const Responsive = preload("res://scripts/ui/responsive_config.gd")
 var checks := 0
 var failures := 0
 var main: Control
 var game: Node
 var settings: Dictionary
+var compact_settings: Dictionary
 var captures := 0
 func _initialize() -> void: call_deferred("run")
 func check(ok: bool, message: String) -> void:
@@ -47,13 +50,21 @@ func audit(node: Node, context: String) -> void:
 		wrapped = control.autowrap_mode != TextServer.AUTOWRAP_OFF
 		if control is Button:
 			var physical := Readability.css_scale(control)
-			check(height*physical.y+1 >= float(settings.button_height) and font_size*physical.y+1 >= float(settings.button_font),context+" / CSS button minimum / "+str(control.name)+" / scale="+str(physical))
+			var min_height := float(compact_settings.tap_target if control.get_meta("compact_step",false) else settings.button_height)
+			check(height*physical.y+1 >= min_height and font_size*physical.y+1 >= float(settings.button_font),context+" / CSS button minimum / "+str(control.name)+" / height="+str(height*physical.y)+" font="+str(font_size*physical.y))
 			check(not control.clip_text and control.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING,context+" / button retains full text / "+str(control.name))
 			var box: StyleBox = control.get_theme_stylebox("normal")
 			if box != null:
 				width -= box.get_minimum_size().x
 				height -= box.get_minimum_size().y
-			if control.icon != null: width -= control.icon.get_width()+float(settings.horizontal_padding)
+			if control.icon != null:
+				if control.icon_alignment == HORIZONTAL_ALIGNMENT_CENTER and control.vertical_icon_alignment != VERTICAL_ALIGNMENT_CENTER:
+					# Compact navigation puts a size-limited icon above its text.
+					var icon_size: Vector2 = control.icon.get_size()
+					var max_width: float = control.get_theme_constant("icon_max_width")
+					height -= icon_size.y*(minf(1.0,max_width/icon_size.x) if max_width > 0.0 else 1.0)
+				else:
+					width -= control.icon.get_width()+float(settings.horizontal_padding)
 		var required: Vector2 = font.get_multiline_string_size(control.text,HORIZONTAL_ALIGNMENT_LEFT,width if wrapped else -1,font_size)
 		check(required.x <= width+2 and (required.y <= height+2 or (allowed_scroll and control is Label)),context+" / "+str(control.name)+" / need="+str(required)+" available="+str(Vector2(width,height)))
 		if control is Label: check(not control.clip_text and control.max_lines_visible < 0,context+" / label retains all lines / "+str(control.name))
@@ -167,6 +178,7 @@ func capture(label: String, dimensions: Vector2i) -> void:
 	captures += 1
 func run() -> void:
 	settings = Readability.load_config()
+	compact_settings = Responsive.load_config().compact
 	check(Readability.valid(settings),"readability JSON validates")
 	game = root.get_node("GameState")
 	root.get_node("SaveService").base_dir = "res://.tools/r4-text-saves/"+game.make_id("run")
@@ -184,6 +196,10 @@ func run() -> void:
 		var dimensions := Vector2i(supplied[0],supplied[1])
 		root.size = dimensions
 		await settle()
+		var viewport := Metrics.measure(main)
+		check(viewport.visible_css == Vector2(dimensions),"exact readability CSS viewport / "+str(dimensions))
+		if dimensions == Vector2i(1276,441): check(viewport.compact,"1276×441 uses compact readability rules")
+		print("R4 TEXT VIEWPORT ",dimensions)
 		for page: String in ["exterior","front","consultation","inventory","workshop","market","gathering"]:
 			main.show_screen(page,true)
 			await settle()
@@ -194,7 +210,11 @@ func run() -> void:
 		await settle()
 		var metrics: Dictionary = main.presentation_metrics()
 		var notes_bounds := Rect2(Vector2(main.people_window.position)*metrics.css_per_local_unit,Vector2(main.people_window.size)*metrics.css_per_local_unit)
-		check(notes_bounds.position.y >= preload("res://scripts/ui/viewport_metrics.gd").css_rect(main.shell_header,metrics).end.y,"notes reserve the visible resource header / "+str(dimensions))
+		if viewport.compact:
+			var canvas := Rect2(Vector2.ZERO,viewport.visible_css)
+			check(canvas.grow(1).encloses(notes_bounds) and notes_bounds.grow(1).encloses(canvas),"compact notes fit the visible canvas / "+str(dimensions))
+		else:
+			check(notes_bounds.position.y >= Metrics.css_rect(main.shell_header,metrics).end.y,"notes reserve the visible resource header / "+str(dimensions))
 		var notes: Control = main.people_panel.story_notes
 		check(notes.body.get_theme_font_size("normal_font_size")*Readability.css_scale(notes.body).y >= float(settings.button_font)-1,"notes retain body CSS font size / "+str(dimensions))
 		audit(main,"notes / "+str(dimensions))

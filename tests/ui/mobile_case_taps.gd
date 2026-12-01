@@ -22,7 +22,8 @@ func run() -> void:
 	root.min_size = Vector2i.ZERO
 	root.size = dimensions
 	await settle()
-	check(Metrics.measure(main).get("compact",false),"compact CSS viewport "+str(dimensions))
+	var metrics := Metrics.measure(main)
+	check(metrics.visible_css == Vector2(dimensions) and metrics.compact,"compact CSS viewport is exact / "+str(dimensions))
 	await play()
 	await Teardown.release_audio(main)
 	main.queue_free()
