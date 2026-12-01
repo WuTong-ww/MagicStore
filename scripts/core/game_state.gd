@@ -184,7 +184,20 @@ func case_echo_view(visit_id: String = "") -> Dictionary:
 	return CaseEcho.public_view(state,id,_divination.definitions_for(state) if _divination != null else {})
 
 func daily_loop_view() -> Dictionary:
-	return DailyLoop.public_view(state,daily_loop_config)
+	var view := DailyLoop.public_view(state,daily_loop_config)
+	if _modelscope_dialogue == null or view.letters.is_empty():
+		return view
+	var copy: Dictionary = {}
+	for receipt: Dictionary in state.processed_actions.values():
+		if receipt.get("success",false) and receipt.get("action_type") in ["next_day","read_morning_letters"]:
+			var replacements: Variant = receipt.result.get("modelscope_letters",{})
+			if replacements is Dictionary:
+				copy.merge(replacements,true)
+	for row: Dictionary in view.letters:
+		var text: Variant = copy.get(_modelscope_letter_key(row))
+		if text is String and not text.strip_edges().is_empty() and text.length() <= int(_modelscope_config.reply_max_chars):
+			row.text = text
+	return view
 
 func next_guest_portrait_view() -> Dictionary:
 	# Read-only UI preparation from committed reservations. No case definition,
@@ -333,21 +346,74 @@ func _modelscope_returning_request(candidate: Dictionary, visit: Dictionary) -> 
 	return ModelScopeGameplay.request("returning_guest",_modelscope_person(candidate,str(visit.npc_id)),
 		str(modelscope_copy().greeting_prompt),str(candidate.divination.cases[visit.visit_id].case_id),str(visit.visit_id),{"memories":history})
 
+func _modelscope_letter_key(letter: Dictionary) -> String:
+	if letter.get("kind") == "shopping":
+		return "shopping:" + str(letter.visit_id)
+	return str(letter.get("feedback_id",""))
+
+func _modelscope_letter_requests(candidate: Dictionary, delivered: Array, include_shopping: bool) -> Dictionary:
+	var letters: Dictionary = {}
+	for letter: Dictionary in delivered:
+		if not letter.has("feedback_id"):
+			continue
+		for case: Dictionary in candidate.divination.cases.values():
+			var visit_id := str(case.visit_id)
+			var report := CaseEcho.matching_report(candidate,visit_id)
+			if report.get("feedback_id") != letter.feedback_id or report.get("text") != letter.text:
+				continue
+			# Acknowledging a letter already visible in the inbox keeps its saved presentation.
+			if CaseEcho.matching_report(state,visit_id).get("feedback_id") != letter.feedback_id:
+				letters[_modelscope_letter_key(letter)] = {"visit_id":visit_id,"text":report.text}
+			break
+	if include_shopping:
+		var template: String = daily_loop_config.copy.shopping_letter
+		var already_visible: Dictionary = {}
+		for letter: Dictionary in CommissionFlow.letters_view(state,template):
+			already_visible[letter.visit_id] = true
+		for letter: Dictionary in CommissionFlow.letters_view(candidate,template):
+			if not already_visible.has(letter.visit_id):
+				letters[_modelscope_letter_key(letter)] = letter
+	var requests: Dictionary = {}
+	for id: String in letters:
+		var letter: Dictionary = letters[id]
+		var case: Dictionary = candidate.divination.cases.get(letter.visit_id,{})
+		var text := str(letter.text)
+		if case.is_empty() or text.length() > int(_modelscope_config.reply_max_chars):
+			continue
+		requests[id] = ModelScopeGameplay.request("letter_polish",
+			_modelscope_person(candidate,str(case.npc_id)),str(modelscope_copy().letter_prompt),
+			str(case.case_id),str(letter.visit_id),{"letter_text":text})
+	return requests
+
 func _modelscope_daily_action(action: Dictionary) -> Dictionary:
 	var preliminary := _preflight(action)
 	if not preliminary.is_empty():
 		return preliminary
-	var prepared := _prepare_daily_action(action)
+	var prepared := _prepare_next_day() if action.type == "next_day" else _prepare_daily_action(action)
 	if not prepared.success:
 		return prepared
 	var candidate: Dictionary = prepared.candidate
 	var save_id: String = state.save_id
 	var version: int = state.state_version
 	_provider_pending = true
-	var visit := _candidate_visit(candidate)
-	var reply := await _modelscope_ask(_modelscope_returning_request(candidate,visit))
-	if not reply.is_empty():
-		prepared.result["modelscope_opening"] = reply.reply_text
+	if action.type == "next_customer":
+		var visit := _candidate_visit(candidate)
+		var reply := await _modelscope_ask(_modelscope_returning_request(candidate,visit))
+		if not reply.is_empty():
+			prepared.result["modelscope_opening"] = reply.reply_text
+	else:
+		var requests := _modelscope_letter_requests(candidate,prepared.letters,action.type=="next_day" and _sequential())
+		var replies: Dictionary = {}
+		for id: String in requests:
+			_modelscope_collect(id,requests[id],replies)
+		while replies.size() < requests.size():
+			await get_tree().process_frame
+		var polished: Dictionary = {}
+		for id: String in replies:
+			if replies[id].get("intent") == "polish_letter":
+				polished[id] = replies[id].reply_text
+		if not polished.is_empty():
+			prepared.result["modelscope_letters"] = polished
 	_provider_pending = false
 	if not _modelscope_state_matches(save_id,version):
 		return _fail("STALE_VERSION",str(modelscope_copy().offline))
@@ -899,7 +965,7 @@ func execute_action_async(action: Dictionary) -> Dictionary:
 	var kind: Variant = action.get("type","")
 	if kind == "set_free_question" and action.get("modelscope_followup") == true:
 		return await _modelscope_followup_action(action)
-	var studio_daily: bool = kind == "next_customer"
+	var studio_daily: bool = kind in ["next_day","read_morning_letters","next_customer"]
 	if modelscope_available():
 		if studio_daily:
 			return await _modelscope_daily_action(action)
@@ -1453,6 +1519,10 @@ func _rest(action: Dictionary) -> Dictionary:
 	return _commit(candidate, action, "休息已完成并保存。", {},presentation_events)
 
 func _next_day(action: Dictionary) -> Dictionary:
+	var prepared := _prepare_next_day()
+	return _finish_daily_action(action,prepared) if prepared.success else prepared
+
+func _prepare_next_day() -> Dictionary:
 	if not state.active_visit_id.is_empty():
 		return _fail("ACTIVE_VISIT", "还有未结束的接待，请先返回咨询区处理并结束接待。")
 	if _sequential() and state.daily_loop.phase != "closing":
@@ -1460,6 +1530,7 @@ func _next_day(action: Dictionary) -> Dictionary:
 	var candidate: Dictionary = state.duplicate(true)
 	var next_opening: int = (int(candidate.clock_minutes / 1440) + 1) * 1440 + int(content.rules.opening_minute)
 	var presentation_events: Array = _advance(candidate, next_opening - int(candidate.clock_minutes))
+	var letters: Array = []
 	candidate.player.energy = int(content.rules.max_energy)
 	if _sequential():
 		candidate.player.energy = int(daily_loop_config.daily_energy)
@@ -1470,8 +1541,9 @@ func _next_day(action: Dictionary) -> Dictionary:
 		if not _plan_daily(candidate):
 			return _case_failure()
 		# Morning displays saved event reports while the read receipt is still pending.
-		DailyLoop.deliver_letters(candidate,_divination.data)
-	return _commit(candidate, action, "已进入下一天，已处理到期的案例事项。", {},presentation_events)
+		letters = DailyLoop.deliver_letters(candidate,_divination.data)
+	return {"success":true,"candidate":candidate,"message":"已进入下一天，已处理到期的案例事项。",
+		"result":{},"events":presentation_events,"letters":letters}
 
 func _candidate_visit(candidate: Dictionary) -> Dictionary:
 	for visit: Dictionary in candidate.visits:
@@ -1710,9 +1782,9 @@ func _prepare_daily_action(action: Dictionary) -> Dictionary:
 				return _fail("MORNING_ALREADY_READ",copy.already_read)
 			if not _plan_daily(candidate):
 				return _case_failure()
-			DailyLoop.read_letters(candidate,_divination.data,daily_loop_config)
+			var letters := DailyLoop.read_letters(candidate,_divination.data,daily_loop_config)
 			candidate.daily_loop.phase = "reception"
-			return {"success":true,"candidate":candidate,"message":copy.letters_read,"result":{},"events":events}
+			return {"success":true,"candidate":candidate,"message":copy.letters_read,"result":{},"events":events,"letters":letters}
 		"next_customer":
 			if not candidate.active_visit_id.is_empty():
 				return _fail("ACTIVE_VISIT",copy.active_visit)
