@@ -53,7 +53,7 @@ def observe_opening(page):
       const boot = window.MagicStoreBoot;
       const firstFrame = boot.firstFrame;
       const observation = window.testOpening = {
-        frames: 0, coveredFrames: 0, signaled: false, releasedAt: null,
+        frames: 0, coveredFrames: 0, lightingFrames: 0, signaled: false, releasedAt: null,
         removedAt: null, obscured: false
       };
       let clicked = false;
@@ -72,7 +72,10 @@ def observe_opening(page):
       function sample() {
         if (!overlay.isConnected) return;
         observation.frames++;
-        if (clicked) {
+        if (!clicked && !door.disabled && door.textContent === door.dataset.lighting && !progress.hidden) {
+          observation.lightingFrames++;
+        }
+        if (clicked && observation.releasedAt === null) {
           const rect = status.getBoundingClientRect();
           const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
           if (overlay.contains(top) && rect.height > 0 && !progress.hidden &&
@@ -130,6 +133,7 @@ def finish_opening(page, report, hold_seconds):
     page.evaluate("window.testOpening.release()")
     page.locator("#loading").wait_for(state="detached")
     result = page.evaluate("window.testOpening")
+    assert result["lightingFrames"] > 0, "Lighting progress was never visible before clicking"
     assert result["coveredFrames"] > 0 and not result["obscured"], "Loading card was obscured before title presentation"
     assert result["removedAt"] > result["releasedAt"], "Loading card was removed before the browser could paint the title"
     page.screenshot(path=report / "title-after-opening.png")
@@ -176,10 +180,17 @@ def main():
                 throttle()
             page.goto(url, wait_until="commit")
             door = page.locator("#open-door")
+            door.wait_for(state="visible", timeout=150_000)
+            page.wait_for_function("Boolean(window.MagicStoreBoot)", timeout=150_000)
+            observe_opening(page)
             page.wait_for_function("!document.getElementById('open-door').disabled", timeout=150_000)
+            assert door.get_attribute("data-lighting"), "The door is missing its lighting state"
             if not args.timed_opening_screenshots:
                 throttle()
-            observe_opening(page)
+            page.wait_for_function("window.testOpening.lightingFrames > 0", timeout=15_000)
+            page.wait_for_function("document.getElementById('progress').max === 1 && "
+                                   "document.getElementById('progress').value > 0", timeout=120_000)
+            page.screenshot(path=args.report / "lighting-before-opening.png")
             if args.timed_opening_screenshots:
                 result["opening_screenshots"] = capture_opening_times(page, chrome, door, args.report)
             else:
@@ -230,6 +241,16 @@ def main():
               q.sample('TitleMenu_continue');
               return q.x >= 0;
             }""",timeout=90_000)
+            page.locator("#loading").wait_for(state="detached", timeout=90_000)
+            click(page, "TitleMenu_continue")
+            click(page, "LoadSelectedSave")
+            page.wait_for_function("""() => {
+              const q = window.magicStoreWebQA;
+              q.sample('TitleMenu_continue');
+              if (q.x >= 0) return false;
+              q.sample('DrawerBookmark');
+              return q.screen === 'front' && q.x >= 0;
+            }""", timeout=90_000)
             result["save_available_after_cache_cleanup"] = True
             result["unrelated_cache_entry_preserved"] = True
             result["errors"] = dict(errors)

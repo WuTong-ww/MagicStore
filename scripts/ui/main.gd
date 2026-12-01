@@ -49,6 +49,7 @@ var _closing := false
 const TitleControl = preload("res://scripts/ui/title_control.gd")
 const TitleConfig = preload("res://scripts/ui/title_config.gd")
 var _web_packs: Node
+var _front_prefetch_offered := false
 var title_control: Control
 var title_config_path := TitleConfig.PATH
 var title_error_panel: PanelContainer
@@ -162,6 +163,9 @@ func _process(_delta: float) -> void:
 		_queue_presentation_chrome()
 		if is_instance_valid(_readability_fitter): _readability_fitter.refit()
 	if not _closing and not _title_blocking:
+		if _web_packs != null and not _front_prefetch_offered and _startup_resolved and current_screen == "front" and not busy and not _opening_story_notes and (not is_instance_valid(people_window) or not people_window.visible):
+			_front_prefetch_offered = true
+			_web_packs.front_is_interactive()
 		var occupied: bool = busy or (is_instance_valid(craft_window) and craft_window.visible) or (is_instance_valid(practice_room) and practice_room.visible)
 		GameState.pump_background_people(occupied)
 		GameState.pump_background_cases(occupied)

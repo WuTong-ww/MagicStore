@@ -21,6 +21,7 @@
     "fullscreen_height_px": 560,
     "mobile_fullscreen_edge_px": 500,
     "fullscreen_hint_delay_ms": 3000,
+    "door_fade_ms": 120,
     "text_color": "#f7eedb",
     "track_color": "#eadbc0",
     "fill_color": "#a47851",

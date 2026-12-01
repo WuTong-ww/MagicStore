@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "bitrate_kbps": 96,
+  "fade_in_seconds": 1.0,
+  "timeout_seconds": 120
+}

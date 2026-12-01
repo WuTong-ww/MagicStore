@@ -5,6 +5,12 @@
   "minutes_per_day": 1440,
   "crossfade_seconds": 1.2,
   "silence_db": -60.0,
+  "opening_stream_readiness": {
+    "window_seconds": 0.2,
+    "minimum_rate": 0.75,
+    "maximum_rate": 1.25,
+    "timeout_seconds": 3.0
+  },
   "ui_voices": 4,
   "shutdown_timeout_seconds": 2.0,
   "shutdown_poll_frames": 1,

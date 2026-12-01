@@ -2,6 +2,7 @@
   "version": 1,
   "retry_count": 2,
   "timeout_seconds": 120,
+  "oracle_prefetch": { "retry_count": 1, "chunk_bytes": 262144 },
   "copy": {
     "loading": "正在把货搬进来…",
     "installing": "正在整理送到的货…",

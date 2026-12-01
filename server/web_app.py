@@ -25,9 +25,11 @@ DIALOGUE_PATH = "/api/dialogue"
 STATUS_PATH = "/api/status"
 API_METHODS = {"GET", "HEAD", "POST", "OPTIONS", "PUT", "PATCH", "DELETE"}
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]{16,128}")
+OPENING_MUSIC_FILE = re.compile(r"opening-music-[0-9a-f]{64}\.bin")
 ASSET_TYPES = {".html", ".js", ".mjs", ".css", ".wasm", ".pck", ".png", ".jpg", ".jpeg", ".webp",
                ".svg", ".ico", ".woff", ".woff2", ".ttf", ".ogg", ".mp3", ".wav", ".webmanifest"}
 SPECIAL_TYPES = {".wasm": "application/wasm", ".pck": "application/octet-stream",
+                 ".bin": "application/octet-stream",
                  ".webmanifest": "application/manifest+json", ".js": "text/javascript", ".mjs": "text/javascript"}
 
 PRECOMPRESSED_ASSET_TYPES = frozenset({".wasm", ".pck", ".js"})
@@ -71,6 +73,8 @@ def public_asset(relative):
         return True
     if relative.parts[0] == "licenses":
         return len(relative.parts) == 2 and relative.suffix.lower() in {".txt", ".md"}
+    if len(relative.parts) == 1 and OPENING_MUSIC_FILE.fullmatch(relative.name):
+        return True
     return relative.suffix.lower() in ASSET_TYPES
 
 

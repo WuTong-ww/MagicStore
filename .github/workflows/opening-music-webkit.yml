@@ -1,0 +1,84 @@
+name: Opening music on WebKit
+on:
+  push:
+    branches: [codex/r4-prestart]
+    paths:
+      - '.github/workflows/opening-music-webkit.yml'
+      - 'data/build/opening_music.json'
+      - 'scripts/audio/shop_audio.gd'
+      - 'tests/web/*opening*'
+      - 'tools/web_build.py'
+      - 'tools/web_opening_music.py'
+      - 'web/**'
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    name: Export synthetic music fixture
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install fonttools==4.60.2 brotli==1.1.0
+      - name: Install FFmpeg and pinned Godot Web tools
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'FFmpeg installation failed.' }
+          }
+          ./scripts/dev/bootstrap.ps1 -WithWebExportTemplates
+      - name: Export local-only audio fixture
+        run: python -B tools/web_build.py --fixture-music --attempt opening-music-ci
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opening-music-fixture
+          path: .tools/r3-web/builds/preview-optimized-fixture-music-opening-music-ci/output/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+
+  webkit:
+    name: Measure opening music in Linux WebKit
+    needs: fixture
+    runs-on: ubuntu-24.04
+    container: mcr.microsoft.com/playwright/python:v1.65.2-noble
+    timeout-minutes: 18
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      # Route WebKit's GStreamer output to a clocked virtual sink. The meter taps PCM upstream.
+      GST_PLUGIN_FEATURE_RANK: 'fakeaudiosink:512'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: opening-music-fixture
+          path: ${{ runner.temp }}/opening-music-fixture
+      - name: Install the Playwright Python driver
+        run: python3 -m pip install --timeout 20 --retries 2 playwright==1.65.2
+      - name: Measure audible PCM and handoff
+        run: xvfb-run -a python3 -B tests/web/web_opening_music_acceptance.py "$RUNNER_TEMP/opening-music-fixture" "$RUNNER_TEMP/opening-music-webkit" --browser webkit --headed
+      - name: Report WebKit measurements
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          result_path = Path(os.environ["RUNNER_TEMP"]) / "opening-music-webkit" / "audio.json"
+          if result_path.is_file():
+              result = json.loads(result_path.read_text(encoding="utf-8"))["webkit"]
+              report = {key: result[key] for key in ("version", "passed", "steps", "failure") if key in result}
+              print("::notice title=Opening music WebKit::" + json.dumps(report, separators=(",", ":")))
+          PY

@@ -70,7 +70,7 @@
 <body>
   <div id="game-stage">
     <canvas id="canvas" tabindex="0" aria-label="$R3_CANVAS"></canvas>
-    <section id="loading" aria-live="polite" aria-label="$R3_TITLE">
+    <section id="loading" data-fade-ms="$R4_DOOR_FADE_MS" aria-live="polite" aria-label="$R3_TITLE">
       <img id="loading-cover" src="loading-small.webp" data-full="loading_1920x1080.webp" fetchpriority="high" alt="">
       <div id="paper">
         <h1>$R3_NOTE_TITLE</h1>
@@ -82,7 +82,7 @@
         </div>
         <p id="progress-text"></p>
         <p id="storage">$R3_STORAGE</p>
-        <button id="open-door" type="button" data-opening="$R3_OPENING" disabled>$R3_OPEN</button>
+        <button id="open-door" type="button" data-ready="$R3_OPEN" data-lighting="$R3_LIGHTING" data-opening="$R3_OPENING" disabled>$R3_OPEN</button>
         <button id="retry" hidden type="button">$R3_RETRY</button>
       </div>
     </section>
@@ -101,10 +101,12 @@
   <script src="fullscreen.js"></script>
   <script src="wheel-focus.js"></script>
   <script src="$GODOT_URL"></script>
+  <script src="opening-music.js"></script>
   <script src="boot.js"></script>
   <script>
     const configuration = $GODOT_CONFIG;
     configuration.persistentPaths = $R3_PERSISTENT_PATHS;
+    configuration.openingMusic = $WEB_OPENING_MUSIC;
     // Keep the final argument for older copies of boot.js already cached by the browser.
     MagicStoreBoot.start(configuration, $WEB_PACKS, $GODOT_THREADS_ENABLED, $R3_FAILURE_JSON, true);
   </script>

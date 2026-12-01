@@ -755,12 +755,18 @@ class StudioBundleTests(FixtureTestCase):
         (web / "licenses" / "OFL.txt").write_text("license", encoding="utf-8")
         (web / ".env").write_text("must stay outside the package", encoding="utf-8")
         (web / "private.json").write_text("must stay outside the package", encoding="utf-8")
+        opening = f"opening-music-{'a' * 64}.bin"
+        (web / opening).write_bytes(b"MSB1 example payload")
+        (web / "private.bin").write_bytes(b"must stay outside the package")
         command = [sys.executable, "-B", str(ROOT / "tools/deploy_modelscope_app.py"),
                    "--web-build", str(web), "--output", str(output)]
         result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((output / "site/index.wasm").read_bytes(), b"wasm")
         self.assertTrue((output / "site/licenses/OFL.txt").is_file())
+        self.assertTrue((output / "site" / opening).is_file(), "opening audio must reach the static host")
+        self.assertEqual((output / "site" / opening).read_bytes(), b"MSB1 example payload")
+        self.assertFalse((output / "site/private.bin").exists())
         for unexpected in ("site/.env", "site/private.json", "tests", "data/cases", ".git"):
             self.assertFalse((output / unexpected).exists(), unexpected)
         self.assertTrue((output / "Dockerfile").is_file())

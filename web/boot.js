@@ -5,6 +5,7 @@
   let signalFirstFrame;
   let showInitializationProgress;
   let saveEngine;
+  let prioritizeOraclePrefetch;
 
   function installSaveLifecycle(flush) {
     if (typeof saveEngine?.rtenv?.magicStoreFlushUserFS !== "function") return false;
@@ -31,15 +32,33 @@
     const NativeContext = global[key];
     let context = null;
     let activated = false;
+    let reserved = false;
     function resume() {
       activated = true;
-      if (context?.state === "suspended") context.resume().catch(() => {});
+      // A click before Godot creates its context still has to use the browser gesture.
+      if (NativeContext && !context) {
+        try {
+          context = new NativeContext();
+          reserved = true;
+        } catch {
+          return;
+        }
+      }
+      if (context && context.state !== "closed") {
+        context.resume().catch(() => {});
+      }
+      return context;
     }
     if (NativeContext) {
       global[key] = new Proxy(NativeContext, {
         construct(target, args, newTarget) {
+          if (reserved) {
+            reserved = false;
+            return context;
+          }
           context = Reflect.construct(target, args, newTarget);
           if (activated) resume();
+          else context.suspend().catch(() => {});
           return context;
         },
       });
@@ -91,8 +110,33 @@
     return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   }
 
+  function oraclePriority(oracleFile) {
+    if (!oracleFile) return () => {};
+    const oracleUrl = new URL(oracleFile, global.location.href).href;
+    let restore = () => {};
+    return (enabled) => {
+      restore();
+      if (!enabled) return;
+      const fetch = global.fetch;
+      const prioritizedFetch = (input, options) => {
+        const url = typeof input === "string" || input instanceof URL
+          ? new URL(input, global.location.href).href
+          : input?.url;
+        if (url !== oracleUrl) return fetch.call(global, input, options);
+        restore();
+        return fetch.call(global, input, { ...options, priority: "low" });
+      };
+      restore = () => {
+        if (global.fetch === prioritizedFetch) global.fetch = fetch;
+        restore = () => {};
+      };
+      global.fetch = prioritizedFetch;
+    };
+  }
+
   function start(configuration, packs, threads, failure) {
     global.magicStorePackManifest = packs;
+    prioritizeOraclePrefetch = oraclePriority(packs.oracle?.file);
     const canvas = document.getElementById("canvas");
     const overlay = document.getElementById("loading");
     const cover = document.getElementById("loading-cover");
@@ -102,7 +146,15 @@
     const retry = document.getElementById("retry");
     const door = document.getElementById("open-door");
     const unlockAudio = audioActivation();
-    let opening = false;
+    const openingMusic = global.MagicStoreOpeningMusic?.create(configuration.openingMusic, configuration.persistentPaths?.[0]);
+    global.magicStoreOpeningMusic = openingMusic;
+    if (openingMusic) afterBrowserPaint().then(openingMusic.prefetch);
+    const readyLabel = door.dataset.ready || door.textContent;
+    const lightingLabel = door.dataset.lighting || readyLabel;
+    let ready = false;
+    let openingRequested = false;
+    let downloaded = false;
+    canvas.inert = true;
 
     const coverFull = new Image();
     coverFull.onload = () => { cover.src = coverFull.src; };
@@ -113,7 +165,7 @@
     const mainPack = packs.core?.file || configuration.mainPack || configuration.executable + ".pck";
     if (packs.core) configuration.fileSizes[mainPack] = packs.core.bytes;
     configuration.onProgress = (current, total) => {
-      if (opening || total <= 0) return;
+      if (downloaded || total <= 0) return;
       progress.max = total;
       progress.value = Math.min(current, total);
       progressText.textContent = current / 1e6 < 0.05
@@ -129,7 +181,9 @@
     dropOldWebCaches().catch((error) => console.warn("Cache cleanup", error));
     retry.addEventListener("click", () => global.location.reload());
     function failed(error) {
+      openingMusic?.dismiss();
       console.error(error);
+      status.hidden = false;
       status.textContent = failure;
       progress.hidden = true;
       progressText.hidden = true;
@@ -142,42 +196,69 @@
     }
     const engine = new Engine(configuration);
     saveEngine = engine;
-    door.addEventListener("click", async () => {
-      unlockAudio();
-      opening = true;
+
+    async function reveal() {
+      const duration = global.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? 0
+        : Number(overlay.dataset.fadeMs || 0);
+      await overlay.animate({ opacity: [1, 0] }, { duration, fill: "forwards" }).finished;
+      overlay.remove();
+      canvas.inert = false;
+      global.MagicStoreFullscreen.setGameReady();
+      canvas.focus();
+    }
+
+    door.addEventListener("click", () => {
+      const context = unlockAudio();
+      openingMusic?.open(context);
+      openingRequested = true;
       door.disabled = true;
-      door.hidden = true;
-      status.textContent = door.dataset.opening;
-      progress.removeAttribute("value");
-      progressText.hidden = true;
+      if (ready) {
+        reveal().catch(failed);
+      } else {
+        door.hidden = true;
+        status.textContent = door.dataset.opening;
+      }
+    });
+    canvas.addEventListener("pointerdown", unlockAudio, { once: true });
+
+    async function prepareTitle() {
+      downloaded = true;
       showInitializationProgress = (fraction) => {
         progress.max = 1;
         progress.value = Math.min(1, Math.max(0, fraction));
-        progressText.hidden = false;
         progressText.textContent = Math.round(progress.value * 100) + "%";
       };
-      // Paint the loading paper before entering the WebAssembly main loop.
+      showInitializationProgress(0);
+      door.textContent = lightingLabel;
+      door.disabled = false;
+
+      // Present the lighting state before entering the WebAssembly main loop.
       await afterBrowserPaint();
+      await openingMusic?.beforeEngineStart();
       try {
         await Promise.all([
           new Promise((resolve) => { signalFirstFrame = resolve; }),
-          engine.start({ canvas, args: ["--main-pack", mainPack, ...configuration.args] }),
+          engine.start({ canvas, focusCanvas: false, args: ["--main-pack", mainPack, ...configuration.args] }),
         ]);
-        // Godot has drawn the startup screen. Keep the card over the canvas until the browser can present it.
+        // Let the browser composite the startup frame under the opaque loading card.
         await afterBrowserPaint();
-        overlay.remove();
-        global.MagicStoreFullscreen.setGameReady();
-        canvas.focus();
-      } catch (error) {
-        failed(error);
+        ready = true;
+        if (openingRequested) {
+          await reveal();
+        } else {
+          status.hidden = true;
+          door.textContent = readyLabel;
+        }
       } finally {
         signalFirstFrame = undefined;
         showInitializationProgress = undefined;
       }
-    });
-    canvas.addEventListener("pointerdown", unlockAudio, { once: true });
-    Promise.all([engine.init(configuration.executable), engine.preloadFile(mainPack, mainPack)])
-      .then(() => { door.disabled = false; })
+    }
+
+    const initialized = engine.init(configuration.executable).then(() => openingMusic?.restoreVolume());
+    Promise.all([initialized, engine.preloadFile(mainPack, mainPack)])
+      .then(prepareTitle)
       .catch(failed);
   }
 
@@ -187,5 +268,6 @@
     initializationProgress: (fraction) => showInitializationProgress?.(fraction),
     installSaveLifecycle,
     synchronizeSave,
+    oraclePrefetchPriority: (enabled) => prioritizeOraclePrefetch?.(enabled),
   };
 })(window);
