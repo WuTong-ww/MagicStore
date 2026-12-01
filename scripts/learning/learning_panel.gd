@@ -21,6 +21,11 @@ func setup(owner_host: Node) -> bool:
 	Units.constant(box,"separation",int(layout.gap))
 	box.add_child(UI.paper_heading(view.copy.title))
 	box.add_child(UI.label(view.copy.basic,int(layout.font)))
+	var tarot := preload("res://scripts/divination/tarot_reference.gd").load_config()
+	if not tarot.is_empty():
+		var collection := UI.button(tarot.copy.collection,func(): host.open_tarot_collection())
+		collection.name = "TarotCollectionTab"
+		box.add_child(collection)
 	var scroll := ScrollContainer.new()
 	scroll.name = "LearningListScroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL

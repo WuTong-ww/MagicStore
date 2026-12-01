@@ -142,10 +142,7 @@ func audit_long_case(dimensions: Vector2i) -> void:
 			await settle()
 			check(is_instance_valid(board.card_zoom),"revealed card opens its real zoom overlay")
 			audit(main,"longest card zoom x1.5 / "+str(dimensions))
-			var click := InputEventMouseButton.new()
-			click.button_index = MOUSE_BUTTON_LEFT
-			click.pressed = true
-			board.card_zoom._gui_input(click)
+			if is_instance_valid(board.card_zoom): board.card_zoom.paper_close.pressed.emit()
 			await settle()
 			check(not is_instance_valid(board.card_zoom),"zoom closes before the next phase")
 		if phase == "closed":

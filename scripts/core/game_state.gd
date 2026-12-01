@@ -42,6 +42,7 @@ const EmergentCopy = preload("res://scripts/divination/emergent_case_copy.gd")
 const CaseCoordinator = preload("res://scripts/providers/case_generation_coordinator.gd")
 const CaseTransport = preload("res://scripts/providers/case_transport_config.gd")
 const LearningStore = preload("res://scripts/learning/learning_store.gd")
+const TarotReference = preload("res://scripts/divination/tarot_reference.gd")
 const SHOP_ACTIONS := ["procure_item", "receive_material_gift", "gather_material", "sell_material", "register_demand", "research_recipe", "craft_item", "craft_finalize", "sell_product", "use_product", "review_case"]
 const PEOPLE_ACTIONS := ["book_arrival", "save_appearance", "wait", "invite_contact"]
 var shop_config: Dictionary = {}
@@ -233,6 +234,20 @@ func case_board_view() -> Dictionary:
 	var order: Array = story_config.get("rules",{}).get("case_order",[])
 	view["show_guide"] = not order.is_empty() and view.get("id") == str(order.front()) and state.processed_actions.values().any(func(row: Variant) -> bool: return row is Dictionary and row.get("action_type") == "new_game")
 	return view
+
+func pending_tarot_intro_receipt() -> String:
+	var save_id := str(state.get("save_id",""))
+	if save_id.is_empty(): return ""
+	var receipt := "r4_tarot_intro_" + save_id.sha256_text()
+	if state.processed_actions.has(receipt) or TarotReference.has_reveals(state): return ""
+	return receipt
+
+func tarot_collection_view() -> Array[Dictionary]:
+	if state.is_empty() or _divination == null: return []
+	var lessons := {}
+	if not state.get("learning",{}).get("progress",{}).get("fiction",{}).get("runs",{}).is_empty():
+		lessons = LearningStore.bundle(_divination.data).get("definitions",{})
+	return TarotReference.collection(state,_divination.definitions_for(state),lessons,_divination.data.decks.tarot)
 
 func modelscope_available() -> bool:
 	return _modelscope_dialogue != null and not _modelscope_config.is_empty() and _modelscope_dialogue.is_available()

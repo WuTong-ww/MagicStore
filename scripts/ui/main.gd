@@ -673,6 +673,8 @@ func run_action(action_type: String, extra: Dictionary = {}, command_id: String 
 		if is_instance_valid(presentation_audio) and not action_type.begins_with("case_") and action_type != "story_choice" and not (_entry_ui and action_type in ["new_game","load_game"]):
 			presentation_audio.play_ui("coin" if action_type in ["procure_item","sell_product","sell_material"] else "confirm")
 		if action_type in ["new_game", "load_game"]:
+			for modal: Node in _modal_layer.get_children():
+				if modal is ModalPanel and modal.has_meta("tarot_reference_modal"): modal.close_requested.emit()
 			for paper: ModalPanel in [echo_window,ending_window]:
 				if is_instance_valid(paper): paper.hide()
 			_echo_follow_ending = false
@@ -1333,6 +1335,13 @@ func open_divination(which: String) -> void:
 
 func _divination_debug_learning() -> bool:
 	return GameState.learning_debug_enabled()
+
+func open_tarot_collection() -> void:
+	if busy or _closing: return
+	if _web_packs != null and not _web_packs.is_ready("oracle"):
+		_web_packs.cancel_wait()
+		if not await _web_packs.wait_for("oracle") or not is_inside_tree() or _closing: return
+	preload("res://scripts/ui/tarot_collection.gd").open(self,GameState.tarot_collection_view())
 
 func open_learning() -> bool:
 	if _web_packs != null and not _web_packs.is_ready("world"):
