@@ -3,6 +3,7 @@ extends Node
 ## Presentation preferences are deliberately separate from GameState and saves.
 const MusicCatalog = preload("res://scripts/audio/music_catalog.gd")
 const UISoundCatalog = preload("res://scripts/audio/ui_sound_catalog.gd")
+const PanelMaterials = preload("res://scripts/ui/panel_materials.gd")
 const CONFIG_PATH := "res://data/ui/audio.json"
 var config: Dictionary = {}
 var settings_path := ""
@@ -10,12 +11,12 @@ var volumes: Dictionary = {}
 var current_music := ""
 var music_config: Dictionary = {}
 var _requested_path := ""
+var _requested_track_id := ""
 var _requested_allowed := false
 var _transition_epoch := 0
-var _opening_music_bridge
-var _opening_music_callback
-var _opening_music_requested := false
-var _opening_music_dismissed := false
+var browser_music_track_id := ""
+var _browser_music_bridge
+var _browser_music_callback
 var _voice_generations: Array[int] = []
 var _voice_paths: Array[String] = []
 var music_players: Array[AudioStreamPlayer] = []
@@ -38,15 +39,6 @@ static func config_valid(data: Dictionary) -> bool:
 	if not (data.day_minute < data.night_minute and data.night_minute < data.minutes_per_day) or data.ui_voices != floor(float(data.ui_voices)):
 		return false
 	if data.shutdown_poll_frames != floor(float(data.shutdown_poll_frames)):
-		return false
-	var readiness: Variant = data.get("opening_stream_readiness")
-	if not readiness is Dictionary:
-		return false
-	for key: String in ["window_seconds", "minimum_rate", "maximum_rate", "timeout_seconds"]:
-		var value: Variant = readiness.get(key)
-		if not (value is int or value is float) or not is_finite(float(value)) or value <= 0:
-			return false
-	if readiness.minimum_rate > 1.0 or readiness.maximum_rate < 1.0 or readiness.timeout_seconds < readiness.window_seconds:
 		return false
 	if not data.get("silence_db") is float and not data.get("silence_db") is int:
 		return false
@@ -92,6 +84,12 @@ static func music_key(data: Dictionary, page: String, clock_minutes: int) -> Str
 	var minute := posmod(clock_minutes, int(data.minutes_per_day))
 	return "day" if minute >= data.day_minute and minute < data.night_minute else "night"
 
+static func ui_playback_type(is_web: bool, driver_name: String) -> AudioServer.PlaybackType:
+	if not is_web:
+		return AudioServer.PLAYBACK_TYPE_DEFAULT
+	# Godot's Web sample backend starts through its position AudioWorklet.
+	return AudioServer.PLAYBACK_TYPE_SAMPLE if driver_name == "AudioWorklet" else AudioServer.PLAYBACK_TYPE_STREAM
+
 func _ready() -> void:
 	config = load_config()
 	music_config = MusicCatalog.load_data()
@@ -101,11 +99,12 @@ func _ready() -> void:
 		settings_path = config.settings_path
 	volumes = read_settings()
 	if OS.has_feature("web"):
-		_opening_music_bridge = JavaScriptBridge.get_interface("window").magicStoreOpeningMusic
+		_browser_music_bridge = JavaScriptBridge.get_interface("window").magicStoreOpeningMusic
 	_ui_random.randomize()
 	for bus: String in ["Music", "UI"]:
 		if AudioServer.get_bus_index(bus) < 0:
-			AudioServer.add_bus()
+			# Grow both the mixer and the Web sample bus list in the same order.
+			AudioServer.bus_count += 1
 			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus)
 	_apply_volume()
 	for index: int in range(2):
@@ -118,13 +117,30 @@ func _ready() -> void:
 		music_players.append(player)
 		_voice_generations.append(0)
 		_voice_paths.append("")
+	var ui_mode := ui_playback_type(OS.has_feature("web"), AudioServer.get_driver_name())
 	for index: int in range(int(config.ui_voices)):
 		var player := AudioStreamPlayer.new()
 		player.bus = "UI"
-		if OS.has_feature("web"):
-			player.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
+		player.playback_type = ui_mode
 		add_child(player)
 		ui_players.append(player)
+	if ui_mode == AudioServer.PLAYBACK_TYPE_SAMPLE:
+		_preload_web_ui_samples.call_deferred()
+
+func _preload_web_ui_samples() -> void:
+	var cues: Array[String] = ["click"]
+	var material_cues: Dictionary = PanelMaterials.load_config().get("audio", {})
+	for cue: String in material_cues.values():
+		if cue not in cues:
+			cues.append(cue)
+	# Decode at most one of the short button cues per frame during startup.
+	for cue: String in cues:
+		if _shutting_down or not is_inside_tree():
+			return
+		var stream := _load_ui_stream(str(config.sounds.get(cue, "")))
+		if stream is AudioStreamOggVorbis and not AudioServer.is_stream_registered_as_sample(stream):
+			AudioServer.register_stream_as_sample(stream)
+		await get_tree().process_frame
 
 func read_settings() -> Dictionary:
 	var data := ConfigFile.new()
@@ -161,8 +177,8 @@ func _apply_volume(channel: String = "") -> void:
 			var muted := is_zero_approx(value)
 			AudioServer.set_bus_mute(index, muted)
 			AudioServer.set_bus_volume_db(index, linear_to_db(value) if value > 0 else float(config.silence_db))
-			if row[0] == "music" and _opening_music_bridge != null:
-				_opening_music_bridge.setVolume(value, muted)
+			if row[0] == "music" and _browser_music_bridge != null:
+				_browser_music_bridge.setVolume(value, muted)
 
 ## UNRUN fragment for ShopAudio. Missing/forbidden assets never reach ResourceLoader.load.
 static func policy_allows_music(is_web: bool, is_public: bool, with_music: bool) -> bool:
@@ -187,26 +203,71 @@ func _load_music_stream(path: String) -> AudioStream:
 func transition(page: String, clock_minutes: int, public_context: Dictionary = {}) -> void:
 	if _shutting_down or config.is_empty() or music_players.is_empty():
 		return
-	var key := MusicCatalog.key_for(page,clock_minutes,music_config,public_context)
-	var track := MusicCatalog.track_for_slot(key,music_config)
+	var key := MusicCatalog.key_for(page, clock_minutes, music_config, public_context)
+	var track := MusicCatalog.track_for_slot(key, music_config)
 	var allowed := _runtime_music_allowed()
-	var path: String = str(track.get("runtime_path","")) if allowed else ""
-	if OS.has_feature("web") and not path.is_empty() and not ResourceLoader.exists(path,"AudioStream"):
-		path = ""
-	if key == current_music and path == _requested_path and allowed == _requested_allowed:
+	var track_id := str(track.get("id", "")) if allowed else ""
+	var path := _godot_music_path(track, allowed)
+	if key == current_music and path == _requested_path and track_id == _requested_track_id and allowed == _requested_allowed:
 		return
-	var leaving_opening := current_music == "opening" and key != "opening"
+	var new_track := current_music.is_empty() or track_id != _requested_track_id
 	current_music = key
 	_requested_path = path
+	_requested_track_id = track_id
 	_requested_allowed = allowed
+	# Pack availability and slots that share a track do not restart the browser voice.
+	if not browser_music_track_id.is_empty() and browser_music_track_id == track_id:
+		return
 	_invalidate_music_fade()
 	var epoch := _transition_epoch
-	# Initial routing can briefly request a shop page before its music or title is ready.
-	if leaving_opening or (key != "opening" and not path.is_empty()):
-		_dismiss_opening_music()
+	if new_track:
+		if _play_browser_music(track_id, epoch):
+			_release_music_voices()
+			return
+		_stop_browser_music(_music_fade_seconds())
+	_play_godot_music(path, epoch)
+
+func _godot_music_path(track: Dictionary, allowed: bool) -> String:
+	var path := str(track.get("runtime_path", "")) if allowed else ""
+	if OS.has_feature("web") and not path.is_empty() and not ResourceLoader.exists(path, "AudioStream"):
+		return ""
+	return path
+
+func _music_fade_seconds() -> float:
+	return float(music_config.get("crossfade_seconds", 0.0))
+
+func _play_browser_music(track_id: String, epoch: int) -> bool:
+	if _browser_music_bridge == null or track_id.is_empty():
+		return false
+	var seconds := _music_fade_seconds()
+	_browser_music_callback = _create_browser_music_callback(_queue_browser_music_fallback.bind(epoch))
+	if _browser_music_bridge.play(track_id, seconds, seconds, _browser_music_callback) != true:
+		return false
+	browser_music_track_id = track_id
+	return true
+
+func _create_browser_music_callback(callback: Callable) -> Variant:
+	return JavaScriptBridge.create_callback(callback)
+
+func _queue_browser_music_fallback(_args: Array, epoch: int) -> void:
+	_fallback_from_browser_music.call_deferred(epoch)
+
+func _fallback_from_browser_music(epoch: int) -> void:
+	if _shutting_down or epoch != _transition_epoch or browser_music_track_id.is_empty():
+		return
+	_stop_browser_music(_music_fade_seconds())
+	_play_godot_music(_requested_path, epoch)
+
+func _stop_browser_music(seconds: float) -> void:
+	browser_music_track_id = ""
+	_browser_music_callback = null
+	if _browser_music_bridge != null:
+		_browser_music_bridge.stop(seconds)
+
+func _play_godot_music(path: String, epoch: int) -> void:
 	var next := -1
 	# A -> B -> A reuses the still-live A voice at its current gain.
-	if allowed and not path.is_empty():
+	if not path.is_empty():
 		for index: int in range(music_players.size()):
 			if _voice_paths[index] == path and music_players[index].playing:
 				next = index
@@ -214,120 +275,39 @@ func transition(page: String, clock_minutes: int, public_context: Dictionary = {
 		if next < 0:
 			var stream := _load_music_stream(path)
 			if stream != null:
-				if key == "opening" and active_player < 0 and _wait_for_opening_music(str(track.id), epoch, path, stream):
-					return
-				next = _play_music_voice(path, stream)
+				next = (active_player + 1) % music_players.size()
+				_release_music_voice(next)
+				var player: AudioStreamPlayer = music_players[next]
+				_voice_paths[next] = path
+				player.stream = stream
+				player.play()
+				_remember_playback(player)
 	_fade_music_to(next, epoch)
 
-func _wait_for_opening_music(track_id: String, epoch: int, path: String, stream: AudioStream) -> bool:
-	if _opening_music_bridge == null or _opening_music_requested or _opening_music_dismissed:
-		return false
-	_opening_music_requested = true
-	_opening_music_callback = JavaScriptBridge.create_callback(_queue_opening_music.bind(epoch, path, stream))
-	if _opening_music_bridge.waitForTitle(track_id, _opening_music_callback) == true:
-		return true
-	_dismiss_opening_music()
-	return false
-
-func _queue_opening_music(args: Array, epoch: int, path: String, stream: AudioStream) -> void:
-	_start_opening_music.call_deferred(args, epoch, path, stream, Time.get_ticks_usec())
-
-func _start_opening_music(args: Array, epoch: int, path: String, stream: AudioStream, sampled_at: int) -> void:
-	if _shutting_down or epoch != _transition_epoch or _opening_music_callback == null:
-		return
-	_opening_music_callback = null
-	var position := 0.0
-	var seconds := 0.0
-	var duration := stream.get_length()
-	if args.size() == 2 and typeof(args[0]) in [TYPE_INT, TYPE_FLOAT] and typeof(args[1]) in [TYPE_INT, TYPE_FLOAT]:
-		if is_finite(args[0]) and is_finite(args[1]) and args[1] > 0.0 and is_finite(duration) and duration > 0.0:
-			var elapsed := float(Time.get_ticks_usec() - sampled_at) / 1000000.0
-			position = fposmod(float(args[0]) + elapsed, duration)
-			seconds = float(args[1])
-	if seconds <= 0.0:
-		_dismiss_opening_music()
-		_fade_music_to(_play_music_voice(path, stream), epoch)
-		return
-	var next := _play_music_voice(path, stream, position, true)
-	active_player = next
-	if not await _await_opening_stream(next, epoch, duration):
-		return
-	_fade_music_to(next, epoch, seconds)
-	_opening_music_bridge.acknowledgeHandoff()
-
-func _await_opening_stream(index: int, epoch: int, duration: float) -> bool:
-	var player: AudioStreamPlayer = music_players[index]
-	var generation := _voice_generations[index]
-	var readiness: Dictionary = config.opening_stream_readiness
-	var window_started := Time.get_ticks_usec()
-	var deadline := window_started + int(float(readiness.timeout_seconds) * 1000000.0)
-	var previous_position := player.get_playback_position()
-	# The Web stream playhead advances when the mixer supplies frames. Give the
-	# worklet time to receive them before fading out the browser source.
-	while not is_zero_approx(float(volumes.music)):
-		await get_tree().process_frame
-		if _shutting_down or epoch != _transition_epoch or generation != _voice_generations[index]:
-			return false
-		var now := Time.get_ticks_usec()
-		if now >= deadline:
-			break
-		var elapsed := float(now - window_started) / 1000000.0
-		if elapsed < float(readiness.window_seconds):
-			continue
-		var current_position := player.get_playback_position()
-		var rate := fposmod(current_position - previous_position, duration) / elapsed
-		if rate >= float(readiness.minimum_rate) and rate <= float(readiness.maximum_rate):
-			break
-		window_started = now
-		previous_position = current_position
-	return true
-
-func _dismiss_opening_music() -> void:
-	if _opening_music_bridge == null or _opening_music_dismissed:
-		return
-	_opening_music_dismissed = true
-	_opening_music_bridge.dismiss()
-	_opening_music_callback = null
-
-func _play_music_voice(path: String, stream: AudioStream, position: float = 0.0, start_muted: bool = false) -> int:
-	var next := (active_player + 1) % music_players.size()
-	_release_music_voice(next)
-	var player: AudioStreamPlayer = music_players[next]
-	_voice_paths[next] = path
-	player.stream = stream
-	if start_muted:
-		player.volume_linear = 0.0
-	player.play(position)
-	_remember_playback(player)
-	return next
-
-func _fade_music_to(next: int, epoch: int, opening_seconds: float = 0.0) -> void:
+func _fade_music_to(next: int, epoch: int) -> void:
 	active_player = next
 	# Invalid/missing catalog is immediate silence: no guessed music defaults.
 	if music_config.is_empty():
-		for index: int in range(music_players.size()):
-			_release_music_voice(index)
+		_release_music_voices()
 		return
-	var seconds := opening_seconds if opening_seconds > 0.0 else float(music_config.crossfade_seconds)
+	var seconds := _music_fade_seconds()
 	fade = create_tween().set_parallel(true)
 	for index: int in range(music_players.size()):
 		var player: AudioStreamPlayer = music_players[index]
-		if index == next and opening_seconds > 0.0:
-			# Match the shell's linear ramp of the same recording.
-			fade.tween_property(player, "volume_linear", 1.0, seconds)
-		else:
-			# A route change can interrupt the opening before its linear fade starts.
-			if is_inf(player.volume_db):
-				player.volume_db = float(config.silence_db)
-			fade.tween_property(player,"volume_db",0.0 if index == next else float(config.silence_db),seconds)
+		fade.tween_property(player, "volume_db", 0.0 if index == next else float(config.silence_db), seconds)
 	var generations: Array[int] = _voice_generations.duplicate()
-	fade.finished.connect(_finish_music_fade.bind(epoch,generations),CONNECT_ONE_SHOT)
+	fade.finished.connect(_finish_music_fade.bind(epoch, generations), CONNECT_ONE_SHOT)
 
 func _invalidate_music_fade() -> void:
 	_transition_epoch += 1
 	if fade != null and fade.is_valid():
 		fade.kill()
 	fade = null
+
+func _release_music_voices() -> void:
+	for index: int in range(music_players.size()):
+		_release_music_voice(index)
+	active_player = -1
 
 func _release_music_voice(index: int) -> void:
 	var player: AudioStreamPlayer = music_players[index]
@@ -348,12 +328,11 @@ func _finish_music_fade(epoch: int, generations: Array[int]) -> void:
 
 func _stop_music() -> void:
 	_invalidate_music_fade()
-	_dismiss_opening_music()
-	for index: int in range(music_players.size()):
-		_release_music_voice(index)
-	active_player = -1
+	_stop_browser_music(0.0)
+	_release_music_voices()
 	current_music = ""
 	_requested_path = ""
+	_requested_track_id = ""
 
 func _exit_tree() -> void:
 	_stop_players()
@@ -371,16 +350,15 @@ func playback_handles() -> Array[WeakRef]:
 func _stop_players() -> void:
 	_shutting_down = true
 	_invalidate_music_fade()
-	_dismiss_opening_music()
-	for index: int in range(music_players.size()):
-		_release_music_voice(index)
+	_stop_browser_music(0.0)
+	_release_music_voices()
 	for player: AudioStreamPlayer in ui_players:
 		_remember_playback(player)
 		player.stop()
 		player.stream = null
 	_ui_streams.clear()
-	active_player = -1
 	_requested_path = ""
+	_requested_track_id = ""
 
 func _pending_playbacks() -> int:
 	# Do not hold a playback Ref in the suspended coroutine's locals. This
@@ -417,18 +395,27 @@ func play_preview(path: String) -> bool:
 	var key: String = config.sound_catalog[path].key
 	return _play_ui_stream(path,1.0,float(config.ui_policy.gain_db.get(key,0.0)))
 
-func _play_ui_stream(path: String, pitch: float, gain_db: float) -> bool:
-	if _shutting_down or ui_players.is_empty() or not UISoundCatalog.path_valid(path) or not ResourceLoader.exists(path):
-		return false
+func _load_ui_stream(path: String) -> AudioStream:
+	if not UISoundCatalog.path_valid(path) or not ResourceLoader.exists(path):
+		return null
 	if not _ui_streams.has(path):
 		var stream := load(path) as AudioStream
-		if stream == null: return false
+		if stream == null:
+			return null
 		_ui_streams[path] = stream
+	return _ui_streams[path]
+
+func _play_ui_stream(path: String, pitch: float, gain_db: float) -> bool:
+	if _shutting_down or ui_players.is_empty():
+		return false
+	var stream := _load_ui_stream(path)
+	if stream == null:
+		return false
 	var player: AudioStreamPlayer = ui_players[next_voice]
 	next_voice = (next_voice + 1) % ui_players.size()
 	_remember_playback(player)
 	player.stop()
-	player.stream = _ui_streams[path]
+	player.stream = stream
 	player.pitch_scale = pitch
 	player.volume_db = gain_db
 	player.play()

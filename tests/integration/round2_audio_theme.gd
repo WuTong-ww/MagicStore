@@ -23,6 +23,12 @@ func run() -> void:
 	var script: Script = load("res://scripts/audio/shop_audio.gd")
 	var config: Dictionary = script.load_config()
 	check(script.config_valid(config), "audio JSON validates")
+	var has_web_modes := script.get_script_method_list().any(func(method: Dictionary) -> bool: return method.name == "ui_playback_type")
+	check(has_web_modes, "UI playback has an explicit driver policy")
+	if has_web_modes:
+		check(script.ui_playback_type(true, "AudioWorklet") == AudioServer.PLAYBACK_TYPE_SAMPLE, "Web UI uses the Godot AudioWorklet driver's sample route")
+		check(script.ui_playback_type(true, "ScriptProcessor") == AudioServer.PLAYBACK_TYPE_STREAM, "Web without AudioWorklet keeps streamed UI playback")
+		check(script.ui_playback_type(false, "AudioWorklet") == AudioServer.PLAYBACK_TYPE_DEFAULT, "native UI keeps the platform default")
 	var bad := config.duplicate(true)
 	bad.crossfade_seconds = -1
 	check(not script.config_valid(bad), "negative fade rejected")
@@ -36,7 +42,11 @@ func run() -> void:
 	audio.settings_path = "res://.tools/a3r-audio-settings-" + str(Time.get_ticks_usec()) + ".cfg"
 	root.add_child(audio)
 	await process_frame
-	check(AudioServer.get_bus_index("Music") >= 0 and AudioServer.get_bus_index("UI") >= 0, "music and UI use separate buses")
+	var music_bus := AudioServer.get_bus_index("Music")
+	var ui_bus := AudioServer.get_bus_index("UI")
+	check(music_bus > 0 and ui_bus > 0 and music_bus != ui_bus, "music and UI use separate buses")
+	check(music_bus > 0 and ui_bus > 0 and AudioServer.get_bus_send(music_bus) == &"Master" and AudioServer.get_bus_send(ui_bus) == &"Master", "appended buses keep Master at index zero and send to it explicitly")
+	check(audio.ui_players.all(func(player: AudioStreamPlayer) -> bool: return player.playback_type == AudioServer.PLAYBACK_TYPE_DEFAULT), "native UI voices keep their existing playback type")
 	var game: Node = root.get_node("GameState")
 	var original: Dictionary = game.snapshot()
 	check(audio.set_volume("music", 0.25) and audio.set_volume("ui", 0.75), "volume settings save successfully")

@@ -226,13 +226,14 @@ func _ready() -> void:
 	performance_probe = Perf.new()
 	performance_probe.host = self
 	add_child(performance_probe)
-	_initializing_web = false
 	call_deferred("_finish_startup_ui")
 
 
 func _finish_startup_ui() -> void:
 	_open_title_if_unresolved()
+	_initializing_web = false
 	if OS.has_feature("web"):
+		_refresh_music()
 		_startup_progress(1.0)
 		_signal_first_web_frame()
 
@@ -1916,7 +1917,7 @@ func _music_ending_visible() -> bool:
 	return is_instance_valid(label) and label.is_visible_in_tree() and not label.text.is_empty()
 
 func _refresh_music() -> void:
-	if _closing or not is_instance_valid(presentation_audio):
+	if _initializing_web or _closing or not is_instance_valid(presentation_audio):
 		return
 	var player_public: Dictionary = GameState.player_snapshot()
 	var case_public: Dictionary = GameState.case_board_view()

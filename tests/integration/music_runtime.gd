@@ -4,6 +4,37 @@ const Audio = preload("res://scripts/audio/shop_audio.gd")
 const Catalog = preload("res://scripts/audio/music_catalog.gd")
 const Context = preload("res://scripts/audio/music_context.gd")
 const Fixture = preload("res://tests/fixtures/music_fixture.gd")
+
+class BrowserAudio extends "res://tests/fixtures/music_fixture.gd":
+	func _create_browser_music_callback(callback: Callable) -> Variant:
+		return callback
+
+	func _godot_music_path(track: Dictionary, allowed: bool) -> String:
+		var path := str(track.get("runtime_path", ""))
+		return path if allowed and path not in missing_paths else ""
+
+class BrowserMusic extends RefCounted:
+	var available_tracks: Array[String] = []
+	var requests: Array[String] = []
+	var callbacks: Dictionary = {}
+	var fades: Array[Vector2] = []
+	var stops: Array[float] = []
+	var volume_updates: Array[Dictionary] = []
+
+	func play(track_id: String, fade_in: float, fade_out: float, unavailable: Callable) -> bool:
+		requests.append(track_id)
+		fades.append(Vector2(fade_in, fade_out))
+		if track_id not in available_tracks:
+			return false
+		callbacks[track_id] = unavailable
+		return true
+
+	func stop(fade_out: float) -> void:
+		stops.append(fade_out)
+
+	func setVolume(value: float, muted: bool) -> void:
+		volume_updates.append({"value": value, "muted": muted})
+
 var checks := 0
 var failures := 0
 
@@ -132,7 +163,60 @@ func run() -> void:
 	await process_frame
 	check(released.get_ref()==null,"controller and children are freed")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(settings))
+	await browser_routing(catalog)
 	finish()
+
+func browser_routing(catalog: Dictionary) -> void:
+	var audio: Node = BrowserAudio.new()
+	var bridge := BrowserMusic.new()
+	var opening := Catalog.track_for_slot("opening", catalog)
+	var day := Catalog.track_for_slot("day", catalog)
+	var night := Catalog.track_for_slot("night", catalog)
+	bridge.available_tracks.assign([opening.id, day.id])
+	audio.missing_paths.assign([opening.runtime_path, day.runtime_path])
+	audio.set("_browser_music_bridge", bridge)
+	var settings := "res://.tools/music-browser-test-" + str(Time.get_ticks_usec()) + ".cfg"
+	audio.settings_path = settings
+	root.add_child(audio)
+	await process_frame
+	check(bridge.volume_updates == [{"value": float(audio.volumes.music), "muted": false}], "browser starts with saved music volume")
+	audio.transition("front", 1080)
+	check(bridge.requests == [night.id] and audio.active_player >= 0 and audio.load_requests == [night.runtime_path], "a declined browser route immediately uses the Godot fallback")
+	audio.transition("title", 540)
+	check(audio.get("browser_music_track_id") == opening.id and audio.active_player == -1, "the browser accepts the opening before its Godot pack mounts")
+	check(audio.music_players.all(func(player: AudioStreamPlayer) -> bool: return player.stream == null) and audio.load_requests == [night.runtime_path], "browser acceptance retires old Godot music without opening another stream")
+	check(not bridge.fades.is_empty() and bridge.fades.back().is_equal_approx(Vector2.ONE * float(catalog.crossfade_seconds)), "the browser receives the two catalog fade durations")
+	audio.transition("front", 540)
+	audio.transition("consultation", 540, {"case_active": true})
+	check(bridge.requests == [night.id, opening.id, day.id] and audio.get("browser_music_track_id") == day.id, "shared day and case tracks play once via the browser")
+	var stale: Callable = bridge.callbacks.get(opening.id, Callable())
+	if stale.is_valid():
+		stale.call([])
+	await process_frame
+	await process_frame
+	check(audio.get("browser_music_track_id") == day.id and audio.load_requests == [night.runtime_path], "a late failure from the previous route cannot start Godot fallback")
+	var current: Callable = bridge.callbacks.get(day.id, Callable())
+	if current.is_valid():
+		current.call([])
+	await process_frame
+	await process_frame
+	check(audio.get("browser_music_track_id") == "" and audio.active_player == -1, "a failed browser route stays silent while its fallback pack is unavailable")
+	audio.missing_paths.erase(day.runtime_path)
+	audio.transition("consultation", 540, {"case_active": true})
+	check(audio.active_player >= 0 and audio.load_requests == [night.runtime_path, day.runtime_path] and bridge.requests.size() == 3, "newly available Godot music is retried without repeating the failed browser request")
+	check(audio.set_volume("music", 0.0) and not bridge.volume_updates.is_empty() and bridge.volume_updates.back() == {"value": 0.0, "muted": true}, "setting mute persists and reaches browser music")
+	var updates := bridge.volume_updates.size()
+	check(audio.set_volume("ui", 0.6) and bridge.volume_updates.size() == updates, "the UI slider leaves browser music volume alone")
+	audio.transition("title", 540)
+	check(await audio.shutdown_async() and not bridge.stops.is_empty() and bridge.stops.back() == 0.0, "shutdown immediately stops browser music and releases Godot playback")
+	if bridge.callbacks.has(opening.id):
+		bridge.callbacks[opening.id].call([])
+	await process_frame
+	await process_frame
+	check(audio.get("browser_music_track_id") == "" and audio.active_player == -1, "shutdown invalidates pending browser callbacks")
+	audio.queue_free()
+	await process_frame
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(settings))
 
 func finish() -> void:
 	print("MUSIC RUNTIME: %d checks, %d failures" % [checks,failures])
