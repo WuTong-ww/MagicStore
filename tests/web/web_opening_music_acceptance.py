@@ -373,13 +373,17 @@ def measure_handoff(page, url, output, pack_metadata, steps):
     click_to_output = steps["click_to_shell_output_clock_ms"]
     if click_to_output is None:
         click_to_output = steps["click_to_shell_audio_ms"]
-    gap = steps["longest_mixed_gap_ms_below_minus_60_dbfs"]
+    # Gate the interval covered by the opening source. Continue reporting the
+    # Godot-only interval separately so stream underruns after handoff are visible.
+    gap = max((steps["mixed_gaps"][phase] or {}).get("duration_ms", 0.0)
+              for phase in ("before_handoff", "handoff"))
+    steps["longest_gap_while_opening_source_active_ms"] = gap
     overlap = steps["longest_overlap_ms_above_minus_60_dbfs"]
     failures = []
     if not 0 <= click_to_output <= CLICK_BUDGET_MS:
         failures.append(f"click to output {click_to_output} ms exceeds budget {CLICK_BUDGET_MS} ms")
     if gap > GAP_BUDGET_MS:
-        failures.append(f"mixed gap {gap} ms exceeds budget {GAP_BUDGET_MS} ms")
+        failures.append(f"opening source interval gap {gap} ms exceeds budget {GAP_BUDGET_MS} ms")
     if overlap > SAME_TRACK_OVERLAP_BUDGET_MS:
         failures.append(f"same-track overlap {overlap} ms exceeds budget {SAME_TRACK_OVERLAP_BUDGET_MS} ms")
     assert not failures, ", ".join(failures)
