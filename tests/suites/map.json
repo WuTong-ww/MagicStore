@@ -7,6 +7,7 @@
     "tests/integration/cover_title.gd"
   ],
   "rules": [
+    {"paths": ["data/ai/**", "tests/http/modelscope_dialogue.gd", "tests/providers/modelscope_gameplay.gd", "tests/integration/modelscope_gameplay_flow.gd", "tests/integration/modelscope_returning_story.gd", "tools/deploy_modelscope_app.py", "tools/modelscope_precompress.cjs", "deploy/modelscope_app/**", "tools/pck_audit.py", "tests/export/r3_web_pack.gd"], "suites": [], "targets": ["tests/http/modelscope_dialogue.gd", "tests/providers/modelscope_gameplay.gd", "tests/integration/modelscope_gameplay_flow.gd", "tests/integration/modelscope_returning_story.gd", "tests/web/**", "tests/people"]},
     {"paths": ["tests/integration/round4_final_capture.gd"], "suites": ["r4_ui.txt", "r4_story.txt"], "targets": ["tests/ui/hotfix2_clicks.gd"]},
     {"paths": ["tests/integration/shelf_preview.gd"], "suites": ["r4_ui.txt"], "targets": ["tests/integration/shelf_render.gd", "tests/integration/item_visuals.gd"]},
     {"paths": ["tests/fixtures/case_flow_driver.gd"], "suites": ["r4_ui.txt", "r4_story.txt"], "targets": ["tests/integration/story_playthrough.gd"]},

@@ -15,6 +15,7 @@ func run() -> void:
 	var expect_music := "--expect-music" in OS.get_cmdline_user_args()
 	var game: Node = root.get_node("GameState")
 	check(Public.active() and not Public.load_config().is_empty(),"public feature and validated copy")
+	check(Public.modelscope_ai_enabled() == ("--expect-modelscope-ai" in OS.get_cmdline_user_args()),"only the ModelScope pack can enable the same-origin dialogue bridge")
 	check(game.content_error.is_empty(),"full runtime content initializes in the actual PCK")
 	game.configure_network("https://example.com/unused","test_value")
 	check(game.provider_status().mode == "offline" and game.connection_settings().url.is_empty(),"public build cannot enable gateway")

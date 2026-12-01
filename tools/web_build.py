@@ -3,7 +3,7 @@ import argparse,hashlib,html,json,os,re,shutil,subprocess,time
 from pathlib import Path
 from fontTools import subset
 from fontTools.ttLib import TTFont
-from pck_audit import audit_public
+from pck_audit import SERVER_ONLY_DATA, audit_public
 import web_audio
 import web_cover
 import web_pack_music
@@ -14,6 +14,8 @@ ROOT=Path(__file__).resolve().parents[1]
 RUNTIME=('assets','data','scenes','scripts','themes','shaders','web')
 COPY_KEYS={'title','loading','local','storage','storage_preview','progress','retry','failure','canvas','note_title','note','open','opening'}
 DEPLOYMENTS=('github','modelscope')
+VARIANT_USER_DIR={'preview':'MagicStorePreviewR3','main':'ZeroHourStore','modelscope_ai':'MagicStoreModelScopeAI'}
+MODELSCOPE_BRIDGE='modelscope-dialogue.js'
 
 def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
 def copy_valid(raw):
@@ -34,6 +36,22 @@ def render_loading_shell(template, copy, variant, deployment):
     for key in sorted(values, key=len, reverse=True):
         shell = shell.replace('$R3_'+key.upper(), html.escape(values[key]))
     return shell
+
+def variant_settings(variant):
+    user_dir=VARIANT_USER_DIR[variant]
+    # Keep the production root mount so its previous saves remain visible.
+    mounts=['/userfs'] if variant=='main' else ['/userfs/'+user_dir]
+    features=['public_web']
+    if variant=='modelscope_ai':
+        features.append('modelscope_ai')
+    return user_dir,mounts,features
+def render_shell(variant,copy,mounts,deployment='github'):
+    shell = render_loading_shell((ROOT/'web/shell.html').read_text(encoding='utf8'),copy,variant,deployment)
+    if variant=='modelscope_ai':
+        engine_script='<script src="$GODOT_URL"></script>'
+        assert shell.count(engine_script)==1
+        shell=shell.replace(engine_script,'<script src="'+MODELSCOPE_BRIDGE+'"></script>\n  '+engine_script)
+    return shell.replace('$R3_PERSISTENT_PATHS',json.dumps(mounts))
 
 def export_loading_font(copy,output):
     assert copy_valid(copy)
@@ -62,7 +80,8 @@ def references(root):
 
     for path in (root / 'data').rglob('*.json'):
         relative = path.relative_to(root).as_posix()
-        if relative.startswith(('data/art/', 'data/build/')) or relative == 'data/web_audio_build.json':
+        if (relative.startswith(('data/art/', 'data/build/'))
+                or relative == 'data/web_audio_build.json' or relative in SERVER_ONLY_DATA):
             continue
         value = json.loads(path.read_text(encoding='utf8'))
         if relative == 'data/shop/visuals.json':
@@ -85,8 +104,6 @@ def references(root):
     for path in text_paths:
         found.update(re.findall(r'res://([^"\s\'\)]+)', path.read_text(encoding='utf8')))
     return found
-
-
 TEXTURE_SUFFIXES = {'.png', '.webp', '.svg', '.jpg', '.jpeg'}
 DEVELOPMENT_DATA = {'assets/ART_ASSET_MANIFEST.json', 'assets/oracle/rws/provenance.json',
                     'data/web_audio_build.json', 'data/shop/economic_validation.json'}
@@ -98,7 +115,7 @@ def excluded(path, optimized, refs, music):
         return True
     if (name.startswith(('assets/_incoming/', 'assets/cover/', 'data/art/', 'data/build/',
                          'scripts/dev/', 'scenes/dev/', 'web/icons/'))
-            or name in DEVELOPMENT_DATA):
+            or name in DEVELOPMENT_DATA or name in SERVER_ONLY_DATA):
         return True
     if name.startswith('assets/audio/music/'):
         original = name.removesuffix('.import')
@@ -139,12 +156,20 @@ def run_engine(engine,stage,env,label,args,area):
     print(json.dumps(result),flush=True)
     if code or errors: raise RuntimeError('Godot stage failed: '+label)
     return result
-def build(variant='preview',baseline=False,music=False,attempt='',fixture_music=False,deployment='github'):
+def build(variant='preview',baseline=False,music=False,attempt='',fixture_music=False,deployment=None):
+    if deployment is None:
+        deployment = 'modelscope' if variant == 'modelscope_ai' else 'github'
     if deployment not in DEPLOYMENTS:
         raise ValueError(f"Unknown Web deployment: {deployment}")
     if fixture_music and (music or variant != 'preview' or baseline):
         raise ValueError("Fixture music is allowed only in a local optimized preview")
     with_music = music or fixture_music
+    optimized_preview = variant == 'preview' and not baseline
+    user_dir,mounts,features=variant_settings(variant)
+    if with_music:
+        features.append('withmusic')
+    if optimized_preview:
+        features.append('web_size_preview')
     mode = '-fixture-music' if fixture_music else '-music' if music else ''
     label=variant+('-baseline' if baseline else '-optimized')+mode
     if deployment != 'github':
@@ -168,12 +193,11 @@ def build(variant='preview',baseline=False,music=False,attempt='',fixture_music=
             # Never copy an import sidecar for an omitted original.
             if path.suffix=='.import' and excluded(Path(str(rel)[:-7]),not baseline,refs,music_paths): continue
             dest=stage/rel; dest.parent.mkdir(parents=True,exist_ok=True); shutil.copy2(str(path),str(dest)); copied+=1
-    if with_music and not baseline and variant == 'preview':
+    if with_music and optimized_preview:
         web_pack_music.prepare_music(stage,area,music_paths,fixture_music)
     project=(ROOT/'project.godot').read_text(encoding='utf8')
     if not baseline:
         project=project.replace('[autoload]\n','[autoload]\n\nWebResourcePacks="*res://scripts/ui/web_resource_packs.gd"\n',1)
-    user_dir='MagicStorePreviewR3' if variant=='preview' else 'ZeroHourStore'
     project=re.sub(r'config/custom_user_dir_name="[^"]*"','config/custom_user_dir_name="'+user_dir+'"',project)
     (stage/'project.godot').write_text(project,encoding='utf8')
     compressed=[]
@@ -190,13 +214,9 @@ def build(variant='preview',baseline=False,music=False,attempt='',fixture_music=
                 path.write_text(content,encoding='utf8')
             if re.search(r'(?m)^compress/mode=1$',content):
                 compressed.append(original)
-    copy=json.loads((ROOT/'web/copy.json').read_text(encoding='utf8'))
-    shell=render_loading_shell((ROOT/'web/shell.html').read_text(encoding='utf8'),copy,variant,deployment)
-    # Keep the existing production root mount so its previous saves remain visible.
-    mounts=['/userfs/'+user_dir] if variant=='preview' else ['/userfs']
-    shell=shell.replace('$R3_PERSISTENT_PATHS',json.dumps(mounts))
-    (stage/'web/shell.html').write_text(shell,encoding='utf8')
-    template, template_info = select_template(ROOT, variant == 'preview' and not baseline)
+    copy=json.loads((ROOT/'web/copy.json').read_text(encoding='utf8')); assert copy_valid(copy)
+    (stage/'web/shell.html').write_text(render_shell(variant,copy,mounts,deployment),encoding='utf8')
+    template, template_info = select_template(ROOT, optimized_preview)
     preset='''[preset.0]
 name="Web Public"
 platform="Web"
@@ -221,8 +241,7 @@ html/canvas_resize_policy=2
 html/focus_canvas_on_start=true
 progressive_web_app/enabled=false
 progressive_web_app/ensure_cross_origin_isolation_headers=false
-''' % (','.join(['public_web'] + (['withmusic'] if with_music else [])
-                   + (['web_size_preview'] if variant == 'preview' and not baseline else [])),template.as_posix())
+''' % (','.join(features),template.as_posix())
     (stage/'export_presets.cfg').write_text(preset,encoding='utf8')
     env=os.environ.copy(); env.pop('SSLKEYLOGFILE',None)
     for name in ('APPDATA','LOCALAPPDATA','TEMP','TMP'):
@@ -237,7 +256,13 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
     if not baseline:
         pack_root=area/'pack-root'; pack_root.mkdir()
         pack_args=['--main-pack',str(output/'index.pck'),'--script',str(ROOT/'tests/export/r3_web_pack.gd')]
-        if with_music: pack_args+=['--','--expect-music']
+        smoke_features=[]
+        if with_music:
+            smoke_features.append('--expect-music')
+        if variant=='modelscope_ai':
+            smoke_features.append('--expect-modelscope-ai')
+        if smoke_features:
+            pack_args+=['--',*smoke_features]
         stages.append(run_engine(engine,pack_root,env,'pack-smoke',pack_args,area))
         runtime_inventory=area/'runtime-inventory.json'
         write_runtime_check(runtime_inventory,stage,refs)
@@ -259,6 +284,8 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
         monolith.replace(area/'single-pack.pck')
     for script in ('wheel-focus.js', 'boot.js'):
         shutil.copy2(ROOT/'web'/script, output/script)
+    if variant=='modelscope_ai':
+        shutil.copy2(ROOT/'web'/MODELSCOPE_BRIDGE,output/MODELSCOPE_BRIDGE)
     export_loading_font(copy,output/'loading.woff2')
     web_cover.copy_public_files(output)
     licenses=output/'licenses'; licenses.mkdir()
@@ -276,7 +303,7 @@ progressive_web_app/ensure_cross_origin_isolation_headers=false
     print(json.dumps({'output':str(output),'site_bytes':report['site_bytes'],'pck_bytes':audit['file_bytes'],'core_bytes':packs.get('core',{}).get('bytes',audit['file_bytes']),'lossy_imports':len(compressed),'excluded_files':len(skipped)}),flush=True)
     return report
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(description=__doc__); parser.add_argument('--variant',choices=['preview','main'],default='preview'); parser.add_argument('--baseline',action='store_true'); parser.add_argument('--with-music',action='store_true'); parser.add_argument('--attempt',default='')
+    parser=argparse.ArgumentParser(description=__doc__); parser.add_argument('--variant',choices=VARIANT_USER_DIR,default='preview'); parser.add_argument('--baseline',action='store_true'); parser.add_argument('--with-music',action='store_true'); parser.add_argument('--attempt',default='')
     parser.add_argument('--fixture-music',action='store_true')
-    parser.add_argument('--deployment',choices=DEPLOYMENTS,default='github')
+    parser.add_argument('--deployment',choices=DEPLOYMENTS)
     args=parser.parse_args(); build(args.variant,args.baseline,args.with_music,args.attempt,args.fixture_music,args.deployment)

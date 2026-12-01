@@ -90,4 +90,35 @@ class PagesPreservation(unittest.TestCase):
                 with self.assertRaises(AssertionError): pages.download(name)
             request.assert_not_called()
 
+class WebVariants(unittest.TestCase):
+    def test_modelscope_enables_only_the_same_origin_bridge_and_isolates_saves(self):
+        import web_build
+        copy=json.loads((ROOT/'web/copy.json').read_text(encoding='utf8'))
+        self.assertTrue(web_build.copy_valid(copy))
+        expected={
+            'preview': ('MagicStorePreviewR3', ['/userfs/MagicStorePreviewR3'], ['public_web']),
+            'main': ('ZeroHourStore', ['/userfs'], ['public_web']),
+            'modelscope_ai': ('MagicStoreModelScopeAI', ['/userfs/MagicStoreModelScopeAI'], ['public_web', 'modelscope_ai']),
+        }
+        for variant, contract in expected.items():
+            with self.subTest(variant=variant):
+                user_dir, mounts, features=web_build.variant_settings(variant)
+                self.assertEqual((user_dir, mounts, features), contract)
+                shell=web_build.render_shell(variant, copy, mounts)
+                self.assertIn('configuration.persistentPaths = '+json.dumps(mounts), shell)
+                self.assertIn('<h1>'+copy['copy']['note_title']+'</h1>', shell)
+                self.assertEqual('<script src="modelscope-dialogue.js"></script>' in shell, variant=='modelscope_ai')
+                if variant=='modelscope_ai':
+                    self.assertLess(shell.index('modelscope-dialogue.js'), shell.index('$GODOT_URL'))
+
+    def test_modelscope_server_catalogs_are_not_public_pack_resources(self):
+        import pck_audit
+        import web_build
+        for name in ('data/ai/fixed_followup_topics.json', 'data/ai/web_dialogue_modes.json'):
+            with self.subTest(name=name):
+                self.assertTrue(web_build.excluded(Path(name), True, set(), False))
+                with patch.object(pck_audit, 'directory', return_value={'files': [{'source': name}]}):
+                    with self.assertRaisesRegex(ValueError, 'Non-public package entries'):
+                        pck_audit.audit_public('unused.pck')
+
 if __name__=='__main__': unittest.main()

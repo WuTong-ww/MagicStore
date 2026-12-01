@@ -2,6 +2,11 @@
 import json,re,struct
 from pathlib import Path
 
+SERVER_ONLY_DATA={
+    'data/ai/fixed_followup_topics.json',
+    'data/ai/web_dialogue_modes.json',
+}
+
 def directory(path):
     path=Path(path); size=path.stat().st_size
     with path.open('rb') as stream:
@@ -41,6 +46,7 @@ def audit_public(path,allow_music=False,music_sources=None):
     for row in report['files']:
         source=row['source']
         if source.startswith(('tests/','docs/','.tools/','tools/','server/','Cozy Tunes/')) or source.endswith(('.env','.key','.pem')): banned.append(source)
+        if source in SERVER_ONLY_DATA: banned.append(source)
         if source.startswith('data/build/') or source=='data/web_audio_build.json': banned.append(source)
         if source.startswith('assets/audio/music/'):
             original=source[:-7] if source.endswith('.import') else source

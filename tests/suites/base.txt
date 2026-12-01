@@ -18,6 +18,11 @@ tests/ui/drawer_defaults.gd
 tests/web/build_policy.py
 tests/web/audio_bundle.py
 tests/web/wheel_focus.cjs
+tests/web/modelscope_dialogue.cjs
+tests/http/modelscope_dialogue.gd
+tests/providers/modelscope_gameplay.gd
+tests/integration/modelscope_gameplay_flow.gd
+tests/integration/modelscope_returning_story.gd
 tests/learning/content.gd
 tests/learning/transactions.gd
 tests/learning/migration.gd
