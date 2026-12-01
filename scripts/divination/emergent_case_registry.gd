@@ -30,7 +30,27 @@ static func validate_config(value: Variant, base: Dictionary) -> bool:
 			return false
 	return value.limits.instance_bytes<value.limits.total_instance_bytes and value.limits.depth<=value.limits.resource_depth and value.limits.resource_depth<=32
 
+static var _web_authored_base: Dictionary = {}
+static var _web_runtime: Dictionary = {}
+
+
 static func open(authored_base: Dictionary) -> Dictionary:
+	if not OS.has_feature("web"):
+		return _open(authored_base)
+	# These are source assets in the immutable Web pack. The store still
+	# validates candidate owners, records, and proofs on each projection.
+	if _web_runtime.is_empty() or _web_authored_base != authored_base:
+		var runtime := _open(authored_base)
+		if not runtime.get("success",false): return runtime
+		_web_authored_base = authored_base.duplicate(true)
+		_web_runtime = runtime
+	var result := _web_runtime.duplicate(true)
+	# The full codec has mutable per-request error and validation state.
+	result.codecs["model_v1"] = FullCodec.new()
+	return result
+
+
+static func _open(authored_base: Dictionary) -> Dictionary:
 	var value: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))
 	if not validate_config(value,authored_base):
 		return {"success":false,"error_code":"AICASE_RUNTIME_CONFIG_INVALID"}
