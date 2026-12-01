@@ -152,7 +152,7 @@ static func _profile_valid(profile: Variant, rules: Dictionary, cards: Dictionar
 	return true
 
 ## Called only after validate_config. Arbitrary alternative truths are v2 work.
-static func materialize(kind: String, rules: Dictionary, requested: Dictionary = {}) -> Dictionary:
+static func materialize(kind: String, rules: Dictionary, requested: Dictionary = {}, legacy_answer_spacing: bool = false) -> Dictionary:
 	if kind not in rules.topics:
 		return {}
 	var profile: Dictionary = rules.profiles[kind]
@@ -182,6 +182,7 @@ static func materialize(kind: String, rules: Dictionary, requested: Dictionary =
 	var questions := []
 	var bindings := []
 	var proofs := []
+	var separator := " " if legacy_answer_spacing else ""
 	for index: int in range(profile.facts.size()):
 		var fact: Dictionary = profile.facts[index]
 		var answers := []
@@ -201,7 +202,7 @@ static func materialize(kind: String, rules: Dictionary, requested: Dictionary =
 			for material: String in materials:
 				texts.append(by_id[material].text)
 			var question_id := "question_"+str(index)+"_"+str(choice)
-			row.append({"id":question_id,"text":profile.buttons[index][choice],"answer":str(rules.copy.answer_prefix)+" ".join(texts),"evidence_ids":materials,"requires_familiarity":0,"legacy_topic_id":question_id})
+			row.append({"id":question_id,"text":profile.buttons[index][choice],"answer":str(rules.copy.answer_prefix)+separator.join(texts),"evidence_ids":materials,"requires_familiarity":0,"legacy_topic_id":question_id})
 		questions.append(row)
 		bindings.append({"fact_key":fact.id,"evidence_id":"fact_"+str(fact.id),"value":values[fact.id]})
 		proofs.append({"slot_id":fact.id,"answer_id":values[fact.id],"rule":"fact_equals","premises":[fact.id]})

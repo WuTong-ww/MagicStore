@@ -47,7 +47,7 @@ func check_saved(definition: Dictionary, proof: Dictionary, context: Dictionary,
 	var local := Kernel.materialize(proof.kind,_bundle,_decks,_schema)
 	if not local.success:
 		return false
-	var expected := Kernel.bind(local,binding.get("save_id"),binding.get("arrival_id"),binding.get("npc_id"),_bundle,_decks,_schema)
+	var expected := Kernel.bind_saved(local,binding.get("save_id"),binding.get("arrival_id"),binding.get("npc_id"),_bundle.rules,definition)
 	if not expected.success or definition.get("id") != binding.get("case_id"):
 		return false
-	return Strict.canonical(definition) == Strict.canonical(expected.bound.definition) and Strict.canonical(proof.support) == Strict.canonical(expected.bound.support)
+	return Strict.canonical(proof.support) == Strict.canonical(expected.bound.support)

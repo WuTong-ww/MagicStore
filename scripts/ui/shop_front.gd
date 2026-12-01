@@ -11,6 +11,7 @@ const Portrait = preload("res://scripts/people/portrait.gd")
 const JournalConfig = preload("res://scripts/ui/front_journal_config.gd")
 const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 const Layout = preload("res://scripts/ui/responsive_layout.gd")
+const Materials = preload("res://scripts/ui/panel_materials.gd")
 
 const SceneArt = preload("res://scripts/shop/scene_visual.gd")
 var scene_visual: Control
@@ -248,6 +249,7 @@ func refresh() -> void:
 	begin_button.show()
 	case_label.show()
 	next_button.show()
+	_set_closing_primary(false)
 	rest_button.show()
 	var previous_index := maxi(guest_picker.selected, 0)
 	var people: Dictionary = GameState.people_view()
@@ -323,6 +325,7 @@ func _refresh_daily_journal(daily: Dictionary, active: Dictionary) -> void:
 	var pending: bool = is_instance_valid(host) and bool(host.busy)
 	var completed := int(daily.completed)
 	var total := int(daily.total)
+	var ready_to_close := phase == "reception" and active.is_empty() and completed >= total
 	legacy_title.hide()
 	legacy_note.hide()
 	guest_picker.hide()
@@ -366,12 +369,13 @@ func _refresh_daily_journal(daily: Dictionary, active: Dictionary) -> void:
 	guest_status.text = str(copy.guest_active) if not active.is_empty() else str(copy.guest_waiting)
 	case_label.visible = phase == "reception" and completed >= total
 	case_label.text = str(copy.all_served)
-	begin_button.visible = phase == "reception"
+	begin_button.visible = phase == "reception" and not ready_to_close
 	begin_button.text = str(copy.resume_visit) if not active.is_empty() else str(copy.next_customer)
-	begin_button.disabled = phase != "reception" or pending or (active.is_empty() and (completed >= total or next_guest.is_empty()))
+	begin_button.disabled = not begin_button.visible or pending or (active.is_empty() and next_guest.is_empty())
 	next_button.visible = phase != "morning"
 	next_button.text = str(copy.next_day) if phase == "closing" else str(copy.close_shop)
 	next_button.disabled = pending or not active.is_empty() or (phase == "reception" and completed < total)
+	_set_closing_primary(ready_to_close)
 	history_button.disabled = pending
 	study_button.disabled = pending or not active.is_empty()
 	daily_summary.visible = phase == "closing"
@@ -386,7 +390,7 @@ func _refresh_daily_journal(daily: Dictionary, active: Dictionary) -> void:
 		daily_summary.text = str(journal.copy.summary_pending if not summary.has("stars") else copy.summary_format).format(fields)
 		daily_monologue.text = str(copy.monologue_title)+"\n"+str(summary.monologue)
 	primary_paper.visible = not drawer.expanded
-	var main_action: Button = daily_read_button if phase == "morning" else (next_button if phase == "closing" or (active.is_empty() and completed >= total) else begin_button)
+	var main_action: Button = daily_read_button if phase == "morning" else (next_button if phase == "closing" or ready_to_close else begin_button)
 	primary_paper.text = main_action.text
 	primary_paper.disabled = main_action.disabled
 	# Sequential mode uses two intentional pages, never a height-based split
@@ -401,6 +405,13 @@ func _refresh_daily_journal(daily: Dictionary, active: Dictionary) -> void:
 	if not notification.is_empty() and notification_id != _notification_signature:
 		_notification_signature = notification_id
 		drawer.set_notification(notification)
+
+func _set_closing_primary(primary: bool) -> void:
+	var variation := &"WaxButton" if primary else &"PaperButton"
+	if next_button.theme_type_variation == variation: return
+	next_button.theme_type_variation = variation
+	Materials.apply_button(next_button,"wax" if primary else "paper_tag")
+	Units.ensure_tree(next_button)
 
 func _refresh_journal(daily: Dictionary) -> void:
 	var signature := JSON.stringify([daily.get("queue",[]),daily.get("today",{})])

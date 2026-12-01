@@ -165,7 +165,11 @@ func case_echo_view(visit_id: String = "") -> Dictionary:
 	return CaseEcho.public_view(state,id,_divination.definitions_for(state) if _divination != null else {})
 
 func daily_loop_view() -> Dictionary:
-	return DailyLoop.public_view(state,daily_loop_config)
+	var view := DailyLoop.public_view(state,daily_loop_config)
+	if _divination != null:
+		for guest: Dictionary in view.get("queue",[]):
+			guest.opening = _divination.opening_text_for_display(guest.npc_id,guest.opening)
+	return view
 
 func next_guest_portrait_view() -> Dictionary:
 	# Read-only UI preparation from committed reservations. No case definition,

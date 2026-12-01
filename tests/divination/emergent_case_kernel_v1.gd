@@ -1,6 +1,7 @@
 extends SceneTree
 ## AUTHORED NOT RUN. Pure kernel contracts, never a gameplay/online report.
 const Kernel = preload("res://scripts/divination/emergent_case_kernel_v1.gd")
+const FallbackCodec = preload("res://scripts/divination/emergent_case_fallback_codec_v1.gd")
 const Rules = preload("res://scripts/divination/emergent_case_rules_v1.gd")
 const Strict = preload("res://scripts/divination/emergent_case_json_v1.gd")
 const Schema = preload("res://scripts/divination/case_schema.gd")
@@ -53,10 +54,19 @@ func run() -> void:
 	var parsed := Strict.new().parse("{\"integer\":1,\"decimal\":1.0}",65536,14)
 	check(parsed.success and parsed.value.integer is int and parsed.value.decimal is float,"integer JSON tokens stay distinct from decimal tokens")
 	var state := {"save_id":"save_gd_v1_golden","clock_minutes":22000,"people":{"profiles":{},"arrivals":{}},"divination":{"cases":{},"emergent_cases":{"version":1,"instances":{}}}}
+	var legacy_records := {}
+	var codec := FallbackCodec.new(bundle.rules,base.decks,schema)
 	for vector: Dictionary in golden.value.vectors:
 		check(Rules.shape(vector,["kind","draft_hash","save_id","arrival_id","npc_id","namespace","bound_definition_hash","fallback_kind"]),"each golden vector has strict fields")
 		var checked := Kernel.validate_draft(bundle.anchors[vector.kind],bundle,base.decks,schema)
-		check(checked.success and checked.hash==vector.draft_hash and checked.proof.base_routes==27,"Python/Godot wrapper hash and all 27 proof routes / "+str(vector.kind))
+		var replies: String = JSON.stringify(checked.get("draft",{}).get("definition",{}).get("questions",[]))
+		check(not replies.contains("。 ") and not replies.contains("。　"),"authored guest answers have no extra sentence spacing / "+str(vector.kind))
+		var legacy := Rules.materialize(vector.kind,bundle.rules,{},true)
+		check(checked.success and Kernel.digest(legacy)==vector.draft_hash and checked.proof.base_routes==27,"historical wrapper hash and all 27 proof routes / "+str(vector.kind))
+		var clean_legacy := legacy.duplicate(true)
+		for row: Array in clean_legacy.definition.questions:
+			for question: Dictionary in row: question.answer = str(question.answer).replace("。 ","。")
+		check(clean_legacy==checked.draft,"fresh wrapper only removes sentence spaces / "+str(vector.kind))
 		var regenerated := Kernel.materialize(vector.kind,bundle,base.decks,schema)
 		check(regenerated.success and regenerated.draft==bundle.anchors[vector.kind],"JSON materializer reconstructs the complete authored wrapper / "+str(vector.kind))
 		if not checked.success:
@@ -66,10 +76,23 @@ func run() -> void:
 		var selected := Kernel.fallback_for(vector.save_id,vector.arrival_id,vector.npc_id,bundle,base.decks,schema)
 		check(selected.success and selected.draft.kind==vector.fallback_kind,"full SHA modulo fallback agrees with Python / "+str(vector.kind))
 		var ready := Kernel.ready_record(checked,vector.save_id,vector.arrival_id,vector.npc_id,20000,{"kind":"fallback","protocol_version":1,"template_id":checked.draft.template_id},bundle,base.decks,schema)
-		check(ready.success and ready.record.definition_hash==vector.bound_definition_hash and Schema.definition_hash(ready.record.definition)==ready.record.definition_hash,"bound definition hash agrees with Python and unchanged CaseSchema / "+str(vector.kind))
+		check(ready.success and Schema.definition_hash(ready.record.definition)==ready.record.definition_hash,"fresh definition hash agrees with common CaseSchema / "+str(vector.kind))
 		if not ready.success:
 			finish()
 			return
+		var previous := Kernel._bind(legacy,vector.save_id,vector.arrival_id,vector.npc_id,bundle.rules)
+		check(previous.success and Kernel.digest(previous.bound.definition)==vector.bound_definition_hash,"saved definition matches the original Python/Godot hash / "+str(vector.kind))
+		var legacy_record: Dictionary = ready.record.duplicate(true)
+		legacy_record.definition = previous.bound.definition
+		legacy_record.definition_hash = vector.bound_definition_hash
+		legacy_records[vector.arrival_id] = legacy_record
+		var context := {"case_id":ready.record.definition.id,"npc_id":vector.npc_id,"npc_kind":"ordinary","public_rumors":[]}
+		var binding := {"save_id":vector.save_id,"arrival_id":vector.arrival_id,"npc_id":vector.npc_id,"case_id":context.case_id,"source":{"kind":"fallback","tag":ready.record.template_id}}
+		var proof := {"protocol_version":ready.record.protocol_version,"template_id":ready.record.template_id,"kind":ready.record.kind,"support":ready.record.support}
+		check(codec.check_saved(ready.record.definition,proof,context,binding) and codec.check_saved(legacy_record.definition,proof,context,binding),"production codec accepts both exact saved texts / "+str(vector.kind))
+		var altered: Dictionary = legacy_record.definition.duplicate(true)
+		altered.questions[0][0].answer += "。"
+		check(not codec.check_saved(altered,proof,context,binding),"production codec rejects a third wording / "+str(vector.kind))
 		check(Kernel.validate_support(ready.record.definition,ready.record.support,bundle.rules).success,"bound saved proof remains consistent with the exact same truth and candidate IDs / "+str(vector.kind))
 		for alteration: String in ["reuse","cross_slot","value"]:
 			var malformed: Dictionary = ready.record.duplicate(true)
@@ -85,6 +108,11 @@ func run() -> void:
 		state.divination.emergent_cases.instances[vector.arrival_id] = ready.record
 		state.divination.cases["visit_"+str(vector.kind)] = {"case_id":ready.record.definition.id,"npc_id":vector.npc_id,"world_facts":ready.record.definition.truth.duplicate(true)}
 	var state_before := state.duplicate(true)
+	var legacy_state := state.duplicate(true)
+	legacy_state.divination.emergent_cases.instances = legacy_records
+	var legacy_before := legacy_state.duplicate(true)
+	var legacy_result := Kernel.build(legacy_state,base,definitions,bundle,base.decks,schema)
+	check(legacy_result.success and legacy_state == legacy_before,"legacy catalog loads the exact saved records without rewriting them")
 	var result := Kernel.build(state,base,definitions,bundle,base.decks,schema)
 	check(result.success,"build six saved kernel instances over the real catalog")
 	check(state==state_before and base==base_before and definitions==definitions_before,"successful build changes no caller/global dictionaries")
