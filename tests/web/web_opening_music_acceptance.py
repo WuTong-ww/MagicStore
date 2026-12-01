@@ -46,8 +46,8 @@ def click_measured(page, label, name, **options):
 
 def recording(page):
     capture = page.evaluate("""() => {
-      const {blocks,marks,starts,ramps,errors,context} = bgmQA;
-      return {blocks,marks,starts,ramps,errors,rate:context.sampleRate};
+      const {blocks,marks,starts,ramps,events,errors,context} = bgmQA;
+      return {blocks,marks,starts,ramps,events,errors,rate:context.sampleRate};
     }""")
     assert not capture["errors"], capture["errors"]
     return capture
@@ -214,9 +214,12 @@ def run_gameplay(page, url, candidate, result):
     if candidate:
         result["track_starts"] = capture["starts"]
         result["gain_ramps"] = capture["ramps"]
+        result["audio_events"] = capture["events"]
         title, shop = capture["starts"]
         assert abs(title["hertz"] - 220) < 12 and abs(shop["hertz"] - 331) < 12, capture["starts"]
         assert title["loop"] and shop["loop"], capture["starts"]
+        transition = blocks_between(capture, shop["when"] - 0.4, shop["when"] + 1.5)
+        assert not silence_runs(transition, 2, capture["rate"]), "Audible gap during scene change"
         for voice, target, seconds in [(title, 1, 1), (title, 0, 1.5), (shop, 1, 1.5)]:
             assert any(r["id"] == voice["gain"] and r["value"] == target
                        and abs(r["end"] - r["now"] - seconds) < 0.06 for r in capture["ramps"]), capture["ramps"]

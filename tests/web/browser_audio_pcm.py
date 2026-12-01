@@ -10,7 +10,7 @@ INSTALL = r"""
   const Native = window[key];
   if (!Native) return;
   const q = window.bgmQA = {
-    blocks: [], marks: [], starts: [], ramps: [], errors: [], nodes: new WeakMap(),
+    blocks: [], marks: [], starts: [], ramps: [], events: [], errors: [], nodes: new WeakMap(),
     mark(label) {
       const c = this.context;
       const stamp = {label, wall: performance.now(), time: c.currentTime, trusted: false};
@@ -18,6 +18,31 @@ INSTALL = r"""
       return stamp;
     }
   };
+  function trace(event, data = {}) {
+    q.events.push({event, time: q.context?.currentTime ?? 0, wall: performance.now(), ...data});
+  }
+  let shell;
+  Object.defineProperty(window, "MagicStoreOpeningMusic", {
+    configurable: true, get: () => shell,
+    set(factory) {
+      shell = {...factory, create(...args) {
+        const api = factory.create(...args);
+        if (!api) return api;
+        for (const method of ["play", "stop", "open"]) {
+          const target = api[method];
+          if (!target) continue;
+          api[method] = (...parameters) => {
+            const data = method === "play"
+              ? { track: parameters[0], fadeIn: parameters[1], fadeOut: parameters[2] }
+              : method === "stop" ? { fadeOut: parameters[0] } : { state: parameters[0]?.state };
+            trace(method, data);
+            return target(...parameters);
+          };
+        }
+        return api;
+      }};
+    }
+  });
   const nativeConnect = AudioNode.prototype.connect;
   const nativeDisconnect = AudioNode.prototype.disconnect;
   const taps = new WeakMap();
@@ -32,6 +57,7 @@ INSTALL = r"""
     construct(target, args, ctor) {
       const c = Reflect.construct(target, args, ctor);
       q.context ??= c;
+      c.addEventListener("statechange", () => trace("context", {state: c.state}));
       const destinations = new Map();
       taps.set(c, {destinations, meter: null});
       const gain = c.createGain;
@@ -49,6 +75,14 @@ INSTALL = r"""
         const metadata = {};
         q.nodes.set(node, metadata);
         const start = node.start;
+        const stop = node.stop;
+        node.stop = function(...args) {
+          if (node.loop) trace("source_stop", {gain: metadata.output, when: args[0]});
+          return stop.apply(node, args);
+        };
+        node.addEventListener("ended", () => {
+          if (node.loop) trace("source_ended", {gain: metadata.output});
+        });
         node.start = function(when = 0, offset = 0) {
           if (!node.loop || !node.buffer) return start.apply(node, arguments);
           // Shell voices loop through a shared gain. Godot UI sample voices
