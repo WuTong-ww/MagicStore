@@ -5,7 +5,8 @@ const DialoguePolicy = preload("res://scripts/providers/dialogue_policy.gd")
 const PATH := "res://data/ai/modelscope_gameplay.json"
 const FOLLOWUP_ACTION_ID_PREFIX := "r4_ai_followup_"
 const REPLY_KEYS := ["reply_text","intent","clue_ids","needs_clarification","error_code","branch_id","followup_questions","mood","item_id"]
-const COPY_KEYS := ["settings","followup","followup_placeholder","thinking","clue_found","clue_source","followup_saved",
+const COPY_KEYS := ["settings_available","settings_unavailable","settings_reason_missing","settings_reason_connection",
+	"settings_reason_checking","followup","followup_placeholder","thinking","clue_found","clue_source","followup_saved",
 	"followup_unavailable","cancelled","offline","commission_prompt","greeting_prompt","advice_memory","letter_prompt","invalid_input"]
 
 static func load_config() -> Dictionary:
@@ -28,7 +29,7 @@ static func config_valid(value: Variant) -> bool:
 	for key: String in COPY_KEYS:
 		if not words.get(key) is String or words[key].strip_edges().is_empty():
 			return false
-	return words.advice_memory.contains("{text}")
+	return words.advice_memory.contains("{text}") and words.settings_unavailable.contains("{reason}")
 
 static func followup_action_id(visit_id: String) -> String:
 	return FOLLOWUP_ACTION_ID_PREFIX + visit_id.sha256_text()

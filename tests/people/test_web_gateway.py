@@ -5,6 +5,7 @@ import logging
 import os
 import socket
 import sqlite3
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -108,6 +109,8 @@ class WebGatewayTests(FixtureTestCase):
         self.review_delay = 0
         self.generate_delay = 0
         self.generate_http_status = 200
+        self.probe_delay = 0
+        self.probe_http_status = 200
         self.completion_tokens = 50
         self.redirect = False
         self.reply = "她确实留了一句手写的话。"
@@ -131,8 +134,15 @@ class WebGatewayTests(FixtureTestCase):
 
             def do_POST(self):
                 payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                context = json.loads(payload["messages"][1]["content"])
                 test.calls.append((self.path, self.headers["Authorization"], payload))
+                if len(payload["messages"]) == 1:
+                    time.sleep(test.probe_delay)
+                    if test.probe_http_status != 200:
+                        self.send_json(test.probe_http_status, {"error": {"message": "credential " + FAKE_KEY}})
+                    else:
+                        self.send_json(200, {"choices": [{"message": {"role": "assistant", "content": "1"}}]})
+                    return
+                context = json.loads(payload["messages"][1]["content"])
                 if test.redirect:
                     self.send_response(307)
                     self.send_header("Location", "/elsewhere")
@@ -311,6 +321,88 @@ class WebGatewayTests(FixtureTestCase):
                 self.assertEqual((code, headers["X-Magic-Mode"], result["error_code"]), (503, "offline", "AI_DISABLED"))
                 self.assertEqual(result["reply_text"], "AI 未启用")
                 self.assertEqual(result["clue_ids"], [])
+        self.assertEqual(self.calls, [])
+
+    def test_get_status_reports_missing_configuration_and_redacts_logs(self):
+        with self.assertLogs("magicstore.web", logging.INFO) as captured:
+            with patch.dict(os.environ, {"DEEPSEEK_API_KEY": " ", "DEEPSEEK_MODEL": ""}):
+                base = self.start_app()
+            status, headers, body = exchange(base + "/api/status?ignored=" + FAKE_KEY)
+            dialogue_status, _, _ = self.post(base)
+        self.assertEqual((status, dialogue_status, headers["Cache-Control"]), (200, 503, "no-store"))
+        self.assertEqual(json.loads(body), {
+            "configured": False, "missing": ["DEEPSEEK_API_KEY", "DEEPSEEK_MODEL"], "upstream": "not_checked",
+        })
+        self.assertEqual(self.calls, [])
+        logs = "\n".join(captured.output)
+        self.assertIn("[AI] config key=missing base=present model=missing port=", logs)
+        self.assertRegex(logs, r"method=GET path=/api/status status=200 elapsed_ms=\d+ reason=AI_DISABLED")
+        self.assertRegex(logs, r"method=POST path=/api/dialogue status=503 elapsed_ms=\d+ reason=AI_DISABLED")
+        self.assertNotIn(FAKE_KEY, logs)
+        self.assertNotIn(self.base, logs)
+
+    def test_get_status_allows_one_upstream_request_across_concurrent_clients(self):
+        self.probe_delay = 0.15
+        base = self.start_app()
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            results = list(workers.map(
+                lambda _: json.loads(exchange(base + "/api/status")[2]), range(4)))
+        self.assertTrue(all(row["configured"] and row["missing"] == [] for row in results))
+        self.assertTrue(all(row["upstream"] in ("ok", "not_checked") for row in results))
+        self.assertEqual(json.loads(exchange(base + "/api/status")[2])["upstream"], "ok")
+        self.assertEqual(len(self.calls), 1)
+        path, authorization, body = self.calls[0]
+        self.assertEqual((path, authorization, body["max_tokens"]), ("/v1/chat/completions", "Bearer " + FAKE_KEY, 1))
+        self.assertEqual(len(body["messages"]), 1)
+
+    def test_get_status_caches_timeout_and_401_without_logging_upstream_payload(self):
+        for probe_status, delay, reason in ((401, 0, "http_401"), (200, 0.5, "timeout")):
+            with self.subTest(reason=reason), self.assertLogs("magicstore.web", logging.INFO) as captured:
+                before = len(self.calls)
+                self.probe_http_status, self.probe_delay = probe_status, delay
+                base = self.start_app(status_probe={**self.settings["status_probe"], "timeout_seconds": 0.15})
+                for _ in range(2):
+                    status, _, body = exchange(base + "/api/status")
+                    self.assertEqual((status, json.loads(body)), (200, {
+                        "configured": True, "missing": [], "upstream": reason,
+                    }))
+                self.assertEqual(len(self.calls), before + 1)
+                logs = "\n".join(captured.output)
+                self.assertIn("[AI] config key=present base=present model=deepseek-v4.1-flash port=", logs)
+                self.assertRegex(logs, rf"method=GET path=/api/status status=200 elapsed_ms=\d+ reason={reason}")
+                self.assertNotIn(FAKE_KEY, logs)
+                self.assertNotIn(self.base, logs)
+
+    def test_get_status_classifies_dns_and_tls_without_logging_error_details(self):
+        transport = web_app.web_policy.DeepSeekTransport
+        failures = ((socket.gaierror(FAKE_KEY), "dns"), (ssl.SSLError(FAKE_KEY), "tls"))
+        for error, reason in failures:
+            with self.subTest(reason=reason), patch.object(
+                    transport, "open_request", side_effect=urllib.error.URLError(error)) as request:
+                with self.assertLogs("magicstore.web", logging.INFO) as captured:
+                    base = self.start_app()
+                    self.assertEqual(json.loads(exchange(base + "/api/status")[2])["upstream"], reason)
+                    self.assertEqual(json.loads(exchange(base + "/api/status")[2])["upstream"], reason)
+                request.assert_called_once()
+                logs = "\n".join(captured.output)
+                self.assertIn("reason=" + reason, logs)
+                self.assertNotIn(FAKE_KEY, logs)
+
+    def test_get_status_keeps_static_available_with_invalid_configuration(self):
+        private_model = "PRIVATE_MODEL_CONFIGURATION"
+        with self.assertLogs("magicstore.web", logging.INFO) as captured:
+            with patch.dict(os.environ, {"DEEPSEEK_BASE_URL": self.base + "?private=1",
+                                         "DEEPSEEK_MODEL": private_model}):
+                base = self.start_app()
+            self.assertEqual(exchange(base + "/")[0], 200)
+            self.assertEqual(json.loads(exchange(base + "/api/status")[2]), {
+                "configured": False, "missing": [], "upstream": "not_checked",
+            })
+        logs = "\n".join(captured.output)
+        self.assertIn("key=present base=present model=present", logs)
+        self.assertIn("reason=CONFIG_INVALID", logs)
+        self.assertNotIn(private_model, logs)
+        self.assertNotIn(self.base, logs)
         self.assertEqual(self.calls, [])
 
     def test_head_reports_capability_without_quota_or_model_access(self):

@@ -3,6 +3,7 @@ extends RefCounted
 ## endpoint. Gameplay validates the returned dialogue and effects.
 
 signal availability_changed(available: bool)
+signal status_changed
 
 const PublicWeb = preload("res://scripts/core/public_web.gd")
 const Gateway = preload("res://scripts/providers/http_dialogue_provider.gd")
@@ -36,6 +37,7 @@ var _host: Node
 var _bridge: JavaScriptObject
 var _session_id := ""
 var _available := false
+var _availability_reason := "CHECKING"
 var _checking_availability := false
 var _pending_posts: Array[PendingRequest] = []
 
@@ -50,16 +52,37 @@ func configure(host: Node) -> void:
 func is_available() -> bool:
 	return _available and _can_request()
 
+func availability_reason() -> String:
+	return _availability_reason
+
 func check_availability() -> bool:
 	if not _can_request():
+		_set_available(false)
 		return false
 	if _checking_availability or not _pending_posts.is_empty():
 		return _available
 	_checking_availability = true
-	var response := await _request("HEAD", "")
+	var response := await _request("GET", "")
 	_checking_availability = false
-	_set_available(response[0] == 204 and response[1] == "online" and response[3].is_empty())
+	var reason := _status_reason(response[0], response[2], response[3])
+	_set_available(reason.is_empty(), reason)
 	return is_available()
+
+func _status_reason(status: int, text: String, transport_error: String) -> String:
+	if status != 200 or not transport_error.is_empty():
+		return UNAVAILABLE
+	var json := JSON.new()
+	if json.parse(text) != OK or not json.data is Dictionary:
+		return UNAVAILABLE
+	var payload: Dictionary = json.data
+	if not payload.get("configured") is bool or not payload.get("missing") is Array \
+			or not payload.get("upstream") is String:
+		return UNAVAILABLE
+	if not payload.configured:
+		return "AI_DISABLED"
+	if not payload.missing.is_empty() or not payload.upstream in ["ok", "not_checked"]:
+		return UNAVAILABLE
+	return ""
 
 func request_reply(body: Dictionary) -> Dictionary:
 	if not is_available():
@@ -72,7 +95,9 @@ func request_reply(body: Dictionary) -> Dictionary:
 	var response := await _request("POST", JSON.stringify(request))
 	var result := _reply_result(response[0], response[1], response[2], response[3])
 	var reason: String = result.get("reason", "")
-	if reason == "AI_DISABLED" or (response[0] == 0 and reason != "CANCELLED"):
+	if reason == "AI_DISABLED":
+		_set_available(false, reason)
+	elif response[0] == 0 and reason != "CANCELLED":
 		_set_available(false)
 	return result
 
@@ -83,10 +108,16 @@ func cancel_dialogue() -> void:
 func _can_request() -> bool:
 	return is_instance_valid(_host) and _host.is_inside_tree() and _bridge != null and not _session_id.is_empty()
 
-func _set_available(available: bool) -> void:
-	if _available != available:
-		_available = available
+func _set_available(available: bool, reason: String = UNAVAILABLE) -> void:
+	var availability_changed_now := _available != available
+	var next_reason := "" if available else reason
+	var reason_changed := _availability_reason != next_reason
+	_available = available
+	_availability_reason = next_reason
+	if availability_changed_now:
 		availability_changed.emit(available)
+	if availability_changed_now or reason_changed:
+		status_changed.emit()
 
 func _request(method: String, body: String) -> Array:
 	var pending := PendingRequest.new()

@@ -4,7 +4,11 @@
   "commission_max_chars": 120,
   "reply_max_chars": 600,
   "copy": {
-    "settings": "魔搭版可使用店内对话网关。服务暂不可用时，继续使用本地对白。",
+    "settings_available": "店里的客人今晚愿意多聊几句",
+    "settings_unavailable": "客人今晚话不多（{reason}）",
+    "settings_reason_missing": "对话服务未配置",
+    "settings_reason_connection": "对话服务连不上",
+    "settings_reason_checking": "正在联系对话服务",
     "followup": "再问一句",
     "followup_placeholder": "再问一句（选填）",
     "thinking": "她想了想……",

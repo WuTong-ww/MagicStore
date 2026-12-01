@@ -4,6 +4,7 @@ extends Node
 signal startup_completed
 signal state_changed
 signal modelscope_availability_changed
+signal modelscope_status_changed(text: String)
 signal action_failed(message: String)
 signal presentation_events_committed(events: Array)
 
@@ -167,7 +168,8 @@ func _initialize_content() -> void:
 		_modelscope_dialogue = ModelScopeProvider.new()
 		_modelscope_dialogue.configure(self)
 		_modelscope_dialogue.availability_changed.connect(func(_available: bool) -> void: modelscope_availability_changed.emit())
-		_modelscope_dialogue.call_deferred("check_availability")
+		_modelscope_dialogue.status_changed.connect(func() -> void: modelscope_status_changed.emit(modelscope_settings_status()))
+		refresh_modelscope_availability()
 
 ## Engine and verification snapshot. UI must use player_snapshot and divination_view.
 func snapshot() -> Dictionary:
@@ -253,11 +255,30 @@ func case_board_view() -> Dictionary:
 func modelscope_available() -> bool:
 	return _modelscope_dialogue != null and not _modelscope_config.is_empty() and _modelscope_dialogue.is_available()
 
+func refresh_modelscope_availability() -> void:
+	if _modelscope_dialogue != null and _modelscope_dialogue.has_method("check_availability"):
+		_modelscope_dialogue.call_deferred("check_availability")
+
 func modelscope_commission_max_chars() -> int:
 	return int(_modelscope_config.get("commission_max_chars",0))
 
 func modelscope_copy() -> Dictionary:
 	return _modelscope_config.get("copy",{})
+
+func modelscope_settings_status(fallback: String = "") -> String:
+	var words := modelscope_copy()
+	if words.is_empty():
+		return fallback
+	if modelscope_available():
+		return str(words.settings_available)
+	var reason: String = words.settings_reason_connection
+	if _modelscope_dialogue != null and _modelscope_dialogue.has_method("availability_reason"):
+		match _modelscope_dialogue.availability_reason():
+			"AI_DISABLED":
+				reason = words.settings_reason_missing
+			"CHECKING":
+				reason = words.settings_reason_checking
+	return str(words.settings_unavailable).format({"reason": reason})
 
 func _modelscope_followup_definition(visit: Dictionary) -> Dictionary:
 	if visit.is_empty():
@@ -987,8 +1008,8 @@ func execute_action_async(action: Dictionary) -> Dictionary:
 			return await _modelscope_daily_action(action)
 		if kind == "set_free_question" and action.get("commission_kind") == "chat":
 			return await _modelscope_commission_open(action)
-	elif studio_daily and _modelscope_dialogue != null and _modelscope_dialogue.has_method("check_availability"):
-		_modelscope_dialogue.call_deferred("check_availability")
+	elif studio_daily:
+		refresh_modelscope_availability()
 	if kind != "talk":
 		return execute_action(action)
 	var preliminary: Dictionary = _preflight(action)

@@ -51,6 +51,8 @@ func run() -> void:
 	_check_overlapping_letters()
 	_check_cancel_dialogue()
 	_check_availability_boundaries()
+	var settings_script := load("res://scripts/ui/main.gd") as GDScript
+	check(settings_script != null and settings_script.can_instantiate(), "the settings status row script loads")
 	print("MODELSCOPE DIALOGUE: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)
 
@@ -81,8 +83,8 @@ func _check_cancel_dialogue() -> void:
 	var probe := {}
 	_collect_availability(provider, probe)
 	provider.cancel_dialogue()
-	check(provider.sent[0].method == "HEAD" and not provider.sent[0].aborted, "cancel leaves the capability probe active")
-	provider.sent[0].complete.call([204, "online", "", ""])
+	check(provider.sent[0].method == "GET" and not provider.sent[0].aborted, "cancel leaves the GET status probe active")
+	provider.sent[0].complete.call([200, "", '{"configured":true,"missing":[],"upstream":"ok"}', ""])
 	check(probe.get("available", false), "the capability probe can complete after cancel")
 
 	var replies := {}
@@ -100,20 +102,46 @@ func _check_cancel_dialogue() -> void:
 	provider.sent[3].complete.call([200, "online", '{"error_code":"","reply_text":"新回复"}', ""])
 	check(replies.get("新请求", {}).get("reply", {}).get("reply_text") == "新回复", "a new POST can complete after cancel")
 
-func _check_availability_boundaries() -> void:
-	var provider := ControlledProvider.new()
+func _simulate_probe(provider: ControlledProvider, text: String, status: int = 200, error: String = "") -> bool:
 	var probe := {}
 	_collect_availability(provider, probe)
-	provider.sent[0].complete.call([204, "", "", ""])
-	check(probe.get("available") == false and not provider.is_available(), "an unmarked 204 cannot enable dialogue")
-	_collect_availability(provider, probe)
-	provider.sent[1].complete.call([204, "online", "", ""])
-	check(probe.get("available") == true and provider.is_available(), "the gateway's marked 204 enables dialogue")
+	var request: Dictionary = provider.sent.back()
+	check(request.method == "GET" and request.body.is_empty(), "availability only issues a GET with no body")
+	request.complete.call([status, "", text, error])
+	return probe.get("available", false)
+
+func _check_availability_boundaries() -> void:
+	var provider := ControlledProvider.new()
+	var game := root.get_node("GameState")
+	var prior: RefCounted = game._modelscope_dialogue
+	game._modelscope_dialogue = provider
+	var status_changes: Array[String] = []
+	provider.status_changed.connect(func() -> void: status_changes.append(game.modelscope_settings_status()))
+	check(not provider.is_available(), "the pending initial probe does not enable dialogue")
+	check(game.modelscope_settings_status() == "客人今晚话不多（正在联系对话服务）", "settings renders a player-friendly pending status")
+
+	check(not _simulate_probe(provider, "{"), "malformed responses are unavailable")
+	check(not _simulate_probe(provider, '{"configured":true,"missing":["DEEPSEEK_MODEL"],"upstream":"ok"}'), "contradictory status cannot enable dialogue")
+	check(game.modelscope_settings_status() == "客人今晚话不多（对话服务连不上）", "settings gives a plain-language connection reason")
+	check(not _simulate_probe(provider, '{"configured":false,"missing":["DEEPSEEK_API_KEY"],"upstream":"not_checked"}'), "unconfigured status cannot enable dialogue")
+	check(status_changes.back() == "客人今晚话不多（对话服务未配置）", "the reason updates even when availability stays false")
+
+	for upstream: String in ["timeout", "dns", "tls", "http_401", "unknown"]:
+		var status := JSON.stringify({"configured": true, "missing": [], "upstream": upstream})
+		check(not _simulate_probe(provider, status), "failed upstream status cannot enable dialogue / " + upstream)
+
+	var healthy := '{"configured":true,"missing":[],"upstream":"ok"}'
+	check(not _simulate_probe(provider, healthy, 405), "HTTP failure cannot enable dialogue even with a healthy body")
+	check(not _simulate_probe(provider, "", 0, "UPSTREAM_TIMEOUT"), "a network timeout cannot enable dialogue")
+	check(_simulate_probe(provider, healthy), "healthy status enables dialogue without any HEAD result")
+	check(game.modelscope_settings_status() == "店里的客人今晚愿意多聊几句", "settings shows the current availability")
+	check(_simulate_probe(provider, '{"configured":true,"missing":[],"upstream":"not_checked"}'), "configured status can use the cached unchecked state")
 
 	var replies := {}
 	_collect_letter(provider, "限额", replies)
-	provider.sent[2].complete.call([429, "offline", '{"error_code":"RATE_LIMITED"}', ""])
+	provider.sent.back().complete.call([429, "offline", '{"error_code":"RATE_LIMITED"}', ""])
 	check(provider.is_available(), "HTTP 429 leaves the dialogue feature available")
 	_collect_letter(provider, "本轮审核回退", replies)
-	provider.sent[3].complete.call([502, "offline", '{"error_code":"UPSTREAM_INVALID_OR_UNAVAILABLE"}', ""])
+	provider.sent.back().complete.call([502, "offline", '{"error_code":"UPSTREAM_INVALID_OR_UNAVAILABLE"}', ""])
 	check(provider.is_available(), "HTTP 502 leaves the dialogue feature available")
+	game._modelscope_dialogue = prior
