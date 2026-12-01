@@ -15,7 +15,7 @@
 | `deepseek-ai/DeepSeek-R1-0528` | R1 推理模型，列在魔搭官方客户端的离线清单中。[DeepSeek 发布说明](https://api-docs.deepseek.com/news/news250528/) · [魔搭客户端清单](https://github.com/modelscope/hermes-modelscope-api#fallback-model-catalog) |
 | `deepseek-ai/DeepSeek-V4.1-Flash` | 如日后选用魔搭 API-Inference，可先核对这个支持非思考模式的型号。[魔搭模型卡](https://modelscope.cn/models/deepseek-ai/DeepSeek-V4.1-Flash) · [DeepSeek 模型说明](https://api-docs.deepseek.com/news/news260910/) |
 
-模型卡与离线清单能确认 ID。本次调研使用公开文档，模型的在线推理权限和可用量留待实际账号确认。当前网关使用策划自备的兼容服务，部署模板推荐 `DEEPSEEK_MODEL=deepseek-v4.1-flash-1017`。DeepSeek 官方直连接口使用的别名是 `deepseek-flash`。[DeepSeek 官方模型及价格](https://api-docs.deepseek.com/quick_start/pricing/)
+模型卡与离线清单能确认 ID。本次调研使用公开文档，模型的在线推理权限和可用量留待实际账号确认。当前网关使用策划自备的兼容服务，部署模板推荐 `DEEPSEEK_MODEL=deepseek-v4.1-flash`。DeepSeek 官方直连接口使用的别名是 `deepseek-flash`。[DeepSeek 官方模型及价格](https://api-docs.deepseek.com/quick_start/pricing/)
 
 ## 本地部署包与限额
 
@@ -107,7 +107,7 @@ Godot 4.6.3 的 provider／HTTP 子集最终 6 个目标通过，计 822 项检�
 
 ### 晨间来信与开门热修复
 
-本地候选以 `7000055` 为基线，接入开门加载进度和次日晨间送达的回信。次日动作保存规则批准的原稿、事件和关系记忆，同时在该动作的回执中保存审核通过的展示文本。确认读信会保留已经显示的版本。较早的晨间存档如果到读信时才首次投递，仍可在该动作中润色。模型推荐值跟随远端 AI 分支更新为 `deepseek-v4.1-flash-1017`。
+本地候选以 `7000055` 为基线，接入开门加载进度和次日晨间送达的回信。次日动作保存规则批准的原稿、事件和关系记忆，同时在该动作的回执中保存审核通过的展示文本。确认读信会保留已经显示的版本。较早的晨间存档如果到读信时才首次投递，仍可在该动作中润色。模型推荐值跟随远端 AI 分支更新为 `deepseek-v4.1-flash`。
 
 Godot 的 AI 游戏事务、完整熟客剧情、日循环和案件回信分别通过 95、302、92 和 95 项检查。网关和打包通过 170 项，网页构建策略和浏览器传输测试分别通过 14 和 3 项。1280×720 与 1920×1080 的追问画面来自该基线的 17 项图形专项。商店图形目标仍报 C7 来源检查失败，旧外壳无障碍标签目标仍有 4 条回归失败。
 
@@ -137,7 +137,7 @@ Godot 的 AI 游戏事务、完整熟客剧情、日循环和案件回信分别�
 
 ## 专用工作树集成
 
-网关预压缩分支已推送至 `0513514f2be07f21384d302a0dceea5d9433cd93`，独立网关与打包通过 161 项测试。模型标识 `deepseek-v4.1-flash-1017` 来自该分支的 `c966349`。专用集成工作树使用 `codex/r4-ai-integrate`，并接合 `f81f119` 的顶栏、加载文案和来源审计规则。
+网关预压缩分支已推送至 `0513514f2be07f21384d302a0dceea5d9433cd93`，独立网关与打包通过 161 项测试。模型标识 `deepseek-v4.1-flash` 来自该分支的 `c966349`。专用集成工作树使用 `codex/r4-ai-integrate`，并接合 `f81f119` 的顶栏、加载文案和来源审计规则。
 
 使用 `scripts/dev/export-web.ps1 -Variant modelscope_ai -Attempt queued-integration` 通过导入、导出、核心包、运行资源及延迟包检查。导出清单记录 `modelscope_ai`、部署类型 `modelscope` 和独立存档目录 `MagicStoreModelScopeAI`。三个编码均在冷缓存 Chrome 中测量到「开门」可点击，覆盖同样的 11 个已完成响应体。
 

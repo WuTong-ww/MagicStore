@@ -1,6 +1,6 @@
 # AI 接口地址、模型切换与次日来客
 
-此前对白实测使用 PJLab 的 Chat Completions 接口，分别测试 `deepseek-v4.1-flash-1017`、`glm-5.3`、`glm-5.3-flash`、`qwen3.8-27b-fp8`。密钥由测试进程环境提供，不写入本文、存档或交付包。
+此前对白实测使用 PJLab 的 Chat Completions 接口，分别测试 `deepseek-v4.1-flash`、`glm-5.3`、`glm-5.3-flash`、`qwen3.8-27b-fp8`。密钥由测试进程环境提供，不写入本文、存档或交付包。
 
 ## HTTP 地址和自动补全
 
