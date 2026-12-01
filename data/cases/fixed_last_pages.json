@@ -4,6 +4,11 @@
   "title": "撕掉的最后两页",
   "legacy_case_id": "",
   "question": "温月现在在哪里？她为什么把信分成两半？怎样让姐弟见面？",
+  "followup_clue": {
+    "clue_id": "fixed_last_pages_followup",
+    "trigger_hint": "追问他亲手写信的感受",
+    "statement": "我字写得不好看。"
+  },
   "truth": {
     "where": {
       "value": "baisha",

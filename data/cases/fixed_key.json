@@ -4,6 +4,11 @@
   "title": "老屋的第三把钥匙",
   "legacy_case_id": "",
   "question": "买家是谁？为什么肯多出两成？第三把钥匙藏在哪里？",
+  "followup_clue": {
+    "clue_id": "fixed_key_followup",
+    "trigger_hint": "追问先生平日最常念的诗句",
+    "statement": "《春夜喜雨》那一页，他最常念的。"
+  },
   "truth": {
     "buyer": {
       "value": "tao_shuning",

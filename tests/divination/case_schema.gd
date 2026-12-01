@@ -45,6 +45,7 @@ func run() -> void:
 	check(Schema.definition_hash(definition) == Schema.definition_hash(reordered), "hash does not depend on JSON object key order")
 	check_routes(definition)
 	check_bad_definitions(definition,catalog)
+	check_fixed_followups(definitions,catalog)
 	check_rules()
 	check_index()
 	finish()
@@ -111,6 +112,38 @@ func check_bad_definitions(original: Dictionary, catalog: Dictionary) -> void:
 		if effect.kind == "referral":
 			effect.target_npc_id = "npc_changed"
 	check(not Schema.validate_definition(wrong_referral,catalog), "npc_lin_friend recommendation target cannot change")
+
+func check_fixed_followups(definitions: Dictionary, catalog: Dictionary) -> void:
+	var topics: Variant = read_json("res://data/ai/fixed_followup_topics.json")
+	var has_validator := Schema.get_script_method_list().any(func(method: Dictionary) -> bool: return method.name == "validate_followup_topics")
+	check(has_validator, "the public follow-up catalog has a validator")
+	if not has_validator:
+		return
+	check(Schema.validate_followup_topics(topics,definitions), "public topics exactly match the private fixed-case follow-ups")
+	if not topics is Dictionary or not topics.get("cases") is Dictionary:
+		return
+	for definition: Dictionary in definitions.values():
+		check(definition.get("followup_clue") is Dictionary, "the fixed case has one supplemental clue / " + definition.id)
+		if not definition.get("followup_clue") is Dictionary:
+			continue
+		var before_followup := definition.duplicate()
+		before_followup.erase("followup_clue")
+		check(Schema.definition_hash(definition) == Schema.definition_hash(before_followup), "additive clue preserves existing saves and card order / " + definition.id)
+		var bad_id := definition.duplicate(true)
+		bad_id.followup_clue.clue_id = definition.evidence[0].id
+		check(not Schema.validate_definition(bad_id,catalog), "a follow-up cannot reuse an ordinary clue ID / " + definition.id)
+		var repeated := definition.duplicate(true)
+		repeated.followup_clue.statement = definition.questions[0][0].answer
+		check(not Schema.validate_definition(repeated,catalog), "a follow-up cannot repeat an ordinary answer / " + definition.id)
+	var public_with_statement: Dictionary = topics.duplicate(true)
+	public_with_statement.cases.fixed_invitation["statement"] = definitions.fixed_invitation.followup_clue.statement
+	check(not Schema.validate_followup_topics(public_with_statement,definitions), "public topics reject private statement text")
+	var drift: Dictionary = topics.duplicate(true)
+	drift.cases.fixed_invitation.trigger_hint = "追问别的事"
+	check(not Schema.validate_followup_topics(drift,definitions), "public hints cannot drift from the matching fixed case")
+	var missing: Dictionary = topics.duplicate(true)
+	missing.cases.erase("fixed_key")
+	check(not Schema.validate_followup_topics(missing,definitions), "public topics must cover every fixed case")
 
 func check_rules() -> void:
 	var rules: Dictionary = Schema.load_rules()

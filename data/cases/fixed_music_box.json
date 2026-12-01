@@ -4,6 +4,11 @@
   "title": "变了调的八音盒",
   "legacy_case_id": "",
   "question": "曲子为什么变了？这是一首什么曲子？外婆原来的音梳去哪了？",
+  "followup_clue": {
+    "clue_id": "fixed_music_box_followup",
+    "trigger_hint": "追问她对外婆旧曲的想法",
+    "statement": "外婆的曲子……我很想再听一次。"
+  },
   "truth": {
     "repair": {
       "value": "comb",

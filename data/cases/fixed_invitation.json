@@ -4,6 +4,11 @@
   "title": "一封没有寄出的邀请",
   "legacy_case_id": "invitation",
   "question": "这份邀请是谁寄的？她为什么迟迟不回？下一步该怎么走？",
+  "followup_clue": {
+    "clue_id": "fixed_invitation_followup",
+    "trigger_hint": "追问店里旧笔记的装订",
+    "statement": "店里那本旧笔记，装订线是我以前修过的。"
+  },
   "truth": {
     "personal_invitation": {
       "value": true,

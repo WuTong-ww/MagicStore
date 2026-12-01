@@ -4,6 +4,11 @@
   "title": "每晚少一条面包",
   "legacy_case_id": "",
   "question": "谁拿走了面包？怎么进的店？为什么要拿？",
+  "followup_clue": {
+    "clue_id": "fixed_bread_followup",
+    "trigger_hint": "追问公交站老人平时留意什么",
+    "statement": "他总是望着车站对面，就是你们这家店。"
+  },
   "truth": {
     "taker": {
       "value": "gu_nian",

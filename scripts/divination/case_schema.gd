@@ -19,10 +19,14 @@ static func load_all(catalog: Dictionary) -> Dictionary:
 	if not validate_index(index) or load_rules().is_empty():
 		return {}
 	var definitions := {}
+	var followup_ids := {}
 	for entry: Dictionary in index.definitions:
 		var definition: Variant = _read(entry.path)
 		if not validate_definition(definition,catalog) or definition.id != entry.id or not rounds_unlock_slots(definition.questions,definition.deduction_slots):
 			return {}
+		if not definition.has("followup_clue") or followup_ids.has(definition.followup_clue.clue_id):
+			return {}
+		followup_ids[definition.followup_clue.clue_id] = true
 		definitions[entry.id] = definition
 	if _fixed_history.is_empty():
 		var history: Variant = _read(HISTORY_PATH)
@@ -83,6 +87,19 @@ static func validate_index(value: Variant) -> bool:
 		paths[entry.path] = true
 	return true
 
+static func validate_followup_topics(value: Variant, definitions: Dictionary) -> bool:
+	if not value is Dictionary or value.size() != 2 or value.get("version") is bool or value.get("version") != 1 or not value.get("cases") is Dictionary:
+		return false
+	if definitions.is_empty() or value.cases.size() != definitions.size():
+		return false
+	for id: String in definitions:
+		var clue: Dictionary = definitions[id].get("followup_clue",{})
+		if not _id(clue.get("clue_id")) or not _text(clue.get("trigger_hint")):
+			return false
+		if value.cases.get(id) != {"clue_id":clue.clue_id,"trigger_hint":clue.trigger_hint}:
+			return false
+	return true
+
 static func validate_rules(value: Variant) -> bool:
 	if not value is Dictionary or value.get("version") is bool or value.get("version") != 1 or not value.get("enabled") is bool:
 		return false
@@ -141,9 +158,25 @@ static func validate_definition(value: Variant, catalog: Dictionary) -> bool:
 				return false
 	if not _questions_valid(value.questions,evidence,catalog) or not _routes_reachable(value.questions,slots):
 		return false
+	if value.has("followup_clue") and not _followup_clue_valid(value.followup_clue,value.questions,evidence,catalog):
+		return false
 	if not _cards_valid(value.cards,slots,catalog):
 		return false
 	return _advice_valid(value.advice,slots,value.outcomes)
+
+static func _followup_clue_valid(clue: Variant, rounds: Array, evidence: Dictionary, catalog: Dictionary) -> bool:
+	if not clue is Dictionary or clue.size() != 3 or not _id(clue.get("clue_id")) or not _text(clue.get("trigger_hint")) or not _text(clue.get("statement")):
+		return false
+	if evidence.has(clue.clue_id) or catalog.get("clues",{}).has(clue.clue_id) or clue.trigger_hint.contains(clue.statement):
+		return false
+	for entry: Dictionary in evidence.values():
+		if entry.text.contains(clue.statement):
+			return false
+	for round: Array in rounds:
+		for question: Dictionary in round:
+			if question.answer.contains(clue.statement):
+				return false
+	return true
 
 static func _truth_valid(truth: Dictionary, event: Dictionary, catalog: Dictionary) -> bool:
 	for key: Variant in truth:
@@ -268,6 +301,11 @@ static func to_g3_template(definition: Dictionary, catalog: Dictionary) -> Dicti
 	return {"title":definition.title,"world_facts":definition.truth.duplicate(true),"event":definition.outcomes.duplicate(true)}
 
 static func definition_hash(definition: Dictionary) -> String:
+	var id: Variant = definition.get("id")
+	# The optional statement does not alter the authored board or its card seed.
+	if id is String and id.begins_with("fixed_") and definition.has("followup_clue"):
+		definition = definition.duplicate()
+		definition.erase("followup_clue")
 	return JSON.stringify(_canonical(definition)).sha256_text()
 
 static func _canonical(value: Variant) -> Variant:
