@@ -363,7 +363,7 @@ func _layout_consultation() -> void:
 	if _commission_enabled():
 		commission_panel.layout()
 		var gap := Units.css(self,float(layout_config.dialogue_gap))
-		var top: float = ViewportMetrics.css_rect(host.shell_header,metrics).end.y+host.notice_band_height()+gap
+		var top: float = ViewportMetrics.css_rect(host.shell_header,metrics).end.y+gap
 		var bottom := ViewportMetrics.css_rect(host.shell_dock,metrics).position.y-gap
 		var lane := Units.css(self,float(case_board.config.flow.portrait_width))
 		available = Rect2(lane+gap*2,top,client_size.x-lane-gap*3,maxf(1,bottom-top))
@@ -414,7 +414,7 @@ func _layout_portrait() -> void:
 		var metrics := ViewportMetrics.measure(self)
 		if not ViewportMetrics.valid(metrics): return
 		var gap := Units.css(self,float(layout_config.dialogue_gap))
-		var top: float = ViewportMetrics.css_rect(host.shell_header,metrics).end.y+host.notice_band_height()+gap
+		var top: float = ViewportMetrics.css_rect(host.shell_header,metrics).end.y+gap
 		var bottom := ViewportMetrics.css_rect(host.shell_dock,metrics).position.y-gap
 		var lane := Units.css(self,float(case_board.config.flow.portrait_width))
 		var source: Array = case_board.config.layout.portrait_rect

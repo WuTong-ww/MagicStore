@@ -74,6 +74,7 @@
     const retry = document.getElementById("retry");
     const door = document.getElementById("open-door");
     const unlockAudio = audioActivation();
+    let opening = false;
 
     const coverFull = new Image();
     coverFull.onload = () => { cover.src = coverFull.src; };
@@ -84,7 +85,7 @@
     const mainPack = packs.core?.file || configuration.mainPack || configuration.executable + ".pck";
     if (packs.core) configuration.fileSizes[mainPack] = packs.core.bytes;
     configuration.onProgress = (current, total) => {
-      if (total <= 0) return;
+      if (opening || total <= 0) return;
       progress.max = total;
       progress.value = Math.min(current, total);
       progressText.textContent = current / 1e6 < 0.05
@@ -112,13 +113,25 @@
       return;
     }
     const engine = new Engine(configuration);
-    door.addEventListener("click", () => {
+    door.addEventListener("click", async () => {
       unlockAudio();
+      opening = true;
       door.disabled = true;
-      engine.start({ canvas, args: ["--main-pack", mainPack, ...configuration.args] })
-        .then(() => { overlay.remove(); canvas.focus(); })
-        .catch(failed);
+      door.hidden = true;
+      status.textContent = door.dataset.opening;
+      progress.removeAttribute("value");
+      progressText.hidden = true;
+      // Paint the loading paper before entering the WebAssembly main loop.
+      await new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted)));
+      try {
+        await engine.start({ canvas, args: ["--main-pack", mainPack, ...configuration.args] });
+        overlay.remove();
+        canvas.focus();
+      } catch (error) {
+        failed(error);
+      }
     });
+    canvas.addEventListener("pointerdown", unlockAudio, { once: true });
     Promise.all([engine.init(configuration.executable), engine.preloadFile(mainPack, mainPack)])
       .then(() => { door.disabled = false; })
       .catch(failed);

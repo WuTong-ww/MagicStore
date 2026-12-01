@@ -10,7 +10,7 @@
     {"paths": ["tests/integration/round4_final_capture.gd"], "suites": ["r4_ui.txt", "r4_story.txt"], "targets": ["tests/ui/hotfix2_clicks.gd"]},
     {"paths": ["tests/integration/shelf_preview.gd"], "suites": ["r4_ui.txt"], "targets": ["tests/integration/shelf_render.gd", "tests/integration/item_visuals.gd"]},
     {"paths": ["tests/fixtures/case_flow_driver.gd"], "suites": ["r4_ui.txt", "r4_story.txt"], "targets": ["tests/integration/story_playthrough.gd"]},
-    {"paths": ["scripts/ui/case_board*.gd", "scripts/ui/case_card*.gd"], "suites": [], "targets": ["tests/ui/card_faces.gd", "tests/ui/short_case_clicks.gd"]},
+    {"paths": ["scripts/ui/case_board*.gd", "scripts/ui/case_card*.gd", "scripts/ui/case_flow*.gd"], "suites": [], "targets": ["tests/ui/card_faces.gd", "tests/ui/short_case_clicks.gd", "tests/ui/case_slot_scroll.gd"]},
     {"paths": ["scripts/ui/**", "scenes/**", "themes/**", "shaders/**"], "suites": ["r4_ui.txt"], "targets": []},
     {"paths": ["scripts/presentation/**"], "suites": ["r4_art.txt"], "targets": ["tests/integration/*motion*.gd", "tests/integration/*wind*.gd", "tests/integration/crisp_textures.gd"]},
     {"paths": ["scripts/ui/title*", "data/ui/title.json", "data/ui/cover_typography.json"], "suites": ["r4_cover.txt"], "targets": ["tests/integration/title*.gd"]},

@@ -387,11 +387,7 @@ func _build_shell() -> void:
 	notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	notice_margin.add_child(notice)
 	notice_paper.hide()
-	notice_paper.visibility_changed.connect(func():
-		if is_inside_tree() and not _compact_case_notice(): get_tree().root.size_changed.emit())
 	notice_paper.minimum_size_changed.connect(_queue_notice_layout)
-	notice_paper.resized.connect(func():
-		if notice_paper.visible and is_inside_tree() and not _compact_case_notice(): get_tree().root.size_changed.emit())
 	get_tree().root.size_changed.connect(_queue_notice_layout)
 	cancel_button = UI.button(shell_config.cancel_label,func(): GameState.cancel_dialogue())
 	cancel_button.name = "CancelDialogue"
@@ -529,8 +525,12 @@ func show_screen(which: String, silent_motion: bool = false) -> void:
 
 func _warm_web_pages() -> void:
 	if not _web_ui("cache_pages"): return
-	_page_cache_empty_origin = GameState.player_snapshot().is_empty()
+	var save_id := str(GameState.player_snapshot().get("save_id",""))
+	_page_cache_empty_origin = save_id.is_empty()
 	for page: String in PerformanceConfig.load_config().get("pages",[]):
+		# Present the visible page and warm the remaining scenes across frames.
+		await get_tree().process_frame
+		if _closing or str(GameState.player_snapshot().get("save_id","")) != save_id: return
 		if _page_cache.has(page) or (_web_packs != null and not _web_packs.is_ready("world") and not page in ["front","consultation"]):
 			continue
 		var control: Control = (CONSULTATION if page == "consultation" else FRONT).instantiate() if page in ["front","consultation"] else load("res://scenes/shop/%s.tscn" % page).instantiate()
@@ -1064,7 +1064,7 @@ func _fit_window(window: Window, desired: Vector2i) -> void:
 	var design: Vector2i = desired
 	if design == Vector2i.ZERO:
 		design = window.get_meta("responsive_design_size",window.size)
-	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+notice_band_height()+Units.css(self,float(shell_config.layout.gap)) if window in [people_window,echo_window,ending_window] and is_instance_valid(shell_header) else 0.0
+	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+Units.css(self,float(shell_config.layout.gap)) if window in [people_window,echo_window,ending_window] and is_instance_valid(shell_header) else 0.0
 	if not responsive.is_empty() and ResponsiveLayout.fit_window(window,Units.css_vector(self,Vector2(design)),metrics,Units.css(self,float(responsive.safe_margin)),top,compact):
 		window.set_meta("responsive_design_size",design)
 		window.set_meta("responsive_last_size",window.size)

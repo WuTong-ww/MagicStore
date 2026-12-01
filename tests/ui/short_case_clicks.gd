@@ -60,7 +60,7 @@ func hit(control: Control, point: Vector2) -> bool:
 	await process_frame
 	var hovered := root.gui_get_hovered_control()
 	var ok := hovered == control or (hovered != null and control.is_ancestor_of(hovered))
-	check(ok,"pointer hits "+str(control.name)+", actual="+str(hovered.name if hovered != null else "none"))
+	check(ok,"pointer hits "+str(control.name)+", actual="+str(hovered.get_path() if hovered != null else "none"))
 	return ok
 func click(control: Control, fraction := Vector2(0.5,0.5)) -> bool:
 	check(control.is_visible_in_tree(),"visible before scrolling / "+str(control.name))
@@ -85,12 +85,18 @@ func layout_checks() -> void:
 	check(face.position.y >= steps.end.y,"guest face starts below steps")
 	for panel: Control in [board.paper,board.speech_panel,board.question_buttons,board.cards_row,board.flow.page,board.flow.guide]:
 		if panel.is_visible_in_tree(): check(not face.intersects(rect(panel)),"guest face clear of "+str(panel.name))
+func deduction_positions() -> Array[Rect2]:
+	var positions: Array[Rect2] = []
+	for panel: Control in [main.shell_header, board.flow.steps, board.flow.content, board.paper,
+			board.book_slot_scroll, board.evidence_scroll, board.flow.primary, main.shell_dock]:
+		positions.append(rect(panel))
+	return positions
 func capture(stage: String) -> void:
 	if DisplayServer.get_name() == "headless": return
 	await process_frame
 	RenderingServer.force_draw()
 	DirAccess.make_dir_recursive_absolute("res://docs/screenshots/round4/hotfix")
-	var path := "res://docs/screenshots/round4/hotfix/"+stage+"-1280x529.jpg"
+	var path := "res://docs/screenshots/round4/hotfix/%s-%dx%d.jpg" % [stage,root.size.x,root.size.y]
 	check(root.get_texture().get_image().save_jpg(path,0.72) == OK,"JPG / "+stage)
 	check(FileAccess.get_file_as_bytes(path).size() <= 300*1024,"JPG <=300KB / "+stage)
 func play() -> void:
@@ -103,6 +109,7 @@ func play() -> void:
 	layout_checks()
 	if not await click(board.flow.primary): return
 	layout_checks()
+	check(board.flow.reason.is_visible_in_tree() and board.flow.reason.get_visible_line_count() == board.flow.reason.get_line_count(),"question count paper exposes every line")
 	await capture("questions")
 	var unchanged: Dictionary = game.snapshot()
 	root.get_node("SaveService").fail_next_write = true
@@ -158,11 +165,17 @@ func play() -> void:
 		var wrong: Array = board.evidence_box.get_children().filter(func(item: Node) -> bool: return item.get("evidence_id") == unrelated[0].id)
 		unchanged = game.snapshot()
 		if not await click(wrong[0]): return
+		while main.notice_paper.visible: await process_frame
+		await settle()
+		var positions := deduction_positions()
 		if not await click(board.slot_nodes[first_slot.id],Vector2(0.5,0.12)): return
 		check(game.snapshot() == unchanged and main.notice.text == board.config.copy.not_related,"unrelated material leaves saves unchanged and explains why")
 		check(main.notice.get_theme_font_size("font_size") >= 18 and main.notice_paper.visible,"feedback paper keeps body-sized text")
+		check(deduction_positions() == positions,"feedback leaves each deduction panel in its original position")
 		await create_timer(2.8).timeout
 		check(not main.notice_paper.visible,"feedback paper fades after 2.5 seconds")
+		await settle()
+		check(deduction_positions() == positions,"fading feedback leaves each deduction panel in its original position")
 	for row: Dictionary in board.public_view.slots:
 		var evidence: Array = board.public_view.evidence.filter(func(item: Dictionary) -> bool: return row.id in item.slot_ids)
 		check(not evidence.is_empty(),"public evidence for "+str(row.id))
@@ -189,7 +202,7 @@ func play() -> void:
 	layout_checks()
 	await capture("result")
 func run() -> void:
-	root.size = Vector2i(1280,529)
+	root.size = Vector2i(1280,585)
 	root.gui_embed_subwindows = true
 	game = root.get_node("GameState")
 	root.get_node("SaveService").base_dir = "res://.tools/hotfix-click-saves/"+game.make_id("run")

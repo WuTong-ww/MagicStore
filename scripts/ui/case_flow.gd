@@ -94,7 +94,7 @@ func _ready() -> void:
 	reason.name = "CaseFlowMissing"
 	Units.minimum(reason,Vector2(float(board.config.flow.reason_width),0))
 	reason.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	reason.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	reason.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	reason_paper = UI.panel("smalltag","cream")
 	reason_paper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(reason_paper)
@@ -478,7 +478,7 @@ func layout() -> void:
 	var client: Vector2 = metrics.visible_css
 	var margin := Units.css(board,float(f.gap))
 	var top := Units.css(board,float(f.top))
-	if is_instance_valid(board.host) and board.host.shell_header != null: top = Metrics.css_rect(board.host.shell_header,metrics).end.y+board.host.notice_band_height()+margin
+	if is_instance_valid(board.host) and board.host.shell_header != null: top = Metrics.css_rect(board.host.shell_header,metrics).end.y+margin
 	var bottom := client.y-Units.css(board,float(f.bottom))
 	if is_instance_valid(board.host) and board.host.shell_dock != null: bottom = Metrics.css_rect(board.host.shell_dock,metrics).position.y-margin
 	var bounds := Rect2(margin,top,client.x-margin*2,maxf(1,bottom-top))

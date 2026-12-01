@@ -157,6 +157,7 @@ func _ready() -> void:
 	paper.add_child(book_title)
 	_place(book_title,config.layout.board_title_rect)
 	slot_area = VBoxContainer.new()
+	slot_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	Units.constant(slot_area,"separation",config.layout.slot_gap,1)
 	paper.add_child(slot_area)
 	_place(slot_area,config.layout.slots_rect)
@@ -165,7 +166,6 @@ func _ready() -> void:
 		slot.name = "CaseSlot_"+str(index)
 		slot.board = self
 		Units.minimum(slot,Vector2(0,float(config.layout.slot_height)))
-		slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		slot.add_theme_stylebox_override("panel",_style("locked"))
 		slot_area.add_child(slot)
 		slot_nodes[str(index)] = slot
@@ -646,6 +646,7 @@ func _refresh_slots() -> void:
 		_clear(slot)
 		Materials.apply_panel(slot,"plain")
 		var column := VBoxContainer.new()
+		column.name = "CaseSlotContent"
 		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		Units.constant(column,"separation",config.layout.slot_gap,1)
 		slot.add_child(column)
@@ -681,6 +682,8 @@ func _refresh_slots() -> void:
 				button.name = "CaseAnswer_"+str(answers.get_child_count())
 				Units.font(button,"font_size",float(config.layout.answer_font))
 				button.mouse_filter = Control.MOUSE_FILTER_PASS
+				button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				button.set_meta("available",bool(answer.get("enabled",true)) and not public_view.get("closed",false) and _blocking_prelude().is_empty())
 				answers.add_child(button)
 				var selected: bool = str(row.get("selected","")) == str(answer.id)
@@ -743,7 +746,7 @@ func _refresh_evidence() -> void:
 			if is_instance_valid(flow): flow.refresh()
 			if ViewportMetrics.measure(self).get("compact",false):
 				_show_materials(false)
-				_scroll_to_eligible_slot.call_deferred())
+			_scroll_to_eligible_slot.call_deferred())
 		evidence_box.add_child(token)
 	_queue_material_pages()
 
@@ -1043,8 +1046,20 @@ func _setup_materials() -> void:
 	book_slot_scroll.name = "CaseNotebookSlotsScroll"
 	book_slot_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	paper.add_child(book_slot_scroll)
-	book_slot_scroll.add_child(slot_area)
-	slot_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var slots_page := MarginContainer.new()
+	slots_page.name = "CaseNotebookSlotPage"
+	slots_page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slots_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slots_page.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	book_slot_scroll.add_child(slots_page)
+	slots_page.add_child(slot_area)
+	var last_slot := slot_area.get_child(-1) as Control
+	var update_slot_tail := func():
+		var height := ceili(last_slot.get_combined_minimum_size().y)
+		if slots_page.get_theme_constant("margin_bottom") != height:
+			slots_page.add_theme_constant_override("margin_bottom",height)
+	last_slot.minimum_size_changed.connect(update_slot_tail)
+	update_slot_tail.call()
 	book_left_vine = Materials.make_divider()
 	book_left_vine.name = "CaseNotebookLeftVine"
 	paper.add_child(book_left_vine)
@@ -1156,7 +1171,11 @@ func _queue_material_pages() -> void:
 
 func _layout_material_pages() -> void:
 	if not is_instance_valid(paper) or not is_instance_valid(book_slot_scroll): return
-	var compact: bool = ViewportMetrics.measure(self).get("compact",false)
+	var metrics := ViewportMetrics.measure(self)
+	var compact: bool = metrics.get("compact",false)
+	for slot: Control in slot_area.get_children():
+		var answers := slot.get_node_or_null("CaseSlotContent/CaseAnswerRow") as GridContainer
+		if answers != null: answers.columns = 2 if metrics.get("short",false) else 1
 	for decoration: Control in [book_title,book_left_vine,book_right_vine,evidence_title]:
 		decoration.visible = not compact
 	if compact:
@@ -1180,8 +1199,6 @@ func _layout_material_pages() -> void:
 	book_slot_scroll.position = left.position+Vector2(0,title_height+divider_height+gap)
 	book_slot_scroll.size = Vector2(left.size.x,maxf(1,left.size.y-title_height-divider_height-gap))
 	book_slot_scroll.clip_contents = true
-	slot_area.custom_minimum_size.x = 0
-	slot_area.size.x = left.size.x
 	var evidence_heading_height: float = Units.local(self,float(config.layout.evidence_title_rect[3]))*2.0
 	evidence_title.position = right.position
 	evidence_title.size = Vector2(right.size.x,evidence_heading_height)
@@ -1190,16 +1207,6 @@ func _layout_material_pages() -> void:
 	evidence_scroll.position = right.position+Vector2(0,evidence_heading_height+divider_height+gap)
 	evidence_scroll.size = Vector2(right.size.x,maxf(1,right.size.y-evidence_heading_height-divider_height-gap))
 	evidence_box.columns = maxi(1,int(floor(float(config.layout.evidence_columns)/float(guides.size()))))
-	for slot: Control in slot_area.get_children():
-		var answers: GridContainer = slot.find_child("CaseAnswerRow",true,false)
-		if answers == null or answers.get_child_count() == 0: continue
-		answers.columns = 1
-		answers.custom_minimum_size.x = 0
-		for answer: Control in answers.get_children():
-			answer.custom_minimum_size.x = 0
-			answer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			answer.rotation = 0.0
-	var metrics: Dictionary = ViewportMetrics.measure(self)
 	if ViewportMetrics.valid(metrics):
 		var effective: Vector2 = paper.get_global_transform_with_canvas().get_scale()*metrics.css_per_local_unit
 		paper.set_meta("material_effective_css_scale",effective)
@@ -1219,8 +1226,12 @@ func _eligible_slots() -> Array:
 func _scroll_to_eligible_slot() -> void:
 	var eligible := _eligible_slots()
 	if eligible.is_empty(): return
+	for id: String in eligible:
+		var visible_slot: Control = slot_nodes.get(id)
+		if is_instance_valid(visible_slot) and book_slot_scroll.get_global_rect().encloses(visible_slot.get_global_rect()):
+			return
 	var slot: Control = slot_nodes.get(eligible[0])
-	if is_instance_valid(slot): book_slot_scroll.scroll_vertical = int(slot.position.y)
+	if is_instance_valid(slot): book_slot_scroll.ensure_control_visible(slot)
 
 func _highlight_eligible_slots(eligible: Array) -> void:
 	for slot: Control in slot_area.get_children():

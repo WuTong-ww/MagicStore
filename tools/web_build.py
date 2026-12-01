@@ -12,7 +12,7 @@ from web_engine_template import select_template
 
 ROOT=Path(__file__).resolve().parents[1]
 RUNTIME=('assets','data','scenes','scripts','themes','shaders','web')
-COPY_KEYS={'title','loading','local','storage','progress','retry','failure','canvas','note_title','note','open'}
+COPY_KEYS={'title','loading','local','storage','progress','retry','failure','canvas','note_title','note','open','opening'}
 
 def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
 def copy_valid(raw):

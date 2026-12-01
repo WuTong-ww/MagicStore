@@ -5,6 +5,8 @@ signal pack_changed(id: String)
 
 const COPY_PATH := "res://data/ui/web_packs.json"
 const ORDER: Array[String] = ["world", "oracle", "music"]
+const HASH_CHUNK_BYTES := 1024 * 1024
+const HASH_FRAME_BUDGET_USEC := 4000
 const PanelMaterials = preload("res://scripts/ui/panel_materials.gd")
 const UI = preload("res://scripts/ui/ui_kit.gd")
 const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
@@ -44,9 +46,9 @@ static func config_valid(value: Variant) -> bool:
 	if not paper_width is float or not is_finite(paper_width) or paper_width < 240 or paper_width > 640:
 		return false
 	var copy: Variant = value.get("copy")
-	if not copy is Dictionary or copy.size() != 5:
+	if not copy is Dictionary or copy.size() != 6:
 		return false
-	for key: String in ["loading", "failed", "music_failed", "retry", "return"]:
+	for key: String in ["loading", "installing", "failed", "music_failed", "retry", "return"]:
 		if not copy.get(key) is String or copy[key].strip_edges().is_empty():
 			return false
 	return true
@@ -200,10 +202,14 @@ func _process(_delta: float) -> void:
 	if _states.get(_waiting) == "failed":
 		return
 	var maximum := float(_packs[_waiting].bytes)
+	var installing: bool = _states.get(_waiting) == "installing"
 	var received := float(_request.get_downloaded_bytes()) if _running == _waiting else maximum if is_ready(_waiting) else 0.0
 	_progress.max_value = maximum
-	_progress.value = received
-	_status.text = _copy.loading + "\n%.1f / %.1f MB" % [received / 1_000_000.0, maximum / 1_000_000.0]
+	_progress.value = maximum if installing else received
+	_progress.indeterminate = installing or received <= 0.0
+	var message: String = _copy.installing if installing else _copy.loading
+	var displayed := maximum if installing else received
+	_status.text = message + "\n%.1f / %.1f MB" % [displayed / 1_000_000.0, maximum / 1_000_000.0]
 
 
 func _layout_prompt() -> void:
@@ -236,7 +242,6 @@ func _pump() -> void:
 			if _states.get(id) != "queued":
 				continue
 			_running = id
-			_states[id] = "loading"
 			var mounted := false
 			for attempt in range(_retry_count + 1):
 				mounted = await _download(id)
@@ -252,15 +257,41 @@ func _pump() -> void:
 func _download(id: String) -> bool:
 	var pack: Dictionary = _packs[id]
 	var path := "/tmp/" + str(pack.file)
+	_states[id] = "loading"
 	_request.download_file = path
 	_request.body_size_limit = int(pack.bytes)
 	if _request.request(_base_url + str(pack.file)) != OK:
 		return false
 	var result: Array = await _request.request_completed
-	if (result[0] == HTTPRequest.RESULT_SUCCESS and result[1] == 200
-			and FileAccess.get_sha256(path) == pack.sha256
-			and ProjectSettings.load_resource_pack(path, false)):
-		return true
+	if result[0] == HTTPRequest.RESULT_SUCCESS and result[1] == 200:
+		_states[id] = "installing"
+		_update_prompt()
+		await get_tree().process_frame
+		if await _verify_pack(path, pack):
+			await get_tree().process_frame
+			if ProjectSettings.load_resource_pack(path, false):
+				return true
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
 	return false
+
+
+func _verify_pack(path: String, pack: Dictionary) -> bool:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null or file.get_length() != int(pack.bytes):
+		return false
+	var hash := HashingContext.new()
+	if hash.start(HashingContext.HASH_SHA256) != OK:
+		return false
+	var remaining := file.get_length()
+	var yield_at := Time.get_ticks_usec() + HASH_FRAME_BUDGET_USEC
+	while remaining > 0:
+		var length := mini(remaining, HASH_CHUNK_BYTES)
+		var chunk := file.get_buffer(length)
+		if chunk.size() != length or hash.update(chunk) != OK:
+			return false
+		remaining -= length
+		if remaining > 0 and Time.get_ticks_usec() >= yield_at:
+			await get_tree().process_frame
+			yield_at = Time.get_ticks_usec() + HASH_FRAME_BUDGET_USEC
+	return hash.finish().hex_encode() == pack.sha256

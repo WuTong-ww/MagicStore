@@ -15,7 +15,7 @@
     "primary_width": 240, "primary_height": 48, "reason_height": 48,
     "advice_height": 48, "advice_columns": 3, "advice_minimum_width": 180, "guide_width": 350, "guide_height": 116,
     "nudge_angle": 0.025,
-    "portrait_width": 180, "speech_width": 340, "speech_ratio": 0.34, "reason_width": 210,
+    "portrait_width": 180, "speech_width": 340, "speech_ratio": 0.34, "reason_width": 300,
     "start_questions": "开始提问", "go_cards": "去翻牌", "start_deduction": "开始推理", "back_cards": "返回翻牌", "back_deduction": "返回推理",
     "close_case": "结案", "confirm_advice": "就这样告诉{guest}", "neutral_guest": "对方", "guide_closed": "引导纸条已收起。", "show_result": "查看这次推理",
     "return_front": "合上手记 · 返回前台", "dismiss": "收起引导",

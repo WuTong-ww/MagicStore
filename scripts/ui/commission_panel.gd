@@ -307,14 +307,7 @@ func layout() -> void:
 	if is_instance_valid(host):
 		var header: Control = host.get("shell_header") as Control
 		var dock: Control = host.get("shell_dock") as Control
-		if is_instance_valid(header):
-			var header_bottom := Metrics.css_rect(header,metrics).end.y
-			if metrics.get("compact",false):
-				top = header_bottom+gap
-			elif host.has_method("notice_band_height"):
-				top = header_bottom+float(host.call("notice_band_height"))+gap
-			else:
-				top = header_bottom+edge
+		if is_instance_valid(header): top = Metrics.css_rect(header,metrics).end.y+gap
 		if is_instance_valid(dock): bottom = Metrics.css_rect(dock,metrics).position.y-edge
 	var available_width := maxf(1,client.x-edge*2-portrait_width-gap)
 	var width := minf(Units.css(self,float(f.panel_width)),available_width)

@@ -26,6 +26,11 @@
     progress::-webkit-progress-bar { background:$R4_TRACK_COLOR; }
     progress::-webkit-progress-value { background:$R4_FILL_COLOR; }
     progress::-moz-progress-bar { background:$R4_FILL_COLOR; }
+    progress:indeterminate { background:linear-gradient(90deg,$R4_TRACK_COLOR 35%,$R4_FILL_COLOR 50%,$R4_TRACK_COLOR 65%); background-size:200% 100%; animation:progress-loading 1.3s linear infinite; }
+    progress:indeterminate::-webkit-progress-bar { background:transparent; }
+    progress:indeterminate::-moz-progress-bar { background:transparent; }
+    @keyframes progress-loading { from { background-position:100% 0; } to { background-position:-100% 0; } }
+    @media (prefers-reduced-motion:reduce) { progress:indeterminate { animation:none; background-position:50% 0; } }
     button { font:inherit; color:$R4_BACKGROUND_COLOR; background:$R4_TRACK_COLOR; padding:8px 24px; border:0; cursor:pointer; }
     button:focus-visible { outline:2px solid $R4_TEXT_COLOR; outline-offset:4px; }
     [hidden] { display:none!important; }
@@ -44,7 +49,7 @@
       <p id="status">$R3_LOADING</p>
       <progress id="progress" aria-label="$R3_PROGRESS"></progress>
       <p id="progress-text"></p>
-      <button id="open-door" type="button" disabled>$R3_OPEN</button>
+      <button id="open-door" type="button" data-opening="$R3_OPENING" disabled>$R3_OPEN</button>
       <button id="retry" hidden type="button">$R3_RETRY</button>
     </div>
   </section>

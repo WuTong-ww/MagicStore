@@ -294,12 +294,10 @@ func _layout() -> void:
 	var preferred := Units.css_vector(self,NotebookPages.preferred_book_size())
 	var header := Units.css(self,float(config.top_height))
 	var dock := Units.css(self,float(config.dock_height))
-	var notice_height := 0.0
 	var main := get_tree().root.get_node_or_null("Main")
 	if is_instance_valid(main):
 		if is_instance_valid(main.shell_header): header = ViewportMetrics.css_rect(main.shell_header,metrics).end.y
 		if is_instance_valid(main.shell_dock): dock = client.y-ViewportMetrics.css_rect(main.shell_dock,metrics).position.y
-		notice_height = main.notice_band_height()
 	if material.is_empty():
 		preferred = Vector2(Units.css(self,float(config.drawer_width)),client.y)
 		begin_content_update()
@@ -307,9 +305,9 @@ func _layout() -> void:
 	else: notebook_pages.right_scroll.show()
 	Units.minimum(notebook_pages,Vector2.ZERO)
 	var width := minf(preferred.x,client.x-margin*2.0)
-	var safe_height := maxf(1,client.y-header-dock-notice_height-margin*2.0)
+	var safe_height := maxf(1,client.y-header-dock-margin*2.0)
 	var height := minf(preferred.y,safe_height)
-	var top := header+margin+notice_height
+	var top := header+margin
 	var left := client.x-width-(0.0 if metrics.short else margin) if expanded else client.x
 	var compact: bool = bool(metrics.compact)
 	var available := Rect2(Vector2(left,top),Vector2(width,height))
