@@ -90,7 +90,12 @@ static func load_config() -> Dictionary:
 
 static func asset_status(id: String, config: Dictionary = {}) -> Dictionary:
 	if config.is_empty(): config = load_config()
-	if not config_valid(config) or not config.assets.has(id): return {"ready":false,"missing":[id],"texture":null}
+	elif not config_valid(config): return {"ready":false,"missing":[id],"texture":null}
+	return _asset_status(id,config)
+
+
+static func _asset_status(id: String, config: Dictionary) -> Dictionary:
+	if not config.get("assets",{}).has(id): return {"ready":false,"missing":[id],"texture":null}
 	var row: Dictionary = config.assets[id]
 	if row.native_size[0] == 0 or not ResourceLoader.exists(row.path): return {"ready":false,"missing":[row.path],"texture":null}
 	var texture := load(str(row.path)) as Texture2D
@@ -112,11 +117,20 @@ static func _resolve(role: String, variant: String, config: Dictionary) -> Dicti
 
 static func style_for(role: String, variant: String = "", config: Dictionary = {}) -> StyleBox:
 	if config.is_empty(): config = load_config()
-	if not config_valid(config): return null
+	elif not config_valid(config): return null
+	if config.is_empty(): return null
 	var resolved := _resolve(role,variant,config)
 	if resolved.is_empty(): return null
+	return _make_style(resolved,_role_asset_status(resolved,config),config)
+
+
+static func _role_asset_status(resolved: Dictionary, config: Dictionary) -> Dictionary:
+	if resolved.render_role == "plain": return {"ready":true,"missing":[]}
+	return _asset_status(resolved.asset_id,config)
+
+
+static func _make_style(resolved: Dictionary, status: Dictionary, config: Dictionary) -> StyleBox:
 	if resolved.render_role == "plain": return StyleBoxEmpty.new()
-	var status := asset_status(resolved.asset_id,config)
 	var style := Surface.new()
 	style.configure(config.assets[resolved.asset_id],config,status.texture,resolved.fallback_color)
 	style.shadow_enabled = resolved.render_role != "titledivider"
@@ -136,10 +150,9 @@ static func apply_panel(control: Control, role: String, variant: String = "") ->
 	control.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var resolved := _resolve(role,variant,config)
 	if resolved.is_empty(): return {"success":false}
-	var style := style_for(role,variant,config)
-	if style == null: return {"success":false}
+	var status := _role_asset_status(resolved,config)
+	var style := _make_style(resolved,status,config)
 	control.add_theme_stylebox_override("panel",style)
-	var status := {"ready":true,"missing":[]} if resolved.render_role == "plain" else asset_status(resolved.asset_id,config)
 	if style is Surface:
 		_bind_motion(control,style,resolved.render_role,config)
 	return _set_meta(control,role,resolved,status,config)
@@ -173,7 +186,7 @@ static func _stable_angle(key: String, config: Dictionary, limit: float) -> floa
 
 static func _apply_button_asset(button: BaseButton, id: String, role: String, config: Dictionary) -> Dictionary:
 	button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	var status := asset_status(id,config)
+	var status := _asset_status(id,config)
 	if status.ready:
 		var style := Surface.new()
 		style.configure(config.assets[id],config,status.texture,str(config.roles.paper.fallback))
@@ -291,7 +304,7 @@ static func make_divider() -> TextureRect:
 	var config := load_config()
 	if not config.is_empty():
 		node.custom_minimum_size.y = config.layout.divider_height
-		node.texture = asset_status("vine",config).texture
+		node.texture = _asset_status("vine",config).texture
 	return node
 
 static func make_drag_preview(text: String, public_kind: String, key: String) -> Control:
