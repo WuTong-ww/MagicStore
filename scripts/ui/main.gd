@@ -1236,7 +1236,11 @@ func _open_public_settings() -> void:
 	dialog.mount(layout)
 	var box := dialog.scroll_column("SettingsLetterScroll",layout)
 	if preload("res://scripts/core/public_web.gd").modelscope_ai_enabled():
-		box.add_child(UI.label(str(GameState.modelscope_copy().get("settings",config.copy.offline))))
+		var status := UI.label(GameState.modelscope_settings_status(str(config.copy.offline)))
+		status.name = "ModelScopeDialogueStatus"
+		box.add_child(status)
+		GameState.modelscope_status_changed.connect(status.set_text)
+		GameState.refresh_modelscope_availability()
 	if is_instance_valid(presentation_audio): presentation_audio.add_settings_controls(box)
 	if _web_packs != null: _web_packs.add_music_status(box)
 	_add_motion_settings(box)

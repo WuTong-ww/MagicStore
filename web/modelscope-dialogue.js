@@ -33,10 +33,13 @@
     const deadline = setTimeout(() => controller.abort(), timeoutMs);
     let result;
     try {
-      const headers = { 'X-Magic-Session-ID': sessionId };
-      if (isPost) headers['Content-Type'] = 'application/json';
-      const response = await fetch(new URL('/api/dialogue', location.origin), {
-        method: isPost ? 'POST' : 'HEAD',
+      const headers = isPost ? {
+        'X-Magic-Session-ID': sessionId,
+        'Content-Type': 'application/json',
+      } : {};
+      const endpoint = isPost ? '/api/dialogue' : '/api/status';
+      const response = await fetch(new URL(endpoint, location.origin), {
+        method: isPost ? 'POST' : 'GET',
         headers,
         body: isPost ? body : undefined,
         mode: 'same-origin',
@@ -45,7 +48,7 @@
         cache: 'no-store',
         signal: controller.signal,
       });
-      const text = isPost ? await readBody(response) : '';
+      const text = await readBody(response);
       result = [response.status, response.headers.get('X-Magic-Mode') ?? '', text, ''];
     } catch {
       result = [0, '', '', 'UPSTREAM_INVALID_OR_UNAVAILABLE'];

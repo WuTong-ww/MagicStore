@@ -9,6 +9,13 @@
   "site_day": 1500,
   "max_output_tokens": 400,
   "temperature": 0.6,
+  "status_probe": {
+    "interval_seconds": 600,
+    "timeout_seconds": 3,
+    "max_tokens": 1,
+    "prompt": "1",
+    "public_model_names": ["deepseek-v4.1-flash", "deepseek-v4.1-flash-1017"]
+  },
   "messages": {
     "AI_DISABLED": "AI 未启用",
     "RATE_LIMITED": "客人有些累了",

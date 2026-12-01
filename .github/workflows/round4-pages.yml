@@ -25,7 +25,8 @@ jobs:
   build:
     if: >-
       (github.ref == 'refs/heads/codex/round4' ||
-       (github.ref == 'refs/heads/codex/r4-deploy-ci' && inputs.modelscope_ai)) &&
+       ((github.ref == 'refs/heads/codex/r4-deploy-ci' || github.ref == 'refs/heads/codex/r4-ai-hotfix') &&
+        inputs.modelscope_ai)) &&
       !inputs.template_only
     runs-on: windows-latest
     timeout-minutes: 45

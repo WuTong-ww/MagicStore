@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import sqlite3
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
@@ -21,6 +22,8 @@ from .ai import gateway, web_gameplay, web_policy
 ROOT = gateway.ROOT
 LOGGER = logging.getLogger("magicstore.web")
 DIALOGUE_PATH = "/api/dialogue"
+STATUS_PATH = "/api/status"
+API_METHODS = {"GET", "HEAD", "POST", "OPTIONS", "PUT", "PATCH", "DELETE"}
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]{16,128}")
 ASSET_TYPES = {".html", ".js", ".mjs", ".css", ".wasm", ".pck", ".png", ".jpg", ".jpeg", ".webp",
                ".svg", ".ico", ".woff", ".woff2", ".ttf", ".ogg", ".mp3", ".wav", ".webmanifest"}
@@ -91,7 +94,19 @@ def create_server(address, web_root, *, db_path, settings=None):
     web_root = Path(web_root).resolve()
     if not (web_root / "index.html").is_file():
         raise ValueError("web build index.html is missing")
-    provider = web_policy.deepseek_settings()
+    environment = web_policy.deepseek_environment()
+    key, base, model = (environment[name] for name in web_policy.DEEPSEEK_ENV)
+    missing = [name for name in web_policy.DEEPSEEK_ENV if not environment[name]]
+    public_models = settings["status_probe"]["public_model_names"]
+    model_label = next((name for name in public_models if name == model), "present" if model else "missing")
+    LOGGER.info("[AI] config key=%s base=%s model=%s port=%d",
+                "present" if key else "missing", "present" if base else "missing", model_label, address[1])
+    try:
+        provider = web_policy.deepseek_settings(environment)
+        disabled_reason = "AI_DISABLED"
+    except ValueError:
+        provider = None
+        disabled_reason = "CONFIG_INVALID"
     transport = None
     if provider is not None:
         # No authenticated save state is attached to a public request. Keep
@@ -140,14 +155,38 @@ def create_server(address, web_root, *, db_path, settings=None):
         def log_message(self, *_args):
             pass
 
+        def handle_one_request(self):
+            self.api_started = time.monotonic()
+            self.api_reason = "METHOD_NOT_ALLOWED"
+            super().handle_one_request()
+
+        def send_response(self, code, message=None):
+            path = getattr(self, "path", "").partition("?")[0]
+            if path in (DIALOGUE_PATH, STATUS_PATH):
+                method = self.command if self.command in API_METHODS else "OTHER"
+                LOGGER.info("[AI] method=%s path=%s status=%d elapsed_ms=%d reason=%s",
+                            method, path, code, round((time.monotonic() - self.api_started) * 1000),
+                            self.api_reason)
+            super().send_response(code, message)
+
         def do_GET(self):
-            self.serve_asset()
+            if self.path.partition("?")[0] != STATUS_PATH:
+                self.serve_asset()
+                return
+            upstream = transport.upstream_status() if transport is not None else "not_checked"
+            self.api_reason = upstream if transport is not None else disabled_reason
+            self.send_api_json(200, {"configured": transport is not None, "missing": missing, "upstream": upstream})
 
         def do_HEAD(self):
-            if self.path.partition("?")[0] != DIALOGUE_PATH:
+            path = self.path.partition("?")[0]
+            if path == STATUS_PATH:
+                self.send_error(405)
+                return
+            if path != DIALOGUE_PATH:
                 self.serve_asset()
                 return
             enabled = transport is not None
+            self.api_reason = "OK" if enabled else disabled_reason
             self.send_response(204 if enabled else 503)
             self.send_header("X-Magic-Mode", "online" if enabled else "offline")
             self.send_header("Cache-Control", "no-store")
@@ -207,21 +246,28 @@ def create_server(address, web_root, *, db_path, settings=None):
                     shutil.copyfileobj(source, self.wfile)
 
         def do_POST(self):
+            path = self.path.partition("?")[0]
+            if path == STATUS_PATH:
+                self.send_error(405)
+                return
             if self.path != DIALOGUE_PATH:
+                self.api_reason = "INVALID_REQUEST"
                 self.send_error(404)
                 return
-            started = time.monotonic()
-            status, code, reply = self.dialogue(started + settings["timeout_seconds"])
-            LOGGER.info("count=1 status=%d code=%s elapsed_ms=%d", status, code,
-                        round((time.monotonic() - started) * 1000))
+            status, code, reply = self.dialogue(time.monotonic() + settings["timeout_seconds"])
+            self.api_reason = disabled_reason if code == "AI_DISABLED" else code
             if reply is None:
                 reply = {"reply_text": settings["messages"][code], "intent": "error", "clue_ids": [],
                          "branch_id": "", "needs_clarification": False, "error_code": code}
-            content = json.dumps(reply, ensure_ascii=False).encode("utf-8")
+            self.send_api_json(status, reply, "online" if status == 200 else "offline")
+
+        def send_api_json(self, status, body, mode=None):
+            content = json.dumps(body, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(content)))
-            self.send_header("X-Magic-Mode", "online" if status == 200 else "offline")
+            if mode is not None:
+                self.send_header("X-Magic-Mode", mode)
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
@@ -258,7 +304,7 @@ def create_server(address, web_root, *, db_path, settings=None):
 
 
 def main():
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
     state = Path(os.environ.get("MAGIC_AI_STATE_DIR", str(ROOT / ".tools/modelscope-ai-state")))
     if state.resolve().is_relative_to((ROOT / "site").resolve()):
         raise SystemExit("MAGIC_AI_STATE_DIR must be outside the public site")

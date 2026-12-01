@@ -9,12 +9,17 @@ const session = '0123456789abcdef0123456789abcdef';
 
 test('the browser transport probes and posts to its own origin without redirects or credentials', async (t) => {
   const received = [];
+  const status = '{"configured":true,"missing":[],"upstream":"ok"}';
   const server = createServer(async (request, response) => {
     let body = '';
     for await (const chunk of request) body += chunk;
     received.push({ method: request.method, path: request.url, headers: request.headers, body });
     if (request.method === 'HEAD') {
-      response.writeHead(204).end();
+      response.writeHead(405).end();
+      return;
+    }
+    if (request.method === 'GET' && request.url === '/api/status') {
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end(status);
       return;
     }
     if (body === 'redirect') {
@@ -41,16 +46,19 @@ test('the browser transport probes and posts to its own origin without redirects
     context.MagicStoreDialogue.request(method, session, body, (...args) => resolve(args));
   });
 
-  assert.deepEqual(await send('HEAD'), [204, '', '', '']);
+  assert.equal((await fetch(origin + '/api/dialogue', { method: 'HEAD' })).status, 405);
+  assert.deepEqual(await send('GET'), [200, '', status, '']);
   assert.deepEqual(await send('POST', '{"input_text":"你好"}'), [200, 'online', '{"reply_text":"慢慢说"}', '']);
   assert.deepEqual(await send('POST', 'redirect'), [0, '', '', 'UPSTREAM_INVALID_OR_UNAVAILABLE']);
   assert.deepEqual(received.map(({ method, path }) => [method, path]), [
-    ['HEAD', '/api/dialogue'], ['POST', '/api/dialogue'], ['POST', '/api/dialogue'],
+    ['HEAD', '/api/dialogue'], ['GET', '/api/status'], ['POST', '/api/dialogue'], ['POST', '/api/dialogue'],
   ]);
-  assert.ok(received.every(({ headers }) => headers['x-magic-session-id'] === session));
-  assert.equal(received[1].headers['content-type'], 'application/json');
-  assert.equal(received[1].headers.authorization, undefined);
-  assert.equal(received[1].body, '{"input_text":"你好"}');
+  assert.equal(received[1].headers['x-magic-session-id'], undefined);
+  assert.equal(received[1].body, '');
+  assert.ok(received.slice(2).every(({ headers }) => headers['x-magic-session-id'] === session));
+  assert.equal(received[2].headers['content-type'], 'application/json');
+  assert.equal(received[2].headers.authorization, undefined);
+  assert.equal(received[2].body, '{"input_text":"你好"}');
   assert.deepEqual(options, Array(3).fill(['same-origin', 'omit', 'error', 'no-store']));
 });
 
@@ -102,7 +110,7 @@ test('canceling one browser request leaves another request active', async () => 
   }
 
   const [post, posted] = send('POST');
-  const [, probed] = send('HEAD');
+  const [, probed] = send('GET');
   try {
     assert.equal(typeof post.abort, 'function');
     post.abort('CANCELLED');
@@ -110,7 +118,7 @@ test('canceling one browser request leaves another request active', async () => 
     assert.equal(requests[1].signal.aborted, false);
   } finally {
     requests[0].resolve(new Response('{}'));
-    requests[1].resolve(new Response(null, { status: 204 }));
+    requests[1].resolve(new Response('{"configured":true,"missing":[],"upstream":"not_checked"}'));
   }
-  assert.deepEqual(await probed, [204, '', '', '']);
+  assert.deepEqual(await probed, [200, '', '{"configured":true,"missing":[],"upstream":"not_checked"}', '']);
 });

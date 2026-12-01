@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import sqlite3
 import ssl
 import threading
@@ -13,12 +14,14 @@ import urllib.error
 import urllib.request
 from contextlib import closing
 from datetime import datetime, timezone
+from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import gateway
 
 ROOT = gateway.ROOT
+DEEPSEEK_ENV = ("DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL")
 MESSAGE_CODES = {"AI_DISABLED", "RATE_LIMITED", "UPSTREAM_TIMEOUT", "UPSTREAM_INVALID_OR_UNAVAILABLE", "INVALID_REQUEST"}
 COUNTS = {"max_input_chars", "concurrent_requests", "per_session_minute", "per_session_day", "site_day",
           "max_output_tokens"}
@@ -28,8 +31,21 @@ class QuotaExceeded(Exception):
     pass
 
 
+def status_probe_valid(value):
+    fields = {"interval_seconds", "timeout_seconds", "max_tokens", "prompt", "public_model_names"}
+    return (isinstance(value, dict) and set(value) == fields
+            and type(value["interval_seconds"]) is int and value["interval_seconds"] >= 600
+            and type(value["timeout_seconds"]) in (int, float) and 0 < value["timeout_seconds"] <= 3
+            and type(value["max_tokens"]) is int and value["max_tokens"] == 1
+            and isinstance(value["prompt"], str) and 0 < len(value["prompt"].strip()) <= 20
+            and isinstance(value["public_model_names"], list) and bool(value["public_model_names"])
+            and all(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", name)
+                    for name in value["public_model_names"]))
+
+
 def settings_valid(value):
-    required = COUNTS | {"version", "timeout_seconds", "asset_idle_timeout_seconds", "messages", "temperature"}
+    required = COUNTS | {"version", "timeout_seconds", "asset_idle_timeout_seconds", "messages", "temperature",
+                         "status_probe"}
     if not isinstance(value, dict) or set(value) != required:
         return False
     if not all(type(value[key]) is int and value[key] > 0 for key in COUNTS | {"version"}):
@@ -42,6 +58,7 @@ def settings_valid(value):
             and type(value["asset_idle_timeout_seconds"]) is int
             and value["timeout_seconds"] <= value["asset_idle_timeout_seconds"] <= 120
             and type(value["temperature"]) in (int, float) and 0 <= value["temperature"] <= 2
+            and status_probe_valid(value["status_probe"])
             and isinstance(messages, dict) and set(messages) == MESSAGE_CODES
             and all(isinstance(text, str) and text.strip() for text in messages.values()))
 
@@ -58,9 +75,13 @@ def load_settings():
     return value
 
 
-def deepseek_settings():
-    key, url, model = (os.environ.get(name, "").strip()
-                       for name in ("DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL"))
+def deepseek_environment():
+    return {name: os.environ.get(name, "").strip() for name in DEEPSEEK_ENV}
+
+
+def deepseek_settings(environment=None):
+    environment = deepseek_environment() if environment is None else environment
+    key, url, model = (environment[name] for name in DEEPSEEK_ENV)
     if not (key and url and model):
         return None
     endpoint = gateway.api_endpoint_policy().normalize_chat_url(url)
@@ -214,6 +235,16 @@ def thinking_unsupported(error, deadline):
             and bool(re.search(r"unsupported|not supported|unknown|unrecognized|unexpected|不支持|未知参数", message, re.I)))
 
 
+def probe_network_failure(error):
+    if isinstance(error, TimeoutError):
+        return "timeout"
+    if isinstance(error, socket.gaierror):
+        return "dns"
+    if isinstance(error, ssl.SSLError):
+        return "tls"
+    return "http_502"
+
+
 class DeepSeekTransport:
     def __init__(self, provider, settings, quotas, logger):
         self.provider = provider
@@ -228,6 +259,76 @@ class DeepSeekTransport:
         context.load_default_certs()
         self.opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), NoRedirect())
         self.thinking_rejected = threading.Event()
+        self.status_lock = threading.Lock()
+        self.status_result = "not_checked"
+        self.status_running = False
+        self.next_status_probe = 0.0
+
+    def upstream_status(self):
+        probe = self.settings["status_probe"]
+        with self.status_lock:
+            started = time.monotonic()
+            if self.status_running or started < self.next_status_probe:
+                return self.status_result
+            self.status_running = True
+
+        deadline = started + probe["timeout_seconds"]
+        completed = threading.Event()
+
+        def finish(result):
+            with self.status_lock:
+                now = time.monotonic()
+                self.status_result = result if now < deadline else "timeout"
+                self.next_status_probe = now + probe["interval_seconds"]
+                self.status_running = False
+                completed.set()
+
+        def check():
+            try:
+                result = self.probe(deadline)
+            except Exception:
+                # Never let a provider exception reach the thread's stderr.
+                result = "http_502"
+            finish(result)
+
+        # DNS lookup can outlast a socket timeout. Bound the HTTP handler's
+        # wait separately and keep a single probe in flight until it exits.
+        try:
+            threading.Thread(target=check, daemon=True).start()
+        except RuntimeError:
+            finish("http_502")
+        completed.wait(max(0, deadline - time.monotonic()))
+        with self.status_lock:
+            if not completed.is_set():
+                self.status_result = "timeout"
+            return self.status_result
+
+    def probe(self, deadline):
+        config = self.settings["status_probe"]
+        body = {"model": self.provider["model"], "max_tokens": config["max_tokens"],
+                "messages": [{"role": "user", "content": config["prompt"]}]}
+        try:
+            self.quotas.admit_upstream()
+            with self.open_request(body, deadline) as response:
+                if response.status != 200:
+                    return f"http_{response.status}"
+                payload = json.loads(read_upstream_body(response, deadline))
+            choices = payload.get("choices") if isinstance(payload, dict) else None
+            if (isinstance(choices, list) and choices and isinstance(choices[0], dict)
+                    and isinstance(choices[0].get("message"), dict)):
+                return "ok"
+            return "http_502"
+        except QuotaExceeded:
+            return "not_checked"
+        except urllib.error.HTTPError as error:
+            with error:
+                return f"http_{error.code}"
+        except urllib.error.URLError as error:
+            return probe_network_failure(error.reason)
+        except (OSError, ValueError, sqlite3.Error) as error:
+            return probe_network_failure(error)
+        except (HTTPException, RecursionError):
+            return "http_502"
 
     def call(self, body, deadline, stage):
         # The configured endpoint is DeepSeek-compatible even if its model id
@@ -253,10 +354,7 @@ class DeepSeekTransport:
             body.pop("thinking")
             return self.exchange(body, deadline)
 
-    def exchange(self, body, deadline):
-        if time.monotonic() >= deadline:
-            raise TimeoutError
-        self.quotas.admit_upstream()
+    def open_request(self, body, deadline):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError
@@ -264,8 +362,15 @@ class DeepSeekTransport:
         req = urllib.request.Request(self.provider["url"], data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
                                      headers={"Content-Type": "application/json", "Authorization": "Bearer " + key},
                                      method="POST")
+        return self.opener.open(req, timeout=remaining)
+
+    def exchange(self, body, deadline):
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        self.quotas.admit_upstream()
+        key = self.provider["key"]
         try:
-            with self.opener.open(req, timeout=remaining) as response:
+            with self.open_request(body, deadline) as response:
                 response_bytes = read_upstream_body(response, deadline)
         except urllib.error.URLError as error:
             if isinstance(error.reason, TimeoutError):
