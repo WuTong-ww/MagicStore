@@ -28,7 +28,8 @@ def valid(value):
         return False
     layout = value["layout"]
     numeric = {"font_px": (16, 32), "progress_height_px": (3, 12), "panel_width_px": (240, 720),
-               "edge_px": (12, 48), "bottom_vh": (15, 25), "short_height_px": (480, 720), "paper_opacity_percent": (50, 95)}
+               "edge_px": (12, 48), "bottom_vh": (15, 25), "short_height_px": (480, 720),
+               "fullscreen_height_px": (320, 960), "fullscreen_hint_delay_ms": (1000, 10000), "paper_opacity_percent": (50, 95)}
     colors = {"text_color", "track_color", "fill_color", "background_color"}
     if type(layout) is not dict or set(layout) != set(numeric) | colors | {"object_position"}:
         return False

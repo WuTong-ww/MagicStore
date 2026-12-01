@@ -16,6 +16,8 @@ class LoadingFont(unittest.TestCase):
             self.assertEqual(one.read_bytes(),two.read_bytes())
             font=TTFont(str(one)); cmap=font.getBestCmap()
             required=set(range(32,127)) | {ord(ch) for text in copy['copy'].values() for ch in text}
+            # The fullscreen glyph uses the symbol-font fallbacks in the shell.
+            required.discard(ord('⛶'))
             self.assertEqual(set(cmap),required)
             for record in font['name'].names:
                 if record.nameID==6:

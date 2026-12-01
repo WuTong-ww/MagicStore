@@ -20,11 +20,15 @@ static func _positive(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and value > 0
 
 static func web_box_valid(value: Variant) -> bool:
-	if not value is Dictionary or value.size() != 9: return false
+	if not value is Dictionary or value.size() != (10 if value.has("top_right_control") else 9): return false
 	for key: String in ["width","height","dpr","backing_width","backing_height","client_width","client_height","inner_width","inner_height"]:
 		if not value.has(key) or not _positive(value[key]): return false
 	for key: String in ["backing_width","backing_height","client_width","client_height","inner_width","inner_height"]:
 		if float(value[key]) != floor(float(value[key])): return false
+	if value.has("top_right_control"):
+		var corner: Variant = value.top_right_control
+		if not corner is Array or corner.size() != 2 or not corner.all(func(n: Variant) -> bool: return (n is int or n is float) and is_finite(float(n)) and n >= 0): return false
+		if corner[0] > value.width or corner[1] > value.height: return false
 	return true
 
 static func from_web_box(box: Dictionary, logical_size: Vector2) -> Dictionary:
@@ -39,12 +43,14 @@ static func _from_sample(box: Dictionary, logical: Vector2, source: String) -> D
 		_ui_scale = clampf(visible_css.y/float(config.ui_scale.reference_height),float(config.ui_scale.minimum),float(config.ui_scale.maximum))
 		_compact = visible_css.y < float(config.compact.height) or visible_css.x < float(config.compact.width)
 		_ui_revision += 1
-	var key: Array = [source,logical,visible_css,box.dpr,box.backing_width,box.backing_height,box.client_width,box.client_height,box.inner_width,box.inner_height]
+	var corner: Array = box.get("top_right_control",[0,0])
+	var top_right := Vector2(corner[0],corner[1])
+	var key: Array = [source,logical,visible_css,box.dpr,box.backing_width,box.backing_height,box.client_width,box.client_height,box.inner_width,box.inner_height,top_right]
 	if key != _sample_key:
 		_sample_key = key
 		_revision += 1
 	var backing := Vector2(float(box.backing_width),float(box.backing_height))
-	return {"ready":true,"visible_css":visible_css,"root_visible_css":visible_css,"logical_size":logical,"css_per_local_unit":visible_css/logical,"surface_origin_css":Vector2.ZERO,"short":visible_css.y < float(config.short_height),"compact":_compact,"source":source,"dpr":float(box.dpr),"backing_size":backing,"physical_per_css":backing/visible_css,"canvas_client_css":Vector2(float(box.client_width),float(box.client_height)),"inner_css":Vector2(float(box.inner_width),float(box.inner_height)),"ui_scale":_ui_scale,"ui_scale_revision":_ui_revision,"revision":_revision}
+	return {"ready":true,"visible_css":visible_css,"root_visible_css":visible_css,"logical_size":logical,"css_per_local_unit":visible_css/logical,"surface_origin_css":Vector2.ZERO,"short":visible_css.y < float(config.short_height),"compact":_compact,"source":source,"dpr":float(box.dpr),"backing_size":backing,"physical_per_css":backing/visible_css,"canvas_client_css":Vector2(float(box.client_width),float(box.client_height)),"inner_css":Vector2(float(box.inner_width),float(box.inner_height)),"ui_scale":_ui_scale,"ui_scale_revision":_ui_revision,"revision":_revision,"top_right_control":top_right}
 
 static func poll(root: Window) -> bool:
 	if not is_instance_valid(root) or not root.is_inside_tree(): return false
@@ -64,7 +70,21 @@ static func poll(root: Window) -> bool:
 			return false
 		var bridge: Object = Engine.get_singleton("JavaScriptBridge")
 		# Sample once per frame, including DPR. A fixed backing size is not a cache key.
-		var raw: Variant = bridge.call("eval","(() => { const c=document.querySelector('canvas'); if(!c)return ''; const r=c.getBoundingClientRect(); return JSON.stringify({width:r.width,height:r.height,dpr:window.devicePixelRatio,backing_width:c.width,backing_height:c.height,client_width:c.clientWidth,client_height:c.clientHeight,inner_width:window.innerWidth,inner_height:window.innerHeight}); })()",true)
+		var raw: Variant = bridge.call("eval","""(() => {
+			const canvas = document.querySelector('canvas');
+			if (!canvas) return '';
+			const rect = canvas.getBoundingClientRect();
+			const button = document.getElementById('fullscreen-toggle');
+			const bounds = button && !button.hidden ? button.getBoundingClientRect() : null;
+			const corner = bounds && bounds.width > 0 ? [
+				Math.max(0, Math.min(rect.width, rect.right - bounds.left)),
+				Math.max(0, Math.min(rect.height, bounds.bottom - rect.top))
+			] : [0, 0];
+			return JSON.stringify({width:rect.width,height:rect.height,dpr:window.devicePixelRatio,
+				backing_width:canvas.width,backing_height:canvas.height,client_width:canvas.clientWidth,
+				client_height:canvas.clientHeight,inner_width:window.innerWidth,inner_height:window.innerHeight,
+				top_right_control:corner});
+		})()""",true)
 		var parsed: Variant = JSON.parse_string(raw) if raw is String and not raw.is_empty() else null
 		if not web_box_valid(parsed):
 			_root_metrics = {"ready":false}

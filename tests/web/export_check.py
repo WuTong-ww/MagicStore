@@ -17,7 +17,7 @@ report = json.loads(receipt.read_text(encoding='utf-8'))
 assert all(stage['exit_code'] == 0 for stage in report['stages'])
 assert [stage['step'] for stage in report['stages']] == ['import', 'export', 'pack-smoke', 'runtime-resources', 'deferred-packs']
 output = Path(report['output'])
-public_files = ['index.html', 'index.wasm', 'loading.woff2', 'loading-small.webp', 'boot.js', 'loading_1920x1080.webp',
+public_files = ['index.html', 'index.wasm', 'loading.woff2', 'loading-small.webp', 'boot.js', 'fullscreen.js', 'loading_1920x1080.webp',
                 'capsule_1200x630.png', 'favicon-32.png', 'favicon-180.png', 'favicon-512.png']
 packs=report['packs']
 assert set(packs) == {'core', 'world', 'oracle'}

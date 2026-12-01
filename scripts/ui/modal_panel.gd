@@ -15,9 +15,11 @@ var title := "":
 			_title_label.text = title
 var design_size := Vector2.ZERO
 var paper_role := "dialogue"
+var top_inset_from: Control
 var content_root: Control
 var paper_close: Button
 var _title_label: Label
+var _header_right_spacer: Control
 var _previous_focus: WeakRef
 
 func _ready() -> void:
@@ -52,6 +54,9 @@ func _ready() -> void:
 	paper_close.name = "CloseModal"
 	_Units.minimum(paper_close,Vector2.ONE*float(compact.tap_target))
 	header.add_child(paper_close)
+	_header_right_spacer = Control.new()
+	_header_right_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(_header_right_spacer)
 	content_root = Control.new()
 	content_root.name = "ModalContent"
 	content_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -88,9 +93,19 @@ func fit() -> void:
 	if not _Metrics.valid(metrics): return
 	var margin := _Units.css(self,float(_Responsive.load_config().safe_margin))
 	margin = minf(margin,minf(metrics.visible_css.x,metrics.visible_css.y)*0.25)
-	var available := _Layout.safe_box(metrics,margin)
+	var compact: bool = metrics.compact
+	var available := _Layout.safe_box(metrics,0.0 if compact else margin)
+	if not compact and is_instance_valid(top_inset_from) and top_inset_from.is_visible_in_tree():
+		var bottom := available.end.y
+		available.position.y = minf(bottom-1.0,maxf(available.position.y,_Metrics.css_rect(top_inset_from,metrics).end.y))
+		available.size.y = bottom-available.position.y
 	var preferred := _Units.css_vector(self,design_size)
-	_Layout.apply(self,_Layout.fit_minimum(preferred,available,metrics))
+	var layout := _Layout.fit_minimum(preferred,available,metrics,Vector2(0.5,0.5),compact)
+	if not _Layout.apply(self,layout): return
+	var bounds: Rect2 = layout.css_bounds
+	var reserved: Vector2 = metrics.get("top_right_control",Vector2.ZERO)
+	var width_css := maxf(0.0,bounds.end.x-(metrics.visible_css.x-reserved.x)) if reserved.y > bounds.position.y else 0.0
+	_header_right_spacer.custom_minimum_size.x = width_css/metrics.css_per_local_unit.x
 	_Units.ensure_tree(self)
 
 func cycle_focus(backwards: bool) -> void:

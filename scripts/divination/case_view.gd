@@ -27,7 +27,7 @@ static func project(session, state: Dictionary, visit: Dictionary) -> Dictionary
 		public_advice.append(display)
 	var view: Dictionary = {
 		"case_id": case.case_id, "visit_id": visit.visit_id, "guest": guest, "active": active,
-		"opening_statement": visit.dialogue.front().text if not visit.dialogue.is_empty() else "",
+		"opening_statement": session.opening_text_for_display(visit.npc_id,visit.dialogue.front().text) if not visit.dialogue.is_empty() else "",
 		"topics": [], "clues": [], "facts": [], "statements": [], "methods": [], "services": [], "quote": {},
 		"hypotheses": case.hypotheses, "prediction": case.prediction, "advice": public_advice,
 		"event": Echo.filter_event(state,str(visit.visit_id),_event(case, clock, data)), "past": _past(state, case, data),

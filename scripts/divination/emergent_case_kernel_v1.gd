@@ -164,6 +164,15 @@ static func bind(checked: Dictionary, save_id: Variant, arrival_id: Variant, npc
 		return _bad("AICASE_V1_UNCHECKED_BINDING")
 	return _bind(validated.draft,save_id,arrival_id,npc_id,bundle.rules)
 
+static func bind_saved(checked: Dictionary, save_id: Variant, arrival_id: Variant, npc_id: Variant, rules: Dictionary, definition: Variant) -> Dictionary:
+	var recorded := Strict.canonical(definition)
+	var current := _bind(checked.draft,save_id,arrival_id,npc_id,rules)
+	if not current.success or Strict.canonical(current.bound.definition) == recorded:
+		return current
+	# Old v1 records sign the exact version of the authored answers with spaces.
+	var legacy := _bind(Rules.materialize(checked.draft.kind,rules,{},true),save_id,arrival_id,npc_id,rules)
+	return legacy if legacy.success and Strict.canonical(legacy.bound.definition) == recorded else _bad("AICASE_V1_IMMUTABLE_RECORD")
+
 static func _bind(local: Dictionary, save_id: Variant, arrival_id: Variant, npc_id: Variant, rules: Dictionary) -> Dictionary:
 	var prefix := instance_namespace(save_id,arrival_id,npc_id,rules)
 	if prefix.is_empty():
@@ -327,7 +336,7 @@ static func build(state: Dictionary, base_catalog: Dictionary, base_definitions:
 		var checked := _validate_draft(Rules.materialize(record.kind,rules),rules,decks,schema)
 		if not checked.success:
 			return checked
-		var binding := _bind(checked.draft,state.save_id,arrival_id,record.npc_id,rules)
+		var binding := bind_saved(checked,state.save_id,arrival_id,record.npc_id,rules,record.definition)
 		var actual := {}
 		for key: String in rules.shapes.draft:
 			actual[key] = record[key]

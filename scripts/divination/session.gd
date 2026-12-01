@@ -161,6 +161,8 @@ func case_board_view(state: Dictionary, visit: Dictionary) -> Dictionary:
 	if visit.is_empty() or not state.get("divination",{}).get("cases",{}).has(visit.get("visit_id")):
 		return {"enabled":false}
 	var view := DeductionBoard.public_view(state,visit,state.divination.cases[visit.visit_id],definitions_for(state))
+	if view.has("opening_statement"):
+		view.opening_statement = opening_text_for_display(str(visit.npc_id),str(view.opening_statement))
 	if view.get("enabled",false) and state.has("story"):
 		var config := StoryContent.load_config()
 		view.merge(StoryProgress.board_view(state,visit,config),true)
@@ -225,7 +227,13 @@ func opening(npc_id: String, case_id: String, has_visited: bool, known_clues: Ar
 		return "修书时掉出一张旧借条。鱼纹看着很熟悉，我想弄清它是谁留下的。"
 	if has_visited:
 		return "我又来了。上次的话我记在修复笔记里，也想看看当时留下的记录。"
-	return base.npc.opening + " 也许只是群发邀请，我不敢肯定。"
+	return base.npc.opening
+
+func opening_text_for_display(npc_id: String, recorded: String) -> String:
+	# Match the complete authored opening before correcting its historical spacing.
+	if npc_id == base.npc.npc_id and recorded.replace("。 ","。").replace("。　","。") == base.npc.opening:
+		return base.npc.opening
+	return recorded
 
 func talks(visit: Dictionary, case: Dictionary, clock: int, state: Dictionary = {}) -> Dictionary:
 	var allowed: Dictionary = {"clarify": {"clue_ids": [], "branch_id": ""}}

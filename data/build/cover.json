@@ -18,6 +18,8 @@
     "edge_px": 24,
     "bottom_vh": 20,
     "short_height_px": 625,
+    "fullscreen_height_px": 560,
+    "fullscreen_hint_delay_ms": 3000,
     "text_color": "#f7eedb",
     "track_color": "#eadbc0",
     "fill_color": "#a47851",

@@ -22,11 +22,13 @@ func settle() -> void:
 	for frame: int in range(12): await process_frame
 
 func resize_viewport(dimensions: Vector2i) -> void:
-	root.size = dimensions
-	await settle()
-	var expires := Time.get_ticks_msec()+2000
-	while Metrics.measure(main).visible_css != Vector2(dimensions) and Time.get_ticks_msec() < expires:
-		await process_frame
+	for attempt: int in range(2):
+		root.size = dimensions
+		await settle()
+		var expires := Time.get_ticks_msec()+2000
+		while Metrics.measure(main).visible_css != Vector2(dimensions) and Time.get_ticks_msec() < expires:
+			await process_frame
+		if Metrics.measure(main).visible_css == Vector2(dimensions): break
 	check(Metrics.measure(main).visible_css == Vector2(dimensions),"requested viewport / "+str(dimensions)+" actual="+str(Metrics.measure(main).visible_css))
 
 func capture(label: String) -> void:
@@ -67,7 +69,19 @@ func complete_test_day() -> bool:
 		if not preparation.success:
 			printerr("Day fixture / "+kind+": "+str(preparation.get("error_code","")))
 			return false
+		if kind == "next_customer":
+			var opening: String = game.active_visit().dialogue[0].text
+			check(opening.ends_with("一厢情愿。也许只是群发邀请，我不敢肯定。"),"Lin's saved opening has no punctuation spacing")
+			var historical := opening.replace("。也许","。 也许")
+			check(game._divination.opening_text_for_display("npc_lin",historical) == opening,"the historical Lin opening displays the same copy")
 	var day: Dictionary = game.daily_loop_view()
+	var front: Control = main.screen
+	check(day.completed < day.total and front.begin_button.visible and not front.begin_button.disabled and front.begin_button.get_meta("material_role") == "wax","unfinished reception keeps the main next-customer button")
+	check(front.next_button.visible and front.next_button.disabled and front.next_button.get_meta("material_role") == "paper_tag","unfinished reception keeps closing secondary and disabled")
+	front.drawer.set_expanded(true,false)
+	await settle()
+	await capture("front-journal-reception")
+	front.drawer.set_expanded(false,false)
 	for index: int in range(int(day.total)-int(day.completed)):
 		var admission: Dictionary = await main.run_action("next_customer")
 		if not admission.success:
@@ -121,7 +135,10 @@ func front_feedback() -> void:
 		drawer.set_expanded(true,false)
 		await settle()
 		check(not letter.is_visible_in_tree(),"expanded journal suppresses the entire letter caption")
-		await capture("front-journal")
+		var front: Control = main.screen
+		check(not front.begin_button.is_visible_in_tree(),"completed journal hides the next-customer button")
+		check(front.next_button.get_parent() == drawer.right_content and front.next_button.is_visible_in_tree() and not front.next_button.disabled and front.next_button.text == game.daily_loop_view().copy.close_shop and front.next_button.get_meta("material_role") == "wax","closing is the only main action on the completed journal's right page")
+		await capture("front-journal-all-served")
 		drawer.set_expanded(false,false)
 		await settle()
 		check(letter.is_visible_in_tree(),"closing the journal restores the whole letter caption")

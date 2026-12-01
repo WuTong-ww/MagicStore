@@ -185,18 +185,20 @@ func case_echo_view(visit_id: String = "") -> Dictionary:
 
 func daily_loop_view() -> Dictionary:
 	var view := DailyLoop.public_view(state,daily_loop_config)
-	if _modelscope_dialogue == null or view.letters.is_empty():
-		return view
-	var copy: Dictionary = {}
-	for receipt: Dictionary in state.processed_actions.values():
-		if receipt.get("success",false) and receipt.get("action_type") in ["next_day","read_morning_letters"]:
-			var replacements: Variant = receipt.result.get("modelscope_letters",{})
-			if replacements is Dictionary:
-				copy.merge(replacements,true)
-	for row: Dictionary in view.letters:
-		var text: Variant = copy.get(_modelscope_letter_key(row))
-		if text is String and not text.strip_edges().is_empty() and text.length() <= int(_modelscope_config.reply_max_chars):
-			row.text = text
+	if _modelscope_dialogue != null and not view.get("letters",[]).is_empty():
+		var copy: Dictionary = {}
+		for receipt: Dictionary in state.processed_actions.values():
+			if receipt.get("success",false) and receipt.get("action_type") in ["next_day","read_morning_letters"]:
+				var replacements: Variant = receipt.result.get("modelscope_letters",{})
+				if replacements is Dictionary:
+					copy.merge(replacements,true)
+		for row: Dictionary in view.letters:
+			var text: Variant = copy.get(_modelscope_letter_key(row))
+			if text is String and not text.strip_edges().is_empty() and text.length() <= int(_modelscope_config.reply_max_chars):
+				row.text = text
+	if _divination != null:
+		for guest: Dictionary in view.get("queue",[]):
+			guest.opening = _divination.opening_text_for_display(guest.npc_id,guest.opening)
 	return view
 
 func next_guest_portrait_view() -> Dictionary:

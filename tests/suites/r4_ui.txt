@@ -23,3 +23,4 @@ headless|res://tests/ui/mobile_case_taps.gd|1276|441
 headless|res://tests/ui/mobile_case_taps.gd|844|390
 headless|res://tests/ui/mobile_case_taps.gd|915|412
 headless|res://tests/ui/mobile_case_taps.gd|800|360
+headless|res://tests/ui/short_case_clicks.gd|1910|700

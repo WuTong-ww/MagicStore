@@ -488,6 +488,19 @@ func _layout() -> void:
 	new_next_name.visible = compact
 	if is_instance_valid(title_seal): title_seal.visible = not compact
 	if compact: _layout_compact_menu(available,metrics)
+	_avoid_fullscreen_button(metrics)
+
+func _avoid_fullscreen_button(metrics: Dictionary) -> void:
+	var reserved: Vector2 = metrics.top_right_control
+	if reserved == Vector2.ZERO: return
+	var obstacle := Rect2(Vector2(metrics.visible_css.x-reserved.x,0),reserved)
+	var shift := 0.0
+	for button: Button in buttons.values():
+		var bounds := ViewportMetrics.css_rect(button,metrics)
+		if bounds.intersects(obstacle):
+			shift = maxf(shift,obstacle.end.y-bounds.position.y+float(responsive_config.compact.gap))
+	for button: Button in buttons.values():
+		button.position.y += shift/metrics.css_per_local_unit.y
 
 func _layout_compact_menu(available: Rect2, metrics: Dictionary) -> void:
 	var compact: Dictionary = responsive_config.compact
