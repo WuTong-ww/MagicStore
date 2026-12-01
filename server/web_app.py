@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
-from .ai import gateway, web_gameplay, web_policy
+from .ai import gateway, web_followup, web_gameplay, web_policy
 
 ROOT = gateway.ROOT
 LOGGER = logging.getLogger("magicstore.web")
@@ -119,11 +119,30 @@ def create_server(address, web_root, *, db_path, settings=None):
                   if not topic.get("requires_clue")}
         gateway.family_guard()  # Verify policy data before opening the public port.
         gameplay = web_gameplay.load_catalogs()
+        followups, followup_policy, public_lines = web_followup.load_catalogs(gameplay[1])
         quotas = web_policy.Quotas(Path(db_path), settings)
         transport = web_policy.DeepSeekTransport(provider, settings, quotas, LOGGER)
     capacity = threading.BoundedSemaphore(settings["concurrent_requests"])
 
-    def run_dialogue(request, session, deadline):
+    def followup_fallback(request):
+        return 200, "FOLLOWUP_FALLBACK", web_followup.fallback(request, followups[request["case_id"]])
+
+    def run_followup(request, context, session, deadline):
+        row = followups[request["case_id"]]
+        sources = web_followup.public_sources(context, public_lines[request["case_id"]],
+                                              followup_policy["public_line_limit"])
+        messages = web_followup.model_messages(context["input"], row, sources, followup_policy)
+        try:
+            quotas.admit(session)
+        except (web_policy.QuotaExceeded, sqlite3.Error):
+            return followup_fallback(request)
+        raw = transport.call_followup(messages, followup_policy, deadline)
+        result = web_followup.model_result(raw, request, row, sources, followup_policy)
+        return (200, "OK", result) if result is not None else followup_fallback(request)
+
+    def run_dialogue(request, session, deadline, followup_context):
+        if followup_context is not None:
+            return run_followup(request, followup_context, session, deadline)
         try:
             gameplay_mode = isinstance(request, dict) and "dialogue_mode" in request
             if gameplay_mode:
@@ -291,17 +310,42 @@ def create_server(address, web_root, *, db_path, settings=None):
                 request = json.loads(raw)
             except (ValueError, RecursionError):
                 return 400, "INVALID_REQUEST", None
+            followup_context = None
+            if isinstance(request, dict) and request.get("dialogue_mode") == "followup":
+                try:
+                    followup_context, _, _, _ = web_gameplay.prepare_request(
+                        request, gameplay, settings["max_input_chars"])
+                except web_policy.QuotaExceeded:
+                    return 429, "RATE_LIMITED", None
+                except (ValueError, TypeError, IndexError, KeyError, OverflowError, RecursionError):
+                    return 400, "INVALID_REQUEST", None
+                fast = web_followup.fast_reply(request, followup_context["input"],
+                                               followups[request["case_id"]], followup_policy)
+                if fast is not None:
+                    try:
+                        quotas.admit(session, timeout=followup_policy["fast_quota_timeout_seconds"])
+                    except (web_policy.QuotaExceeded, sqlite3.Error):
+                        return 429, "RATE_LIMITED", None
+                    LOGGER.info("[AI] path=/api/dialogue route=fast clue_id=%s", (fast["clue_ids"] or ["-"])[0])
+                    return 200, "FOLLOWUP_FAST", fast
+                deadline = min(deadline, time.monotonic() + followup_policy["timeout_seconds"])
             if not capacity.acquire(blocking=False):
+                if followup_context is not None:
+                    return followup_fallback(request)
                 return 429, "RATE_LIMITED", None
             try:
-                future = self.server.workers.submit(run_dialogue, request, session, deadline)
+                future = self.server.workers.submit(run_dialogue, request, session, deadline, followup_context)
             except RuntimeError:
                 capacity.release()
+                if followup_context is not None:
+                    return followup_fallback(request)
                 return 502, "UPSTREAM_INVALID_OR_UNAVAILABLE", None
             future.add_done_callback(lambda _: capacity.release())
             try:
                 return future.result(timeout=max(0, deadline - time.monotonic()))
             except FutureTimeout:
+                if followup_context is not None:
+                    return followup_fallback(request)
                 return 504, "UPSTREAM_TIMEOUT", None
 
     return StudioServer(address, Handler, settings["concurrent_requests"])

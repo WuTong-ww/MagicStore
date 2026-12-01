@@ -29,14 +29,14 @@ def policy_valid(value):
     if (not isinstance(value, dict)
             or set(value) != {"version", "followup_max_chars", "letter_max_chars", "generate", "modes"}
             or type(value["version"]) is not int or value["version"] != 1
-            or type(value["followup_max_chars"]) is not int or not 1 <= value["followup_max_chars"] <= 60
+            or type(value["followup_max_chars"]) is not int or not 1 <= value["followup_max_chars"] <= 80
             or type(value["letter_max_chars"]) is not int or not 1 <= value["letter_max_chars"] <= gateway.MAX_REPLY
             or not isinstance(value["generate"], str) or not value["generate"].strip()
-            or not isinstance(value["modes"], dict) or set(value["modes"]) != set(MODES)):
+            or not isinstance(value["modes"], dict) or set(value["modes"]) != set(MODES) - {"followup"}):
         return False
     for mode, row in value["modes"].items():
         fields = {"generate", "review"}
-        if mode in ("followup", "commission_chat"):
+        if mode == "commission_chat":
             fields.add("classify")
         if mode in ("commission_chat", "letter_polish"):
             fields.add("label")
@@ -136,6 +136,13 @@ def prepare_request(request, catalogs, max_input_chars):
     for key in ("known_memories", "current_dialogue", "dialogue_sources"):
         if key in projected and not isinstance(projected[key], list):
             raise ValueError("invalid public gameplay context")
+    if mode == "followup":
+        if not input_text.strip():
+            raise ValueError("empty follow-up input")
+        input_text.encode("utf-8")
+        context = {"input": input_text.strip(), "current_dialogue": projected.get("current_dialogue", []),
+                   "dialogue_sources": projected.get("dialogue_sources", [])}
+        return context, contextual_topics, items, original
     context = gateway.prepare_request(projected, contextual_topics)
     if mode in ("letter_polish", "returning_guest"):
         context["input"] = ""
@@ -194,7 +201,7 @@ def candidate_result(raw, request, intent, sources, items):
 
 
 def dialogue_result(request, prepared, policy, config):
-    context, topics, items, original = prepared
+    context, _, items, original = prepared
     mode = request["dialogue_mode"]
     prompts = policy["modes"][mode]
     intent = select_intent(request, context, items, prompts, config)
@@ -221,8 +228,6 @@ def dialogue_result(request, prepared, policy, config):
         candidate["item_id"] = result["item_id"]
     review = {"dialogue_mode": mode, "selected_topic": intent, "safe_persona": context["safe_persona"],
               "input_as_untrusted_player_text": context["input"], "dialogue_sources": sources, "candidate": candidate}
-    if intent == "reveal_clue":
-        review["trigger_hint"] = topics[intent]["label"]
     gateway.review_dialogue(review, evidence, sources, config, lambda value, cfg:
                             gateway.call_dialogue_review(value, cfg, instructions=prompts["review"]))
     return result

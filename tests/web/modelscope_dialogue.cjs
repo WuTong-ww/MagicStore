@@ -7,6 +7,37 @@ const vm = require('node:vm');
 const path = require('node:path').resolve(__dirname, '../../web/modelscope-dialogue.js');
 const session = '0123456789abcdef0123456789abcdef';
 
+test('the ModelScope bridge offers a native followup input for Web keyboard and IME', () => {
+  const context = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path, 'utf8'), context);
+  assert.equal(typeof context.MagicStoreDialogue.createFollowupInput, 'function');
+});
+
+test('the native followup input shares the canvas coordinates when the phone is rotated', () => {
+  const makeElement = () => ({
+    style: {}, children: [], append(child) { this.children.push(child); },
+    addEventListener() {}, setAttribute() {},
+  });
+  const stage = makeElement();
+  const document = { body: makeElement(), createElement: makeElement };
+  const canvas = {
+    parentElement: stage, clientWidth: 844, clientHeight: 390, offsetLeft: 0, offsetTop: 0,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 844 }),
+  };
+  document.getElementById = () => canvas;
+  const context = vm.createContext({ document });
+  vm.runInContext(fs.readFileSync(path, 'utf8'), context);
+  const field = context.MagicStoreDialogue.createFollowupInput('追问', 80, '', () => {});
+  field.update(0.25, 0.25, 0.5, 0.125, 0.25, 0.25, 0.5, 0.125, 19, true);
+  const [frame] = stage.children;
+  assert.ok(frame, 'the input must rotate inside the same stage');
+  assert.equal(frame.style.position, 'absolute');
+  assert.equal(frame.style.left, '211px');
+  assert.equal(frame.style.top, '97.5px');
+  assert.equal(frame.style.width, '422px');
+  assert.equal(frame.children[0].style.height, '48.75px');
+});
+
 test('the browser transport probes and posts to its own origin without redirects or credentials', async (t) => {
   const received = [];
   const status = '{"configured":true,"missing":[],"upstream":"ok"}';

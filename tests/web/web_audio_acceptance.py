@@ -286,7 +286,7 @@ def run_engine(engine, options, url, database, output, name, title_only):
           performance.mark('test-loading-removed');
           observer.disconnect();
         });
-        observer.observe(document.body, {childList:true});
+        observer.observe(document.getElementById('loading').parentNode, {childList:true});
       }
     """)
     try:

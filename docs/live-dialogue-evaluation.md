@@ -118,3 +118,37 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/run-live-dialogu
 - `live-dialogue-saves/`（每轮独立测试档，不含玩家正式存档）
 
 本机 HTTP 模拟回归同时覆盖超时、取消、503、迟到回包、错误格式、审核拒绝和参数兼容；Python 网关只做本地模拟回归，本次真实上游交谈走 Godot 的直接接口路径。完整检查与发布包验证见 [验收记录](verification.md)。
+
+## 魔搭版五案快速通道复测
+
+上面的原始 14 道问题只针对林照晚的旧对话流程。复测把原题原文作为五案的交叉对照，并另用下表验收各案的触发方向、缺条件问题与闲聊。线索样本必须逐字返回剧本原文，模型路径与闲聊均不得发放线索。
+
+| 案件 | 预期路径 | 玩家问题 |
+| --- | --- | --- |
+| fixed_invitation | clue | 店里那本旧笔记是怎么装订的？ |
+| fixed_invitation | clue | 铺里的笔记以前重新缝过吗？ |
+| fixed_invitation | model | 那本旧笔记写了些什么？ |
+| fixed_invitation | smalltalk | 你平时为什么喜欢修书？ |
+| fixed_invitation | smalltalk | 晚上好。 |
+| fixed_bread | clue | 公交站那位老人平常往哪边看？ |
+| fixed_bread | clue | 长椅边的老先生总望向什么地方？ |
+| fixed_bread | model | 公交站那位老人今天去哪儿了？ |
+| fixed_bread | smalltalk | 揉面要练多久？ |
+| fixed_bread | smalltalk | 晚上好。 |
+| fixed_key | clue | 您先生平日最常念的是哪首诗？ |
+| fixed_key | clue | 您老伴最爱背哪句唐诗？ |
+| fixed_key | model | 您先生平日喜欢读什么书？ |
+| fixed_key | smalltalk | 您教书的时候最喜欢什么？ |
+| fixed_key | smalltalk | 晚上好。 |
+| fixed_music_box | clue | 外婆那首曲子，你还想再听吗？ |
+| fixed_music_box | clue | 你还惦记外婆的旧旋律吗？ |
+| fixed_music_box | model | 外婆留下的八音盒是什么颜色？ |
+| fixed_music_box | smalltalk | 你是怎么开始调香的？ |
+| fixed_music_box | smalltalk | 晚上好。 |
+| fixed_last_pages | clue | 亲手写信这事，你心里担心什么？ |
+| fixed_last_pages | clue | 想到提笔写封信，最为难的是什么？ |
+| fixed_last_pages | model | 你准备写信还是打电话？ |
+| fixed_last_pages | smalltalk | 海上风大吗？ |
+| fixed_last_pages | smalltalk | 晚上好。 |
+
+在仓库根目录运行 `python -B tests/web/modelscope_followup_perf.py`。脚本用 HTTP 回环假上游复测 2 秒正常响应、拒绝 thinking 后重试、非 JSON 和 5 秒超时，输出各路径的 p50/p95 与提示词计数来源。假上游报告的 token 数是测试夹具数据。实际服务报告 `usage.prompt_tokens` 时以其为准，否则日志标明采用 UTF-8 字节估算。

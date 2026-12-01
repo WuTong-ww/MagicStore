@@ -40,8 +40,17 @@ var _tarot_copy: Dictionary
 var _tarot_intro_visible := false
 var _tarot_intro_pending := false
 var _tarot_intro_attempted := false
+var _followup_pending_id := ""
+var _followup_waiting: PanelContainer
+var _followup_waiting_text: Label
+var _followup_answer: Label
+var _followup_tween: Tween
+var _followup_web_input: JavaScriptObject
+var _followup_web_callback: JavaScriptObject
+var _followup_editor: LineEdit
 
 func _ready() -> void:
+	set_process(false)
 	_tarot_copy = preload("res://scripts/divination/tarot_reference.gd").load_config().get("copy",{})
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	z_index = int(board.config.flow.z_index)
@@ -71,6 +80,17 @@ func _ready() -> void:
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack.add_child(content)
 	content.resized.connect(layout)
+	_followup_waiting = UI.panel("smalltag")
+	_followup_waiting.name = "CaseFollowupWaiting"
+	_followup_waiting.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_followup_waiting.hide()
+	var waiting_margin := UI.margin(int(board.config.flow.gap))
+	waiting_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_followup_waiting.add_child(waiting_margin)
+	_followup_waiting_text = UI.label("",int(board.config.flow.font_size))
+	_followup_waiting_text.autowrap_mode = TextServer.AUTOWRAP_OFF
+	waiting_margin.add_child(_followup_waiting_text)
+	add_child(_followup_waiting)
 	if board.get_parent().has_method("_queue_layout"):
 		content.resized.connect(Callable(board.get_parent(),"_queue_layout"))
 	action_bar = HBoxContainer.new()
@@ -202,6 +222,8 @@ func refresh() -> void:
 	var id := str(view.get("visit_id",view.get("id","")))
 	if identity != id:
 		identity = id
+		_followup_pending_id = ""
+		_followup_waiting.hide()
 		current = -1
 		reached = 0
 		selected_advice = ""
@@ -274,6 +296,8 @@ func refresh() -> void:
 	if page.visible and signature != _page_signature:
 		_page_signature = signature
 		if compact_layout.active: page_scroll.set_deferred("scroll_vertical",0)
+		_finish_followup_reply()
+		_close_followup_input()
 		board._clear(body)
 		if not utility_mode.is_empty():
 			body.add_child(UI.label(str(board.config.copy.extra_instruction if utility_mode == "extra" else board.learning_copy.get("method_tools","")),int(board.config.layout.title_font)))
@@ -548,6 +572,10 @@ func _build_ai_followup(view: Dictionary) -> void:
 		var answer := UI.label(str(view.reply_text),int(board.config.flow.font_size))
 		answer.name = "CaseFollowupAnswer"
 		body.add_child(answer)
+		if not _followup_pending_id.is_empty() and _followup_pending_id == str(view.get("action_id","")):
+			_followup_pending_id = ""
+			_followup_waiting.hide()
+			_animate_followup_reply(answer,str(words.followup_skip))
 		if view.get("found",false):
 			body.add_child(UI.label(str(words.clue_found),int(board.config.flow.font_size),UI.GOLD))
 		return
@@ -565,7 +593,15 @@ func _build_ai_followup(view: Dictionary) -> void:
 		if text.is_empty() or board._pending or board.host.busy:
 			return
 		editor.editable = false
+		_followup_pending_id = str(view.action_id)
+		_followup_waiting_text.text = str(words.followup_waiting)
+		_followup_waiting.show()
+		_sync_followup_input()
 		await board._submit("set_free_question",{"text":text,"modelscope_followup":true},str(view.action_id))
+		if not is_inside_tree():
+			return
+		_followup_pending_id = ""
+		_followup_waiting.hide()
 		if is_instance_valid(editor) and editor.is_inside_tree():
 			editor.editable = true
 	var send := UI.button(str(words.followup),submit)
@@ -574,10 +610,123 @@ func _build_ai_followup(view: Dictionary) -> void:
 	send.set_meta("available",false)
 	Units.font(send,"font_size",float(board.config.flow.font_size))
 	body.add_child(send)
-	editor.text_changed.connect(func(value: String) -> void:
+	var update_send := func(value: String) -> void:
 		send.set_meta("available",not value.strip_edges().is_empty())
-		send.disabled = not send.get_meta("available"))
+		send.disabled = not send.get_meta("available")
+	editor.text_changed.connect(update_send)
 	editor.text_submitted.connect(func(_value: String) -> void: submit.call())
+	_mount_followup_input(editor,update_send,submit)
+
+func _animate_followup_reply(answer: Label, hint: String) -> void:
+	var wind := get_node_or_null("/root/WindField")
+	var seconds := GameState.modelscope_followup_animation_seconds(answer.text.length())
+	if seconds <= 0.0 or (wind != null and wind.reduced_motion):
+		return
+	_followup_answer = answer
+	answer.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING
+	answer.visible_characters = 0
+	answer.mouse_filter = Control.MOUSE_FILTER_STOP
+	answer.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	answer.tooltip_text = hint
+	answer.gui_input.connect(_skip_followup_reply)
+	_followup_tween = answer.create_tween()
+	_followup_tween.tween_property(answer,"visible_characters",answer.text.length(),seconds)
+	_followup_tween.finished.connect(_finish_followup_reply)
+
+func _skip_followup_reply(event: InputEvent) -> void:
+	if not is_instance_valid(_followup_answer):
+		return
+	if (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) \
+			or (event is InputEventScreenTouch and event.pressed):
+		_followup_answer.accept_event()
+		_finish_followup_reply()
+
+func _finish_followup_reply() -> void:
+	if _followup_tween != null and _followup_tween.is_valid():
+		_followup_tween.kill()
+	_followup_tween = null
+	if is_instance_valid(_followup_answer):
+		_followup_answer.visible_characters = -1
+		_followup_answer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_followup_answer.mouse_default_cursor_shape = Control.CURSOR_ARROW
+		_followup_answer.tooltip_text = ""
+	_followup_answer = null
+
+func _mount_followup_input(editor: LineEdit, changed: Callable, submit: Callable) -> void:
+	if OS.get_name() != "Web":
+		return
+	var bridge := JavaScriptBridge.get_interface("MagicStoreDialogue")
+	if bridge == null:
+		return
+	_followup_web_callback = JavaScriptBridge.create_callback(func(args: Array) -> void:
+		if not is_instance_valid(editor) or not editor.is_inside_tree() or not editor.editable:
+			return
+		editor.text = str(args[0])
+		changed.call(editor.text)
+		if bool(args[1]):
+			submit.call())
+	_followup_web_input = bridge.createFollowupInput(editor.placeholder_text,editor.max_length,editor.text,_followup_web_callback)
+	if _followup_web_input == null:
+		_followup_web_callback = null
+		return
+	_followup_editor = editor
+	editor.focus_mode = Control.FOCUS_NONE
+	editor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_process(true)
+
+func _sync_followup_input() -> void:
+	if _followup_web_input == null:
+		return
+	if not is_instance_valid(_followup_editor) or not _followup_editor.is_visible_in_tree() \
+			or board.host._title_blocking or board.host._top_modal() != null:
+		_followup_web_input.hide()
+		return
+	var metrics := Metrics.measure(self)
+	if not Metrics.valid(metrics):
+		_followup_web_input.hide()
+		return
+	var visible: Vector2 = metrics.visible_css
+	var field := Metrics.css_rect(_followup_editor,metrics)
+	var clip := field.intersection(Rect2(Vector2.ZERO,visible))
+	var ancestor := _followup_editor.get_parent()
+	while ancestor is Control and ancestor != self:
+		if ancestor is ScrollContainer or ancestor.clip_contents:
+			clip = clip.intersection(Metrics.css_rect(ancestor,metrics))
+		ancestor = ancestor.get_parent()
+	var font: float = _followup_editor.get_theme_font_size("font_size")*metrics.css_per_local_unit.y
+	_followup_web_input.update(field.position.x/visible.x,field.position.y/visible.y,field.size.x/visible.x,
+		field.size.y/visible.y,clip.position.x/visible.x,clip.position.y/visible.y,clip.size.x/visible.x,
+		clip.size.y/visible.y,font,_followup_editor.editable and not board._pending and not board.host.busy)
+
+func _close_followup_input() -> void:
+	if _followup_web_input != null:
+		_followup_web_input.close()
+	_followup_web_input = null
+	_followup_web_callback = null
+	_followup_editor = null
+	set_process(false)
+
+func _process(_delta: float) -> void:
+	_sync_followup_input()
+
+func _exit_tree() -> void:
+	_close_followup_input()
+	_finish_followup_reply()
+	_followup_pending_id = ""
+	_page_signature = ""
+
+func _layout_followup_waiting(metrics: Dictionary, area: Rect2) -> void:
+	if not _followup_waiting.visible:
+		return
+	var portrait: Control = compact_layout.portrait_frame if compact_layout.active else board.get_parent().get("guest_portrait")
+	var portrait_rect := Metrics.css_rect(portrait,metrics)
+	if not portrait_rect.has_area():
+		return
+	var size_css: Vector2 = _followup_waiting.get_combined_minimum_size()*metrics.css_per_local_unit
+	var gap := Units.css(board,float(board.config.flow.gap))
+	var position_css := Vector2(minf(portrait_rect.end.x-size_css.x*0.5,area.end.x-size_css.x),
+		portrait_rect.position.y+gap)
+	Layout.apply(_followup_waiting,Layout.fit_minimum(size_css,Rect2(position_css,size_css),metrics))
 
 func layout() -> void:
 	if not is_instance_valid(board) or not is_instance_valid(content): return
@@ -606,6 +755,7 @@ func layout() -> void:
 	if area.size.y <= 0: return
 	if mobile:
 		compact_layout.layout(area,metrics)
+		_layout_followup_waiting(metrics,area)
 		return
 	var lane := Units.css(board,float(f.portrait_width))
 	var work := Rect2(area.position+Vector2(lane+margin,0),Vector2(maxf(1,area.size.x-lane-margin),area.size.y))
@@ -665,6 +815,7 @@ func layout() -> void:
 		var source_size := Units.css_vector(board,Vector2(source[2],source[3]))
 		var fit := minf(portrait_area.size.x/source_size.x,portrait_area.size.y/source_size.y)
 		Layout.apply(portrait,Layout.fit_minimum(source_size*fit,portrait_area,metrics,Vector2(0.5,0)))
+	_layout_followup_waiting(metrics,area)
 	Layout.apply(guide_arrow,Layout.fit_minimum(client,Rect2(Vector2.ZERO,client),metrics))
 	guide_arrow.queue_redraw()
 

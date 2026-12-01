@@ -64,5 +64,87 @@
     complete(...result);
   }
 
-  globalThis.MagicStoreDialogue = Object.freeze({ request });
+  function createFollowupInput(placeholder, maxChars, value, onEdit) {
+    const canvas = document.getElementById('canvas');
+    const stage = canvas?.parentElement;
+    if (!stage) return null;
+
+    const frame = document.createElement('div');
+    frame.hidden = true;
+    Object.assign(frame.style, { position: 'absolute', zIndex: '1', overflow: 'hidden' });
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.id = 'modelscope-followup-input';
+    input.lang = 'zh-CN';
+    input.inputMode = 'text';
+    input.enterKeyHint = 'send';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.placeholder = placeholder;
+    input.setAttribute('aria-label', placeholder);
+    input.value = value;
+    Object.assign(input.style, {
+      position: 'absolute', boxSizing: 'border-box', margin: '0', padding: '0 0.45em',
+      border: '1px solid #826746', borderRadius: '3px', background: '#fff8e8',
+      color: '#382719', fontFamily: '"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif',
+    });
+    frame.append(input);
+    stage.append(frame);
+
+    let composing = false;
+    function publish(submit) {
+      const characters = Array.from(input.value);
+      if (characters.length > maxChars) input.value = characters.slice(0, maxChars).join('');
+      onEdit(input.value, submit);
+    }
+    input.addEventListener('compositionstart', () => { composing = true; });
+    input.addEventListener('compositionend', () => {
+      composing = false;
+      publish(false);
+    });
+    input.addEventListener('input', (event) => {
+      if (!composing && !event.isComposing) publish(false);
+    });
+    input.addEventListener('blur', () => {
+      if (composing) {
+        composing = false;
+        publish(false);
+      }
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || composing || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      publish(true);
+    });
+
+    return Object.freeze({
+      update(left, top, width, height, clipLeft, clipTop, clipWidth, clipHeight, font, enabled) {
+        const canvasWidth = canvas.clientWidth;
+        const canvasHeight = canvas.clientHeight;
+        if (clipWidth <= 0 || clipHeight <= 0 || canvasWidth <= 0 || canvasHeight <= 0) {
+          frame.hidden = true;
+          return;
+        }
+        Object.assign(frame.style, {
+          left: (canvas.offsetLeft + clipLeft * canvasWidth) + 'px',
+          top: (canvas.offsetTop + clipTop * canvasHeight) + 'px',
+          width: (clipWidth * canvasWidth) + 'px',
+          height: (clipHeight * canvasHeight) + 'px',
+        });
+        Object.assign(input.style, {
+          left: ((left - clipLeft) * canvasWidth) + 'px',
+          top: ((top - clipTop) * canvasHeight) + 'px',
+          width: (width * canvasWidth) + 'px',
+          height: (height * canvasHeight) + 'px',
+          fontSize: Math.max(16, font) + 'px',
+        });
+        input.disabled = !enabled;
+        frame.hidden = false;
+      },
+      hide() { frame.hidden = true; },
+      close() { frame.remove(); },
+    });
+  }
+
+  globalThis.MagicStoreDialogue = Object.freeze({ request, createFollowupInput });
 })();

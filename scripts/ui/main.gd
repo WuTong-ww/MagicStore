@@ -693,11 +693,12 @@ func run_action(action_type: String, extra: Dictionary = {}, command_id: String 
 	var snapshot: Dictionary = GameState.player_snapshot()
 	if not snapshot.is_empty() and not action.has("expected_version"):
 		action["expected_version"] = snapshot.get("state_version", 0)
-	var online_chat: bool = action.get("modelscope_followup") == true or (action.get("commission_kind") == "chat" and GameState.modelscope_available())
-	var waits_for_provider: bool = online_chat or action_type == "talk" or (
+	var model_followup: bool = action.get("modelscope_followup") == true
+	var online_chat: bool = action.get("commission_kind") == "chat" and GameState.modelscope_available()
+	var waits_for_provider: bool = model_followup or online_chat or action_type == "talk" or (
 		GameState.modelscope_available() and action_type in ["next_customer","read_morning_letters"])
 	var fast_progress: bool = SaveService.web_saves_enabled() and not GameState._web_save_barrier(action_type) and not waits_for_provider
-	if not fast_progress:
+	if not fast_progress and not model_followup:
 		show_notice(str(GameState.modelscope_copy().get("thinking","")) if online_chat else ("正在等对方回应…" if action_type == "talk" else "正在保存…"))
 	if _web_ui("present_busy_frame") and not fast_progress:
 		if DisplayServer.get_name() == "headless": await get_tree().process_frame

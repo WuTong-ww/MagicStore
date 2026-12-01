@@ -4,6 +4,22 @@ const PATH := "res://scripts/core/modelscope_gameplay.gd"
 var checks := 0
 var failed := 0
 
+class FollowupUiHost extends Control:
+	var busy := false
+
+class FollowupUiBoard extends Control:
+	signal request_completed
+	var host := FollowupUiHost.new()
+	var config := {"flow":{"font_size":18}}
+	var _pending := false
+	var sent := {}
+
+	func _submit(action: String, values: Dictionary, action_id: String) -> void:
+		sent = {"action":action,"values":values,"id":action_id}
+		_pending = true
+		await request_completed
+		_pending = false
+
 func _initialize() -> void:
 	call_deferred("_run")
 
@@ -25,10 +41,20 @@ func _run() -> void:
 		return
 	var policy = load(PATH)
 	var cfg: Dictionary = policy.load_config()
-	_check(not cfg.is_empty() and cfg.followup_max_chars == 60,"configured followup accepts at most 60 characters")
+	_check(not cfg.is_empty() and cfg.followup_max_chars == 80,"configured followup accepts at most 80 characters")
 	var guest := {"name":"照晚","role":"旧书修复师","private_birth_date":"PRIVATE"}
 	var clue := "fixed_invitation_followup"
-	var request: Dictionary = policy.request("followup",guest,"她常坐哪个位置？","fixed_invitation","visit_1",{"clue_id":clue,"statement":"HIDDEN"})
+	var evidence := [
+		{"id":"letter","kind":"fact","text":"书信上提到窗边。","source":"不上传原始字段"},
+		{"id":"reply","kind":"testimony","text":"她说会在门口等。"},
+		{"id":"tool","kind":"tool","text":"HIDDEN"},
+		{"id":"secret","kind":"testimony","text":"HIDDEN","bonus":true},
+	]
+	var request: Dictionary = policy.request("followup",guest,"她常坐哪个位置？","fixed_invitation","visit_1",{"clue_id":clue,"statement":"HIDDEN","evidence":evidence})
+	_check(request.get("dialogue_sources",[]) == [
+		{"source_id":"case:letter","kind":"fact","text":"书信上提到窗边。"},
+		{"source_id":"case:reply","kind":"statement","text":"她说会在门口等。"}
+	],"followup sends only already visible typed evidence")
 	_check(request.get("allowed_clue_ids")==[clue] and request.get("topic_id")=="","followup grants exactly the selected case clue to classifier")
 	_check(not JSON.stringify(request).contains("HIDDEN") and not JSON.stringify(request).contains("PRIVATE"),"hidden witness statement and profile are kept local")
 	_check(not policy.approve(_reply("reveal_clue",[clue]),request).is_empty(),"authorized reveal can be used")
@@ -50,7 +76,56 @@ func _run() -> void:
 	var letter: Dictionary = policy.request("letter_polish",guest,"保留结果，润色来信。","fixed_invitation","visit_3",{"letter_text":original})
 	_check(letter.get("letter_text")==original and letter.allowed_clue_ids.is_empty(),"letter sends the original presentation and grants no game effects")
 	_check(policy.approve({"ok":false,"reason":"UPSTREAM_TIMEOUT"},letter).is_empty(),"timeout can retain the authored letter")
+	_check_followup_ui()
 	_finish()
+
+func _check_followup_ui() -> void:
+	# The production flow owns presentation-only state. Give it a controlled
+	# action boundary so no network call or saved game is needed for this check.
+	var flow := Control.new()
+	root.add_child(flow)
+	flow.set_script(load("res://scripts/ui/case_flow.gd"))
+	var board := FollowupUiBoard.new()
+	board.add_child(board.host)
+	flow.add_child(board)
+	flow.board = board
+	flow.body = VBoxContainer.new()
+	flow.add_child(flow.body)
+	flow._followup_waiting = PanelContainer.new()
+	flow._followup_waiting_text = Label.new()
+	flow._followup_waiting.add_child(flow._followup_waiting_text)
+	flow.add_child(flow._followup_waiting)
+	flow._followup_waiting.hide()
+
+	flow._build_ai_followup({"available":true,"limit":80,"action_id":"pending-followup"})
+	var editor := flow.body.get_node("CaseFollowupInput") as LineEdit
+	var send := flow.body.get_node("CaseFollowupSubmit") as Button
+	_check(editor.max_length == 80 and send.disabled,"followup starts empty and the native input is limited to 80 characters")
+	editor.text = "我想再问一句。"
+	editor.text_changed.emit(editor.text)
+	send.pressed.emit()
+	_check(board.sent.get("id") == "pending-followup" and board._pending,"followup waits for the controlled action boundary")
+	_check(flow._followup_waiting.visible and flow._followup_waiting_text.text == "……","pending follows the configured avatar hint")
+	_check(flow.body.get_node_or_null("CaseFollowupAnswer") == null,"waiting publishes no reply")
+	var reply := "我想了想，能跟你说的是窗边一直空着。"
+	var committed := {"used":true,"action_id":"pending-followup","reply_text":reply,"found":false}
+	flow._build_ai_followup(committed)
+	var answer := flow.body.get_node("CaseFollowupAnswer") as Label
+	_check(not flow._followup_waiting.visible and answer.visible_characters == 0,"signed-off reply starts a single typewriter sequence")
+	flow._followup_tween.pause()
+	flow._followup_tween.custom_step(0.16)
+	_check(answer.visible_characters > 0 and answer.visible_characters < reply.length(),"typewriter reveals an intermediate reply prefix")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	answer.gui_input.emit(click)
+	_check(answer.visible_characters == -1,"clicking shows the full committed reply")
+	board.request_completed.emit()
+	flow.body.remove_child(answer)
+	answer.queue_free()
+	flow._build_ai_followup(committed)
+	_check(flow.body.get_node("CaseFollowupAnswer").visible_characters == -1,"redrawing the same saved reply does not restart animation")
+	flow.queue_free()
 
 func _finish() -> void:
 	print("MODELSCOPE GAMEPLAY: %d checks, %d failures" % [checks,failed])

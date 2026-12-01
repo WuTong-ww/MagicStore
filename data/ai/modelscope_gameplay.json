@@ -1,6 +1,10 @@
 {
   "version": 1,
-  "followup_max_chars": 60,
+  "followup_max_chars": 80,
+  "followup_animation": {
+    "seconds_per_character": 0.045,
+    "max_seconds": 6.0
+  },
   "commission_max_chars": 120,
   "reply_max_chars": 600,
   "copy": {
@@ -11,6 +15,8 @@
     "settings_reason_checking": "正在联系对话服务",
     "followup": "再问一句",
     "followup_placeholder": "再问一句（选填）",
+    "followup_waiting": "……",
+    "followup_skip": "点击查看完整回复",
     "thinking": "她想了想……",
     "clue_found": "你问到了点子上",
     "clue_source": "追问线索",

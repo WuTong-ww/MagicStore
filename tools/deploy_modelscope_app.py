@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from server.ai import gateway, web_gameplay, web_policy
+from server.ai import gateway, web_followup, web_gameplay, web_policy
 from server.web_app import PRECOMPRESSED_ASSET_TYPES, public_asset
 
 TEMPLATES = ROOT / "deploy/modelscope_app"
@@ -21,6 +21,7 @@ RUNTIME_FILES = (
     "server/ai/gateway.py",
     "server/ai/web_policy.py",
     "server/ai/web_gameplay.py",
+    "server/ai/web_followup.py",
     "server/ai/api_endpoint.py",
     "server/ai/model_request_policy.py",
     "server/ai/person_generation.py",
@@ -28,6 +29,8 @@ RUNTIME_FILES = (
     "data/ai/case_transport.json",
     "data/ai/web_dialogue_modes.json",
     "data/ai/fixed_followup_topics.json",
+    web_followup.FAST_PATH,
+    web_followup.MODEL_PATH,
     "data/content.json",
     "data/divination.json",
     "data/people/character_protocol.json",
@@ -58,7 +61,10 @@ def assemble(web_root, output):
         raise ValueError("invalid web gateway settings")
     gateway.load_topics()
     gateway.family_guard()
-    web_gameplay.load_catalogs()
+    _, registered, _ = web_gameplay.load_catalogs()
+    followups, _, public_lines = web_followup.load_catalogs(registered)
+    if public_lines != web_followup.compile_public_lines(ROOT, followups):
+        raise ValueError("stale public follow-up lines")
     registry_path = gateway.load_family_settings()["registry_path"].removeprefix("res://")
     registry = json.loads((ROOT / registry_path).read_text(encoding="utf-8"))
     family_files = tuple(path.removeprefix("res://") for path in registry["template_paths"])
@@ -96,6 +102,8 @@ def assemble(web_root, output):
                 raise ValueError("ModelScope asset precompression failed: " + result.stderr.strip())
         for relative in (*RUNTIME_FILES, registry_path, *family_files):
             copy_file(ROOT / relative, staged / relative)
+        (staged / web_followup.PUBLIC_LINES_PATH).write_text(
+            json.dumps(public_lines, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         for name in ("Dockerfile", "README.md", "ms_deploy.json", "requirements.txt"):
             copy_file(TEMPLATES / name, staged / name)
         if output.exists():

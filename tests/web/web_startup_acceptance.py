@@ -212,7 +212,8 @@ def main():
             assert len(held_world) == 1, "The queued navigation must share the startup world request"
             held_world.pop().continue_()
             page.unroute(world_pattern)
-            wait_until(page,"q.screen === 'workshop' && q.world === 'ready' && !q.pending_pack",timeout=45_000)
+            # Allow the shaped world transfer to finish and the engine to mount it.
+            wait_until(page,"q.screen === 'workshop' && q.world === 'ready' && !q.pending_pack",timeout=90_000)
             result["world_auto_resumed"] = snapshot(page)
             page.screenshot(path=args.report/"resumed-5mbps.png")
             chrome.detach()

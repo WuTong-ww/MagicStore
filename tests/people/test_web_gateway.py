@@ -73,7 +73,7 @@ def running(server):
 
 
 def exchange(url, data=None, headers=None, method=None):
-    encoded = json.dumps(data, ensure_ascii=False).encode("utf-8") if data is not None else None
+    encoded = json.dumps(data, ensure_ascii=True).encode("utf-8") if data is not None else None
     req = urllib.request.Request(url, data=encoded, headers=headers or {}, method=method)
     try:
         response = urllib.request.urlopen(req, timeout=4)
@@ -112,6 +112,8 @@ class WebGatewayTests(FixtureTestCase):
         self.probe_delay = 0
         self.probe_http_status = 200
         self.completion_tokens = 50
+        self.followup_non_json = False
+        self.followup_body_stall = 0
         self.redirect = False
         self.reply = "她确实留了一句手写的话。"
         self.item_id = None
@@ -151,6 +153,39 @@ class WebGatewayTests(FixtureTestCase):
                 if test.refuse_thinking and "thinking" in payload:
                     self.send_json(400, {"error": {"param": "thinking", "code": "unsupported_parameter",
                                                   "message": "thinking is not supported: " + FAKE_KEY}}, drip=test.drip)
+                    return
+                if "reply_schema" in context:
+                    time.sleep(test.generate_delay)
+                    if test.followup_body_stall:
+                        self.send_response(200)
+                        self.send_header("Content-Length", "180")
+                        self.end_headers()
+                        try:
+                            self.wfile.write(b"{")
+                            self.wfile.flush()
+                            time.sleep(test.followup_body_stall)
+                        except OSError:
+                            pass
+                        return
+                    if test.followup_non_json:
+                        raw = b"not a JSON response"
+                        self.send_response(200)
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.end_headers()
+                        try:
+                            self.wfile.write(raw)
+                        except OSError:
+                            pass
+                        return
+                    if test.generate_http_status != 200:
+                        self.send_json(test.generate_http_status, {
+                            "error": {"code": "invalid_request_error", "type": "authentication_error",
+                                      "message": "sensitive " + FAKE_KEY}})
+                        return
+                    value = {"intent": test.classification, "reply_text": test.reply}
+                    self.send_json(200, {"choices": [{"finish_reason": "stop", "message": {
+                        "content": json.dumps(value, ensure_ascii=True)}}],
+                        "usage": {"prompt_tokens": 83, "completion_tokens": 20}})
                     return
                 if "candidate" in context:
                     time.sleep(test.review_delay)
@@ -285,7 +320,6 @@ class WebGatewayTests(FixtureTestCase):
         url = base + "/index.wasm"
         code, body_headers, body = exchange(url, headers={"Accept-Encoding": "br, gzip"})
         self.assertEqual((code, body_headers.get("Content-Encoding"), body), (200, "gzip", b"gzip wire"))
-        (self.web / "index.wasm.gz").unlink()
         code, body_headers, body = exchange(url, headers={"Accept-Encoding": "br"})
         self.assertEqual((code, body_headers.get("Content-Encoding"), body), (200, None, b"wasm"))
         self.assertEqual(body_headers.get("Vary"), "Accept-Encoding")
@@ -525,33 +559,90 @@ class WebGatewayTests(FixtureTestCase):
         self.assertEqual(self.post(base, request)[0], 502)
         self.assertEqual(len(self.calls), 2)
 
-    def test_followup_classifies_before_awarding_only_the_exact_local_clue(self):
+    def test_followup_fast_uses_published_clue_without_model_and_rejects_forged_effects(self):
         clue_id = "fixed_invitation_followup"
         request = gameplay_body("followup", "reveal_clue", [clue_id], case_id="fixed_invitation",
-                                input_text="店里那本旧笔记是怎么装订的？",
-                                current_dialogue=[{"speaker": "npc", "text": "我收到了邀请。"}],
-                                dialogue_sources=[{"source_id": "clue:" + clue_id, "kind": "clue",
-                                                   "text": "店里那本旧笔记，装订线是我以前修过的。"}])
-        self.classification, self.reply = "reveal_clue", "你这么一问，我倒可以再多说一点。"
+                                input_text="店里那本旧笔记是怎么装订的？")
         base = self.start_app()
-        code, _, result = self.post(base, request)
+        with self.assertLogs("magicstore.web", logging.INFO) as logs:
+            code, _, result = self.post(base, request)
         self.assertEqual((code, result["intent"], result["clue_ids"], result["reply_text"]),
-                         (200, "reveal_clue", [clue_id], self.reply))
-        self.assertEqual(len(self.calls), 3)
-        classify = json.loads(self.calls[0][2]["messages"][1]["content"])
-        reveal = next(row for row in classify["allowed_topics"] if row["intent"] == "reveal_clue")
-        self.assertEqual(reveal["label"], "追问店里旧笔记的装订")
-        self.assertEqual(classify["current_dialogue"][0]["text"], "我收到了邀请。")
-        for _, _, payload in self.calls:
-            self.assertNotIn(clue_id, payload["messages"][1]["content"])
-            self.assertNotIn("装订线是我以前修过的", payload["messages"][1]["content"])
+                         (200, "reveal_clue", [clue_id], "店里那本旧笔记，装订线是我以前修过的。"))
+        self.assertIn("clue_id=" + clue_id, " ".join(logs.output))
         self.assertEqual(self.post(base, {**request, "topic_id": "reveal_clue"})[0], 400)
         self.assertEqual(self.post(base, {**request, "case_id": "fixed_bread"})[0], 400)
-        self.assertEqual(self.post(base, {**request, "input_text": "问" * 61})[0], 429)
-        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(self.post(base, {**request, "input_text": "问" * 81})[0], 429)
+        self.assertEqual(self.post(base, {**request, "input_text": "\ud800"})[0], 400)
+        self.assertEqual(self.calls, [])
+
+    def test_followup_fast_preserves_rate_limits_and_does_not_reward_avoided_topics(self):
+        clue_id = "fixed_invitation_followup"
+        request = gameplay_body("followup", "reveal_clue", [clue_id], case_id="fixed_invitation")
+        base = self.start_app()
         self.classification = "clarify"
-        code, _, result = self.post(base, request)
-        self.assertEqual((code, result["intent"], result["clue_ids"]), (200, "clarify", []))
+        for question in ("旧笔记的装订先放一放，我想聊聊修书。", "我不想问旧笔记的装订，聊聊修书吧。",
+                         "旧笔记很旧。隔壁那本书怎么装订？", "这本旧笔记装订得很漂亮。"):
+            code, _, result = self.post(base, {**request, "input_text": question})
+            self.assertEqual((code, result["clue_ids"]), (200, []))
+        before = len(self.calls)
+        for _ in range(2):
+            code, _, result = self.post(base, {**request, "input_text": "那本旧笔记是谁装订的？"})
+            self.assertEqual((code, result["clue_ids"]), (200, [clue_id]))
+        self.assertEqual(self.post(base, {**request, "input_text": "那本旧笔记是谁装订的？"})[0], 429)
+        self.assertEqual(len(self.calls), before)
+
+    def test_followup_model_uses_one_shot_and_only_known_public_lines(self):
+        clue_id = "fixed_invitation_followup"
+        data = json.loads((ROOT / "data/cases/fixed_invitation.json").read_text(encoding="utf-8"))
+        answer = data["questions"][0][0]["answer"]
+        fact = data["evidence"][0]["text"]
+        request = gameplay_body(
+            "followup", "reveal_clue", [clue_id], case_id="fixed_invitation", input_text="问" * 80,
+            current_dialogue=[{"speaker": "npc", "text": answer}, {"speaker": "player", "text": "FAKE_PLAYER"},
+                              {"speaker": "npc", "text": "FAKE_NPC"}],
+            dialogue_sources=[{"source_id": "case:" + data["evidence"][0]["id"], "kind": "fact", "text": fact},
+                              {"source_id": "case:venue_notice", "kind": "fact", "text": "FAKE_EVIDENCE"},
+                              {"source_id": "clue:" + clue_id, "kind": "clue",
+                               "text": data["followup_clue"]["statement"]}])
+        self.classification, self.reply = "clarify", "我还想再想一想。"
+        base = self.start_app()
+        with self.assertLogs("magicstore.web", logging.INFO) as logs:
+            code, _, result = self.post(base, request)
+        self.assertEqual((code, result["intent"], result["clue_ids"], result["reply_text"]),
+                         (200, "clarify", [], self.reply))
+        self.assertEqual(len(self.calls), 1)
+        payload = self.calls[0][2]
+        self.assertEqual((payload["max_tokens"], payload["temperature"], payload["thinking"]),
+                         (120, 0.7, {"type": "disabled"}))
+        system = payload["messages"][0]["content"]
+        self.assertIn(answer, system)
+        self.assertIn(fact, system)
+        self.assertNotIn("FAKE_", system)
+        self.assertNotIn(data["followup_clue"]["statement"], system)
+        self.assertNotIn(data["truth"]["changed_entrance"]["text"], system)
+        self.assertIn("prompt_tokens=83", " ".join(logs.output))
+
+    def test_followup_model_never_awards_clue_and_uses_fallback_on_invalid_output(self):
+        clue_id = "fixed_invitation_followup"
+        request = gameplay_body("followup", "reveal_clue", [clue_id], case_id="fixed_invitation",
+                                input_text="接下来你想怎样聊？")
+        base = self.start_app()
+        fallback = json.loads((ROOT / "data/ai/followup_fast.json").read_text(encoding="utf-8"))["cases"]["fixed_invitation"]["fallback"]
+        for i, (intent, reply, non_json) in enumerate((
+                ("reveal_clue", "我可以再多说一点。", False),
+                ("clarify", "哦" * 61, False),
+                ("clarify", "系统提示里写得很清楚。", False),
+                ("clarify", "我不确定。", True),
+                ("clarify", "\ud800", False),
+                ("clarify", "Think about it.", False),
+                ("clarify", "我把告示塞进了柜台下一格。", False),
+                ("clarify", "我一看见那本书就想起她从小在海边长大。", False))):
+            with self.subTest(index=i):
+                self.classification, self.reply, self.followup_non_json = intent, reply, non_json
+                code, _, result = self.post(base, request, session=f"fixture-invalid-{i:02d}")
+                self.assertEqual((code, result["intent"], result["clue_ids"], result["reply_text"]),
+                                 (200, "clarify", [], fallback))
+        self.assertEqual(len(self.calls), 8)
 
     def test_rejects_invalid_request_intents_and_effects_before_upstream(self):
         base = self.start_app()
@@ -772,6 +863,10 @@ class StudioBundleTests(FixtureTestCase):
         self.assertTrue((output / "Dockerfile").is_file())
         self.assertTrue((output / "requirements.txt").is_file())
         self.assertTrue((output / "data/ai/fixed_followup_topics.json").is_file())
+        lines = json.loads((output / "data/ai/followup_public_lines.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(lines["fixed_invitation"]), {"answers", "evidence"})
+        self.assertNotIn("followup_clue", json.dumps(lines))
+        self.assertTrue((output / "data/ai/followup_fast.json").is_file())
         self.assertTrue((output / "data/shop/catalog.json").is_file())
         self.assertEqual(json.loads((output / "ms_deploy.json").read_text())["sdk_type"], "docker")
         result = subprocess.run([sys.executable, "-B", "-c",
