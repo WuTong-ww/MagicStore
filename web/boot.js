@@ -4,6 +4,27 @@
 
   let signalFirstFrame;
   let showInitializationProgress;
+  let saveEngine;
+
+  function installSaveLifecycle(flush) {
+    if (typeof saveEngine?.rtenv?.magicStoreFlushUserFS !== "function") return false;
+    global.addEventListener("pagehide", () => flush());
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flush();
+    });
+    return true;
+  }
+
+  function synchronizeSave(progressFile, done, version, started) {
+    let pending;
+    try {
+      pending = saveEngine.rtenv.magicStoreFlushUserFS(progressFile);
+    } catch {
+      pending = Promise.reject();
+    }
+    const complete = ok => version === undefined ? done(ok) : done(ok, version, started);
+    pending.then(error => complete(!error), () => complete(false));
+  }
 
   function audioActivation() {
     const key = global.AudioContext ? "AudioContext" : "webkitAudioContext";
@@ -120,6 +141,7 @@
       return;
     }
     const engine = new Engine(configuration);
+    saveEngine = engine;
     door.addEventListener("click", async () => {
       unlockAudio();
       opening = true;
@@ -163,5 +185,7 @@
     start,
     firstFrame: () => signalFirstFrame?.(),
     initializationProgress: (fraction) => showInitializationProgress?.(fraction),
+    installSaveLifecycle,
+    synchronizeSave,
   };
 })(window);

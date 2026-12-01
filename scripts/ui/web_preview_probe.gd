@@ -42,6 +42,8 @@ func _sample(args: Array) -> void:
 	_report.daily_phase = str(GameState.daily_loop_view().get("phase",""))
 	_report.state_version = int(GameState.player_snapshot().get("state_version",0))
 	_report.dragging = get_tree().root.gui_is_dragging()
+	_report.save_id = str(GameState.state.get("save_id", ""))
+	_report.save_version = int(GameState.state.get("state_version", 0))
 	_report.world = packs.pack_state("world")
 	_report.oracle = packs.pack_state("oracle")
 	_report.music = packs.pack_state("music")

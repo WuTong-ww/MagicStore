@@ -1,6 +1,6 @@
 extends Node
-## JSON persistence only. GameState owns gameplay and publishes a candidate only
-## after write_save succeeds. No Node, Callable, credentials, or provider state
+## JSON persistence. GameState publishes ordinary Web progress before its queued write.
+## No Node, Callable, credentials, or provider state
 ## belongs in a snapshot. Tests must replace base_dir with an isolated directory.
 
 const ENVELOPE_FORMAT := "midnight-grocery-save-v1"
@@ -39,6 +39,178 @@ var _phase_usec: Dictionary = {}
 ## Deterministic test seam: fail before touching any file. Never enabled by UI.
 var fail_next_write: bool = false
 var fail_next_delete: bool = false
+
+
+signal web_sync_finished(success: bool)
+signal web_save_delayed(message: String)
+
+const WEB_SAVE_PATH := "res://data/save/web.json"
+const WEB_CHECKPOINTS := ["case_close", "close_shop", "next_day"]
+var _web_config: Dictionary = {}
+var _web_bridge
+var _web_lifecycle_callback
+var _web_sync_callback
+var _web_progress_sync_callback
+var _web_progress_syncs := 0
+var _web_enabled := false
+var _web_dirty: Dictionary = {}
+var _web_frame_saves: Array[Array] = []
+var _web_ready_snapshot: Dictionary = {}
+var _web_next_write_ms := 0
+var _web_written := 0
+var _web_durable := 0
+var _web_full_sync_version := 0
+var _web_progress_file := ""
+var _web_syncing := false
+var _web_sync_target := 0
+var _web_sync_started := 0
+var _web_delay_reported := false
+
+
+func _ready() -> void:
+	set_process(false)
+	if not OS.has_feature("web") or not OS.is_userfs_persistent(): return
+	var config: Variant = JSON.parse_string(FileAccess.get_file_as_string(WEB_SAVE_PATH))
+	if not _valid_web_config(config): return
+	_web_bridge = JavaScriptBridge.get_interface("MagicStoreBoot")
+	if _web_bridge == null or not bool(JavaScriptBridge.eval(
+			"typeof window.MagicStoreBoot?.installSaveLifecycle === 'function'", true)): return
+	_web_config = config
+	_web_sync_callback = JavaScriptBridge.create_callback(_web_sync_completed)
+	_web_progress_sync_callback = JavaScriptBridge.create_callback(_web_progress_sync_completed)
+	_web_lifecycle_callback = JavaScriptBridge.create_callback(_web_lifecycle)
+	_web_enabled = bool(_web_bridge.installSaveLifecycle(_web_lifecycle_callback))
+	set_process(_web_enabled)
+
+
+func _valid_web_config(value: Variant) -> bool:
+	if not value is Dictionary or value.size() != 3 or not _integer(value.get("version"),1,1) or not _integer(value.get("write_interval_ms"),1,3000):
+		return false
+	var copy: Variant = value.get("copy")
+	return copy is Dictionary and copy.size() == 3 and ["sync_failed","checkpoint_applied","autosave_failed"].all(
+		func(key: String) -> bool: return _text(copy.get(key),1,300))
+
+
+func web_saves_enabled() -> bool:
+	return _web_enabled
+
+
+func web_checkpoint(action_type: Variant) -> bool:
+	return action_type in WEB_CHECKPOINTS
+
+
+func web_save_message(key: String) -> String:
+	return str(_web_config.get("copy",{}).get(key,""))
+
+
+func queue_web_progress(snapshot: Dictionary) -> void:
+	# Each action replaces GameState with a new candidate. The queued reference
+	# remains valid even when a subsequent action builds a different candidate.
+	var frame := Engine.get_process_frames() + 2
+	if not _web_frame_saves.is_empty() and _web_frame_saves.back()[0] == frame:
+		_web_frame_saves.back()[1] = snapshot
+	else:
+		_web_frame_saves.append([frame,snapshot])
+	_web_dirty = snapshot
+
+
+func write_web_checkpoint(snapshot: Dictionary) -> Dictionary:
+	var result := write_save(snapshot)
+	if result.success:
+		_clear_web_progress()
+		mark_web_storage_changed()
+	return result
+
+
+func mark_web_storage_changed(progress_file: String = "") -> void:
+	if not _web_enabled: return
+	_web_written += 1
+	_web_progress_file = progress_file
+	if progress_file.is_empty(): _web_full_sync_version = _web_written
+
+
+func _process(_delta: float) -> void:
+	var frame := Engine.get_process_frames()
+	while not _web_frame_saves.is_empty() and _web_frame_saves.front()[0] <= frame:
+		_web_ready_snapshot = _web_frame_saves.pop_front()[1]
+	if _web_ready_snapshot.is_empty() and (_web_syncing or _web_progress_syncs > 0 or _web_written == _web_durable): return
+	if Time.get_ticks_msec() < _web_next_write_ms: return
+	var saved := await flush_web_progress(false,false)
+	if not saved:
+		_web_next_write_ms = Time.get_ticks_msec() + int(_web_config.write_interval_ms)
+		if not _web_delay_reported:
+			_web_delay_reported = true
+			web_save_delayed.emit(web_save_message("autosave_failed"))
+	else:
+		_web_delay_reported = false
+
+
+func _web_lifecycle(_args: Array) -> void:
+	# Start the pass while the document is still runnable. The browser can
+	# terminate an unfinished transaction after pagehide.
+	flush_web_progress(true,false)
+
+
+func _clear_web_progress() -> void:
+	_web_dirty = {}
+	_web_ready_snapshot = {}
+	_web_frame_saves.clear()
+
+
+func flush_web_progress(include_unpainted: bool = true, wait_for_confirmation: bool = true) -> bool:
+	if not _web_enabled: return true
+	var snapshot := _web_dirty if include_unpainted else _web_ready_snapshot
+	if not snapshot.is_empty():
+		_web_next_write_ms = Time.get_ticks_msec() + int(_web_config.write_interval_ms)
+		var start := Perf.begin()
+		var save := _write_instrumented(snapshot, false, false)
+		Perf.record("save","web_progress",start,save.success)
+		if not save.success: return false
+		_web_ready_snapshot = {}
+		if is_same(snapshot,_web_dirty): _clear_web_progress()
+		mark_web_storage_changed("saves/" + str(snapshot.save_id) + ".json")
+	if not wait_for_confirmation and _web_written > _web_durable and _web_full_sync_version <= _web_durable:
+		# Start each ordered write while the page can still run, even if an
+		# older IndexedDB completion callback is waiting for the main thread.
+		_web_progress_syncs += 1
+		_web_bridge.synchronizeSave(_web_progress_file,_web_progress_sync_callback,_web_written,Perf.begin())
+		return true
+	return await synchronize_web_storage()
+
+
+func synchronize_web_storage() -> bool:
+	var required := _web_written
+	while _web_enabled and _web_durable < required:
+		if not _web_syncing:
+			_web_syncing = true
+			_web_sync_target = _web_written
+			_web_sync_started = Perf.begin()
+			var progress_file := _web_progress_file if _web_full_sync_version <= _web_durable else ""
+			_web_bridge.synchronizeSave(progress_file,_web_sync_callback)
+		var success: bool = await web_sync_finished
+		if not success: return false
+	return true
+
+
+func _web_sync_completed(args: Array) -> void:
+	var success: bool = args.size() == 1 and args[0] == true
+	if success: _web_durable = maxi(_web_durable,_web_sync_target)
+	_web_syncing = false
+	Perf.record("component","save_indexeddb",_web_sync_started,success)
+	web_sync_finished.emit(success)
+
+func _web_progress_sync_completed(args: Array) -> void:
+	_web_progress_syncs -= 1
+	var success: bool = args[0] == true
+	var version := int(args[1])
+	Perf.record("component","save_indexeddb",int(args[2]),success)
+	if success:
+		_web_durable = maxi(_web_durable,version)
+		_web_delay_reported = false
+	elif version > _web_durable and not _web_delay_reported:
+		_web_delay_reported = true
+		web_save_delayed.emit(web_save_message("autosave_failed"))
+
 
 func new_game_rules_valid(value: Variant) -> bool:
 	if not value is Dictionary or value.size()!=5:
@@ -180,15 +352,20 @@ func delete_save(save_id: String) -> Dictionary:
 	var reply := _success("存档已从列表移除，但有文件尚未清理，请关闭其他游戏进程后检查存档目录。" if pending else "存档和备份已删除。")
 	reply["save_id"] = save_id
 	reply["cleanup_pending"] = pending
+	mark_web_storage_changed()
 	return reply
 
 
 func write_save(snapshot: Dictionary) -> Dictionary:
+	return _write_instrumented(snapshot, true, true)
+
+
+func _write_instrumented(snapshot: Dictionary, rotate_backup: bool, validate_all: bool) -> Dictionary:
 	_sampling_write = Perf.enabled()
 	if not _sampling_write:
-		return _write_snapshot(snapshot)
-	_phase_usec = {"serialize":0,"validate":0,"primary":0,"backup":0,"readback":0,"file_sync":0}
-	var outcome := _write_snapshot(snapshot)
+		return _write_snapshot(snapshot, rotate_backup, validate_all)
+	_phase_usec = {"serialize":0,"validate":0,"hash":0,"primary":0,"backup":0,"readback":0,"file_sync":0}
+	var outcome := _write_snapshot(snapshot, rotate_backup, validate_all)
 	_sampling_write = false
 	Perf.save_phases(_phase_usec,outcome.success)
 	return outcome
@@ -200,12 +377,15 @@ func _sample_end(label: String, start: int, nested: int = 0) -> void:
 	if start > 0:
 		_phase_usec[label] += maxi(0,Time.get_ticks_usec()-start-nested)
 
-func _write_snapshot(snapshot: Dictionary) -> Dictionary:
+func _write_snapshot(snapshot: Dictionary, rotate_backup: bool, validate_all: bool) -> Dictionary:
 	var started := _sample_start()
-	var checked := validate_snapshot(snapshot)
+	if validate_all:
+		var checked := validate_snapshot(snapshot)
+		if not checked.success: return checked
+	elif not _safe_id(snapshot.get("save_id")) or not _is_plain_json(snapshot,0):
+		# Ordinary Web snapshots come from the already checked GameState action.
+		return _failure("INVALID_SNAPSHOT",web_save_message("autosave_failed"))
 	_sample_end("validate",started)
-	if not checked.success:
-		return checked
 	if fail_next_write:
 		fail_next_write = false
 		return _failure("SAVE_WRITE_FAILED", "模拟写入失败：本次动作未完成，资源未改变。请重试。")
@@ -230,7 +410,7 @@ func _write_snapshot(snapshot: Dictionary) -> Dictionary:
 		return staged
 	# Prepare and verify a complete backup before replacing the primary. Never
 	# replace a good backup with unreadable bytes or an incomplete candidate.
-	if FileAccess.file_exists(path):
+	if rotate_backup and FileAccess.file_exists(path):
 		started = _sample_start()
 		var readback_before := int(_phase_usec.get("readback",0))
 		var backup_temp := backup + ".tmp"
@@ -286,6 +466,7 @@ func read_save(save_id: String, recover_backup: bool = false) -> Dictionary:
 		return _failure("SAVE_WRITE_FAILED", "无法提交恢复文件。备份仍然保留，可再次重试。")
 	backup.message = "已恢复备份，恢复点之后的动作已回退。原文件已保留供检查。"
 	backup["backup_available"] = true
+	mark_web_storage_changed()
 	return backup
 
 
@@ -641,10 +822,17 @@ func _write_checked(path: String, snapshot: Dictionary) -> Dictionary:
 	# floating-point value so reloading cannot change a committed day plan.
 	var started := _sample_start()
 	var payload := JSON.stringify(snapshot, "", true, true)
-	var bytes := JSON.stringify({"format":ENVELOPE_FORMAT,"payload":payload,"sha256":payload.sha256_text()}).to_utf8_buffer()
-	var proof := _proof(bytes)
+	_sample_end("serialize",started)
+	started = _sample_start()
+	var digest := payload.sha256_text()
+	_sample_end("hash",started)
+	started = _sample_start()
+	var bytes := JSON.stringify({"format":ENVELOPE_FORMAT,"payload":payload,"sha256":digest}).to_utf8_buffer()
 	var byte_count := bytes.size()
 	_sample_end("serialize",started)
+	started = _sample_start()
+	var proof := _proof(bytes)
+	_sample_end("hash",started)
 	if byte_count > MAX_BYTES:
 		return _failure("SAVE_WRITE_FAILED", "存档超过允许大小，未提交本次动作。")
 	started = _sample_start()
