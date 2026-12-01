@@ -126,6 +126,8 @@ func check_config_edges() -> void:
 	check(not Shell.config_valid(invalid), "energy stack gap rejects fractional pixels")
 
 func check_header() -> void:
+	var responsive: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/ui/responsive.json"))
+	var compact_menu_hint: String = responsive.compact.copy.menu_hint
 	var energy := main.find_child("EnergyText", true, false) as Label
 	check(energy != null, "header has a genuine numeric energy label")
 	var design_font := float(main.shell_config.layout.status_size)
@@ -148,7 +150,10 @@ func check_header() -> void:
 			var title: String = button.tooltip_text
 			check(button.get_theme_font_size("font_size")*physical.y >= float(main.readability_config.button_font) and button.size.y*physical.y+1 >= float(main.readability_config.button_height),"header action meets the physical button type and hit size / "+title+" / "+str(dimensions))
 			check(header.encloses(button.get_global_rect()),"header action fits / "+title+" / "+str(dimensions))
-			check(not title.is_empty() and (button.text == title or (button.text.is_empty() and button.icon != null)),"header text or its compact icon retains the full accessible label / "+title)
+			var has_accessible_label := not title.is_empty() and (button.text == title or (button.text.is_empty() and button.icon != null))
+			if button.name == &"CompactHeaderMenu" and button.has_meta("r4_chrome"):
+				has_accessible_label = not title.is_empty() and title == compact_menu_hint and not button.text.is_empty()
+			check(has_accessible_label,"header text or its compact icon retains the full accessible label / "+title)
 		if energy != null:
 			check(energy.is_visible_in_tree() and energy.text == main.shell_config.energy_format % [int(game.state.player.energy),int(game.content.rules.max_energy)], "energy text uses the actual snapshot and configured maximum / " + str(dimensions))
 			check(energy.get_theme_font_size("font_size") == expected_size and header.encloses(energy.get_global_rect()) and header.encloses(main.energy_bar.get_global_rect()), "energy label and bar fit at the same font size / " + str(dimensions))

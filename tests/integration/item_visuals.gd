@@ -193,6 +193,12 @@ func check_source_audit(renderer: Script, settings: Dictionary, entry: Dictionar
 		check(audit.get("passed") == true and audit.get("status") == "skipped_missing_local_source","missing local raw has an explicit non-verified skip status")
 		if audit.get("passed") == true and audit.get("status") == "skipped_missing_local_source":
 			print("SKIP LOCAL ITEM SOURCE: "+str(audit.status)+" / "+str(row.source_path))
+	var g4_missing := row.duplicate(true)
+	g4_missing.source_path = "assets/_incoming/g4_v3/%s/missing.png" % source_directory.get_file()
+	check(renderer.verify_entry_files(g4_missing,settings),"missing G4 local raw does not invalidate retained formal item files")
+	if has_audit:
+		var g4_audit: Dictionary = renderer.source_status(g4_missing)
+		check(g4_audit.get("passed") == true and g4_audit.get("status") == "skipped_missing_local_source","missing G4 local raw has an explicit non-verified skip status")
 	for field: String in ["path","icon_path","reference"]:
 		var missing_formal := row.duplicate(true)
 		missing_formal[field] = directory+"/missing_"+field+".png"
@@ -200,9 +206,13 @@ func check_source_audit(renderer: Script, settings: Dictionary, entry: Dictionar
 	var outside := row.duplicate(true)
 	outside.source_path = directory.trim_prefix("res://")+"/missing_production_source.png"
 	check(not renderer.verify_entry_files(outside,settings),"missing source outside the designated local raw root remains a failure")
-	var other_prefix := row.duplicate(true)
-	other_prefix.source_path = "assets/_incoming/a2r_v3_other/ui-source-fixture_"+str(Time.get_ticks_usec())+"/missing.png"
-	check(not renderer.verify_entry_files(other_prefix,settings),"a similarly named incoming directory does not inherit the local-raw skip")
+	for prefix: String in ["a2r_v3_other","g4_v3_other"]:
+		var other_prefix := row.duplicate(true)
+		other_prefix.source_path = "assets/_incoming/%s/%s/missing.png" % [prefix,source_directory.get_file()]
+		check(not renderer.verify_entry_files(other_prefix,settings),"a similarly named incoming directory does not inherit the local-raw skip / "+prefix)
+		if has_audit:
+			var other_audit: Dictionary = renderer.source_status(other_prefix)
+			check(other_audit.get("passed") == false and other_audit.get("status") == "missing_source","missing source under a similarly named incoming directory remains a failure / "+prefix)
 	var directory_source := row.duplicate(true)
 	directory_source.source_path = (source_directory+"/directory.png").trim_prefix("res://")
 	check(DirAccess.make_dir_recursive_absolute("res://"+str(directory_source.source_path)) == OK,"create an owned directory where a raw PNG would be expected")
