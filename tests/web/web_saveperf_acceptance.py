@@ -13,7 +13,7 @@ from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
 from web_audio_acceptance import QuietHandler, errors_for, snapshot, wait_until
 from web_oracle_acceptance import click as stable_click
-from web_oracle_acceptance import reach_cards
+from web_oracle_acceptance import finish_questions
 
 
 class Handler(QuietHandler):
@@ -117,7 +117,11 @@ def start_case(page, url):
         click(page, "DrawerBookmark")
     click(page, "FrontPrimaryPaper")
     wait_until(page, "q.screen === 'consultation'", timeout=35_000)
-    reach_cards(page)
+    finish_questions(page)
+    stable_click(page, "CaseFlowPrimary")
+    wait_until(page, "q.case_phase === 'cards' && q.oracle === 'ready' && q.revealed_count === 0")
+    if snapshot(page, "DismissCaseGuide")["x"] >= 0:
+        stable_click(page, "DismissCaseGuide")
     for index, count in ((2, 1), (4, 2), (3, 3)):
         click(page, f"CaseCard_{index}", y_offset=-70)
         wait_until(page, f"q.revealed_count >= {count}")

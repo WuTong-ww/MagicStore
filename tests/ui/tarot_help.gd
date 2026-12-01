@@ -151,8 +151,8 @@ func run() -> void:
 				"detail text fits the paper without clipping / " + str(dimensions) + " / " + str(label.name))
 		await capture("card-detail",dimensions)
 		match index:
-			0: detail.paper_close.pressed.emit()
-			1: click(Vector2(2,2))
+			0: click(Vector2(2,2))
+			1: detail.paper_close.pressed.emit()
 			2: escape()
 		await settle()
 		check(not is_instance_valid(detail) or not detail.visible,"the requested dismissal closes the top modal / " + str(index))

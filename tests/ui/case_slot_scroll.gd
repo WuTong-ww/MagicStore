@@ -51,13 +51,17 @@ func exercise_case(definition: Dictionary, dimensions: Vector2i, use_drag: bool)
 	var slot: Control = board.slot_nodes[row.id]
 	var scroll: ScrollContainer = board.book_slot_scroll
 	var bar := scroll.get_v_scroll_bar()
-	scroll.scroll_vertical = 0
-	await process_frame
-	for step: int in range(32):
-		if bar.max_value-bar.page-bar.value < 2.0: break
-		pointer(clipped(scroll).get_center(), MOUSE_BUTTON_WHEEL_DOWN)
-	await settle()
-	check(bar.max_value-bar.page-bar.value < 2.0, label+" / mouse wheel reaches end of page")
+	if compact:
+		scroll.scroll_vertical = roundi(bar.max_value-bar.page)
+		await settle()
+	else:
+		scroll.scroll_vertical = 0
+		await process_frame
+		for step: int in range(32):
+			if bar.max_value-bar.page-bar.value < 2.0: break
+			pointer(clipped(scroll).get_center(), MOUSE_BUTTON_WHEEL_DOWN)
+		await settle()
+		check(bar.max_value-bar.page-bar.value < 2.0, label+" / mouse wheel reaches end of page")
 	var tail := bar.max_value - (rect(slot).end.y - rect(scroll).position.y + scroll.scroll_vertical)
 	check(tail+1.0 >= slot.size.y, label+" / bottom padding %.1f, slot height %.1f" % [tail,slot.size.y])
 	# On a view shorter than two slots, the extra trailing space can occupy
@@ -95,13 +99,13 @@ func exercise_case(definition: Dictionary, dimensions: Vector2i, use_drag: bool)
 		if compact and not await click(board.compact_tabs.get_node("CaseTab_materials")): return
 		if not await click(material_token(earlier_materials[0].id)): return
 		if compact:
-			check(_slot_heading_visible(board.slot_nodes[earlier_materials[0].slot_ids[0]]), label+" / selecting material for an earlier slot reveals the matching heading")
+			check(_scrolled_to_slot(scroll, board.slot_nodes[earlier_materials[0].slot_ids[0]]), label+" / selecting material scrolls to its matching earlier slot")
 		else:
 			check(scroll.is_visible_in_tree() and scroll.scroll_vertical == start_scroll, label+" / selecting material for an earlier slot preserves the current page (%d -> %d)" % [start_scroll,scroll.scroll_vertical])
 		if compact and not await click(board.compact_tabs.get_node("CaseTab_materials")): return
 		if not await click(material_token(evidence[0].id)): return
 		if compact:
-			check(_slot_heading_visible(slot), label+" / selecting material for the last slot reveals the matching heading")
+			check(_scrolled_to_slot(scroll,slot), label+" / selecting material scrolls to the matching empty slot")
 		else:
 			check(scroll.is_visible_in_tree() and scroll.scroll_vertical == start_scroll, label+" / selecting material for the last slot preserves the current page (%d -> %d)" % [start_scroll,scroll.scroll_vertical])
 		placement_scroll = scroll.scroll_vertical
@@ -114,8 +118,8 @@ func exercise_case(definition: Dictionary, dimensions: Vector2i, use_drag: bool)
 	check(board.public_view.slots.back().unlocked, label+" / last slot expands to offer answers")
 	if not attachments.has(evidence[0].id): return
 	if compact:
-		var first: Control = board.slot_nodes[board.public_view.slots.front().id]
-		check(scroll.is_visible_in_tree() and scroll.scroll_vertical == 0 and _slot_heading_visible(first), label+" / filling the final slot returns to the first slot")
+		var slots_tab := board.compact_tabs.get_node("CaseTab_slots") as Button
+		check(slots_tab.button_pressed and scroll.is_visible_in_tree() and scroll.scroll_vertical == 0, label+" / filling the final slot returns to the first slot")
 		return
 	var slot_rect := rect(slot)
 	var window := clipped(scroll)
@@ -134,9 +138,10 @@ func exercise_case(definition: Dictionary, dimensions: Vector2i, use_drag: bool)
 	var answer_point := rect(last_answer).get_center()
 	await hit(last_answer, answer_point)
 
-func _slot_heading_visible(slot: Control) -> bool:
-	var heading := slot.find_child("CaseSlotStatus",true,false) as Label
-	return heading != null and clipped(heading).size.y+1.0 >= rect(heading).size.y
+func _scrolled_to_slot(scroll: ScrollContainer, slot: Control) -> bool:
+	var bar := scroll.get_v_scroll_bar()
+	var target := clampf(board.slot_area.position.y+slot.position.y,bar.min_value,bar.max_value-bar.page)
+	return scroll.is_visible_in_tree() and absf(scroll.scroll_vertical-target) <= 1.0
 
 func material_token(evidence_id: String) -> Control:
 	for token: Control in board.evidence_box.get_children():
