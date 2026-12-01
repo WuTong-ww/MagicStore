@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 from threading import Thread
+from time import monotonic
 
 from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
@@ -175,41 +176,46 @@ def audio_gameplay(page, result):
 
 
 def wait_for_saved_visit(page, database):
-    # Read the real IDBFS file after Godot's asynchronous browser flush.
-    page.wait_for_function("""async database => {
-      const db = await new Promise((resolve, reject) => {
-        const request = indexedDB.open(database);
-        request.onupgradeneeded = () => request.transaction.abort();
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => {
-          if (request.error.name === 'AbortError') resolve(null);
-          else reject(request.error);
-        };
-      });
-      if (!db) return false;
-      try {
+    # Poll the committed primary save in IDBFS, outside Godot's in-memory filesystem.
+    read_visit = """database => new Promise((resolve, reject) => {
+      const open = indexedDB.open(database);
+      open.onupgradeneeded = () => open.transaction.abort();
+      open.onerror = () => {
+        if (open.error.name === 'AbortError') resolve(false);
+        else reject(open.error);
+      };
+      open.onsuccess = () => {
+        const db = open.result;
         const prefix = database + '/saves/';
         const range = IDBKeyRange.bound(prefix + 'save_', prefix + 'save_\uffff');
-        const files = await new Promise((resolve, reject) => {
-          const request = db.transaction('FILE_DATA').objectStore('FILE_DATA').getAll(range);
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
-        });
-        return files.some(file => {
-          if (!file.contents) return false;
-          try {
-            const envelope = JSON.parse(new TextDecoder().decode(file.contents));
-            const save = JSON.parse(envelope.payload);
-            return Boolean(save.active_visit_id && save.divination.cases[save.active_visit_id]);
-          } catch (error) {
-            if (error instanceof SyntaxError) return false;
-            throw error;
+        const transaction = db.transaction('FILE_DATA');
+        const request = transaction.objectStore('FILE_DATA').openCursor(range);
+        let saved = false;
+        request.onsuccess = () => {
+          const file = request.result;
+          if (!file) return;
+          if (file.value.contents && file.key.endsWith('.json')) {
+            try {
+              const envelope = JSON.parse(new TextDecoder().decode(file.value.contents));
+              const save = JSON.parse(envelope.payload);
+              saved = file.key === prefix + save.save_id + '.json' &&
+                      Boolean(save.active_visit_id && save.divination.cases[save.active_visit_id]);
+            } catch (error) {
+              if (!(error instanceof SyntaxError)) reject(error);
+            }
           }
-        });
-      } finally {
-        db.close();
-      }
-    }""", arg=database, timeout=45_000, polling=250)
+          if (!saved) file.continue();
+        };
+        transaction.oncomplete = () => { db.close(); resolve(saved); };
+        transaction.onerror = () => { db.close(); reject(transaction.error); };
+      };
+    })"""
+    deadline = monotonic() + 45
+    while monotonic() < deadline:
+        if page.evaluate(read_visit, database):
+            return
+        page.wait_for_timeout(250)
+    raise AssertionError("The first visit never reached the primary save in IndexedDB")
 
 
 def settings_roundtrip(page, url, database, output, name, result):
@@ -229,7 +235,7 @@ def settings_roundtrip(page, url, database, output, name, result):
     page.wait_for_function("""() => {
       const q = window.magicStoreWebQA;
       q.sample('ReadMorningLetters');
-      return q.width === 0;
+      return q.width === 0 || (q.width === undefined && q.x < 0);
     }""")
     if snapshot(page, "FrontPrimaryPaper")["x"] < 0:
         click(page, "DrawerBookmark")
@@ -254,6 +260,7 @@ def settings_roundtrip(page, url, database, output, name, result):
     persisted = snapshot(reopened)
     for key in ("music_volume","sfx_volume"):
         assert abs(persisted[key] - changed[key]) < 0.001, f"{key} did not persist"
+    result["steps"]["restored_volume"] = [persisted["music_volume"], persisted["sfx_volume"]]
     result["steps"]["volume_survives_loading_save"] = True
 
 
