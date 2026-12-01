@@ -60,6 +60,10 @@ static func _image(path: String) -> Image:
 			var source: Image = texture.get_image()
 			if source != null and source.is_compressed() and source.decompress() != OK:
 				return null
+			# CPU preparation works on the base pixels; rebuild mip levels only
+			# after slicing, painting and compositing have finished.
+			if source != null and source.has_mipmaps():
+				source.clear_mipmaps()
 			return source
 	return null
 
@@ -83,6 +87,7 @@ static func _texture(path: String) -> Texture2D:
 	var source := _image(path)
 	if source == null or source.is_empty():
 		return null
+	source.generate_mipmaps()
 	var texture := ImageTexture.create_from_image(source)
 	_composites[key] = texture
 	_recent.append(key)
@@ -108,6 +113,7 @@ static func _prepared_texture(record: Dictionary, catalog: Dictionary, plan_dige
 	var source := prepared_layer_image(record,catalog)
 	if source == null or source.is_empty():
 		return null
+	source.generate_mipmaps()
 	var texture := ImageTexture.create_from_image(source)
 	_composites[key] = texture
 	_recent.append(key)
@@ -122,6 +128,7 @@ static func _overlay_texture(kind: String, record: Dictionary, value: Dictionary
 	var dimensions: Array = catalog.face_variation.geometry.overlay_size
 	var painted := FaceDetails.overlay_image(source,kind,value,catalog,Vector2i(dimensions[0],dimensions[1]))
 	if painted == null: return null
+	painted.generate_mipmaps()
 	var texture := ImageTexture.create_from_image(painted)
 	_composites[key] = texture
 	_recent.append(key)
@@ -141,6 +148,7 @@ func _rebuild() -> void:
 	layer_canvas = Control.new()
 	layer_canvas.name = "PortraitLayers"
 	layer_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer_canvas.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(layer_canvas)
 	var available := 0
 	var missing := 0
@@ -199,7 +207,7 @@ func _rebuild() -> void:
 	var ui := EditorConfig.load_config()
 	if not ui.is_empty():
 		missing_label.text = ui.copy.no_public_appearance if records.is_empty() else ui.copy.pending_art if available == 0 else ui.copy.partial_art
-		missing_label.add_theme_font_size_override("font_size",int(ui.layout.small_font_size))
+		preload("res://scripts/ui/ui_units.gd").font(missing_label,"font_size",int(ui.layout.small_font_size))
 	missing_label.visible = records.is_empty() or missing > 0
 	add_child(missing_label)
 	missing_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -295,6 +303,7 @@ static func composite_texture(value: Dictionary, expression: String = "neutral",
 				if paint != null: result.blend_rect(paint,Rect2i(Vector2i.ZERO,paint_size),offset)
 	if available == 0:
 		return null
+	result.generate_mipmaps()
 	var texture := ImageTexture.create_from_image(result)
 	_composites[key] = texture
 	_recent.append(key)

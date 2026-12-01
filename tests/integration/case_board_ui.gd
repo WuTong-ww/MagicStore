@@ -218,6 +218,9 @@ func exercise_board(board: Control) -> void:
 		check(game.snapshot() == before and not toggle.button_pressed,"failed preference save rolls the toggle back")
 		toggle.button_pressed = true
 		await settle()
+		check(game.free_question_enabled(),"the saved opt-in preference commits while its settings dialog is still open")
+		toggle.get_window().hide()
+		await settle()
 		check(game.free_question_enabled() and main.screen.input.is_visible_in_tree(),"saved preference exposes the old editor alongside the board")
 		check(board.visible,"enabling free questions keeps the deduction board available")
 		var saved_cards: Array = game.case_board_view().cards.duplicate(true)
@@ -271,6 +274,8 @@ func capture_sizes(phase: String) -> void:
 		var board: Control = main.screen.case_board
 		var metrics: Dictionary = Metrics.measure(board)
 		var area := Rect2(Vector2.ZERO,Vector2(dimensions)).grow(1)
+		var slot_scroll_before: int = board.book_slot_scroll.scroll_vertical
+		var evidence_scroll_before: int = board.evidence_scroll.scroll_vertical
 		var last_slot: Control = board.slot_nodes[game.case_board_view().slots.back().id]
 		if board.paper.is_visible_in_tree():
 			check(last_slot.get_global_rect().end.x <= board.evidence_scroll.get_global_rect().position.x,"deduction candidates remain on the left notebook page / "+phase+" / "+str(dimensions))
@@ -278,11 +283,14 @@ func capture_sizes(phase: String) -> void:
 		for control: Node in board.find_children("*","Control",true,false):
 			if control.is_visible_in_tree() and (control is Button or control.name.begins_with("CaseSlot") or control.name == "CaseBoardPaper"):
 				if board.evidence_scroll.is_ancestor_of(control):
-					var scroll_bounds: Rect2 = Metrics.css_rect(board.evidence_scroll,metrics)
-					var bounds: Rect2 = Metrics.css_rect(control,metrics)
-					check(bounds.position.x >= scroll_bounds.position.x-1 and bounds.end.x <= scroll_bounds.end.x+1,"scrolling material fits its column width / "+phase+" / "+control.name)
+					await assert_scroll_target(board.evidence_scroll,control,metrics,area,phase)
+				elif board.book_slot_scroll.is_ancestor_of(control):
+					await assert_scroll_target(board.book_slot_scroll,control,metrics,area,phase)
 				else:
 					check(area.encloses(Metrics.css_rect(control,metrics)),"board control stays in the CSS viewport / "+phase+" / "+str(dimensions)+" / "+control.name+" / "+str(Metrics.css_rect(control,metrics)))
+		board.book_slot_scroll.scroll_vertical = slot_scroll_before
+		board.evidence_scroll.scroll_vertical = evidence_scroll_before
+		await settle()
 		if DisplayServer.get_name() != "headless":
 			await create_timer(0.25).timeout
 			RenderingServer.force_draw()
@@ -290,6 +298,26 @@ func capture_sizes(phase: String) -> void:
 			var path := "res://.tools/c-ui-captures/r3-case-"+phase+"-"+str(dimensions.x)+"x"+str(dimensions.y)+".png"
 			check(root.get_texture().get_image().save_png(path) == OK,"save graphical capture / "+path)
 			captures += 1
+
+func assert_scroll_target(scroll: ScrollContainer, control: Control, metrics: Dictionary, area: Rect2, phase: String) -> void:
+	var label := phase+" / "+str(control.name)
+	check(area.encloses(Metrics.css_rect(scroll,metrics)),"scroll viewport remains inside the CSS window / "+label)
+	check(scroll.clip_contents and scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED and scroll.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED,"page clips overflow and preserves independent vertical scrolling / "+label)
+	scroll.ensure_control_visible(control)
+	await settle()
+	# Native ensure_control_visible uses the unrotated Control rect. Exercise
+	# the remaining real scroll range for the visible corners of loose tags.
+	for attempt: int in range(3):
+		var visible_bounds := Metrics.css_rect(scroll,metrics)
+		var target_bounds := Metrics.css_rect(control,metrics)
+		var shift := target_bounds.position.y-visible_bounds.position.y if target_bounds.position.y < visible_bounds.position.y-1 else maxf(0,target_bounds.end.y-visible_bounds.end.y)
+		if absf(shift) <= 1: break
+		scroll.scroll_vertical += int(signf(shift)*ceilf(absf(shift)/float(metrics.css_per_local_unit.y)))
+		await settle()
+	var scroll_bounds := Metrics.css_rect(scroll,metrics)
+	var bounds := Metrics.css_rect(control,metrics)
+	check(bounds.position.x >= scroll_bounds.position.x-1 and bounds.end.x <= scroll_bounds.end.x+1,"scrolling target fits its page width / "+label)
+	check(scroll_bounds.grow(1).encloses(bounds) and area.encloses(bounds),"the native page scroll fully exposes the actual target inside the visible CSS window / "+label+" / "+str(bounds))
 
 func finish() -> void:
 	print("CASE BOARD UI: %d checks, %d failures, %d graphical captures; renderer=%s"%[checks,failures,captures,DisplayServer.get_name()])

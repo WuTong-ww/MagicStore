@@ -286,6 +286,9 @@ func contains_item_pixels(node: Node, expected: Image, dimensions: Vector2) -> b
 			actual.convert(Image.FORMAT_RGBA8)
 			var reference := expected.duplicate()
 			reference.convert(Image.FORMAT_RGBA8)
+			# Compare the unchanged source pixels; generated mip levels are sampled separately.
+			actual.clear_mipmaps()
+			reference.clear_mipmaps()
 			if actual.get_data() == reference.get_data():
 				return true
 	for child: Node in node.get_children():

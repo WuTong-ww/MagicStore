@@ -1,0 +1,25 @@
+{
+  "file": "D:\\MagicStore\\docs\\screenshots\\round4\\crisp\\before\\1920x1080-dpr1-deduction.png",
+  "metrics": {
+    "css_width": 1920,
+    "css_height": 1080,
+    "dpr": 1,
+    "canvas_css": {
+      "x": 0,
+      "y": 0,
+      "width": 1920,
+      "height": 1080
+    },
+    "backing": {
+      "width": 1920,
+      "height": 1080
+    }
+  },
+  "physical": {
+    "width": 1920,
+    "height": 1080
+  },
+  "sha256": "815492a5f9ba46e3c486f269b572319e4b3e3439b29c3a0ba6d007127876fb8f",
+  "source_commit": "c5dadf3c140add462f250ded68b35c6a2fb89370",
+  "engine": "4.6.3.stable.official.7d41c59c4"
+}

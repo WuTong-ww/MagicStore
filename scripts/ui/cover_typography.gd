@@ -1,6 +1,7 @@
 extends RefCounted
 ## Shared cover parameters; live title lettering is never baked into game art.
 const PATH := "res://data/ui/cover_typography.json"
+const Units = preload("res://scripts/ui/ui_units.gd")
 
 static func valid(c: Variant) -> bool:
 	if not c is Dictionary or c.get("version") != 1: return false
@@ -53,17 +54,33 @@ static func line(parent: Control, text: String, box: Array, pixels: int, color: 
 		shade.a = float(layer[1])
 		var shadow := _label(text,pixels,shade,font)
 		shadow.add_theme_color_override("font_outline_color",shade)
-		shadow.add_theme_constant_override("outline_size",int(layer[0]))
 		parent.add_child(shadow)
-		shadow.position = Vector2(box[0]+c.shadow_offset[0],box[1]+c.shadow_offset[1])
-		shadow.size = Vector2(box[2],box[3])
+		shadow.add_theme_constant_override("outline_size",int(layer[0]))
+		_reference(shadow,box,pixels,float(layer[0]),Vector2(c.shadow_offset[0],c.shadow_offset[1]))
 	var label := _label(text,pixels,color,font)
 	label.add_theme_color_override("font_outline_color",Color(c.outline_color))
-	label.add_theme_constant_override("outline_size",outline_size)
 	parent.add_child(label)
-	label.position = Vector2(box[0],box[1])
-	label.size = Vector2(box[2],box[3])
+	label.add_theme_constant_override("outline_size",outline_size)
+	_reference(label,box,pixels,outline_size)
 	return label
+
+static func _reference(label: Label, box: Array, pixels: int, outline: float, offset: Vector2 = Vector2.ZERO) -> void:
+	label.set_meta("cover_reference",{"rect":box.duplicate(),"font":pixels,"outline":outline,"offset":offset})
+	label.position = Vector2(box[0],box[1])+offset
+	label.size = Vector2(box[2],box[3])
+
+## Cover JSON uses the 1920x1080 art reference, rather than UI design CSS.
+static func project(parent: Control, css_per_reference: float, css_per_local: Vector2) -> void:
+	for child: Node in parent.get_children():
+		if not child is Label or not child.has_meta("cover_reference"): continue
+		var source: Dictionary = child.get_meta("cover_reference")
+		var box: Array = source.rect
+		Units.font_css(child,"font_size",float(source.font)*css_per_reference)
+		child.add_theme_constant_override("outline_size",roundi(float(source.outline)*css_per_reference/css_per_local.y))
+		# Control.size clamps against the current font's minimum immediately.
+		# Rebuild typography first so the first small viewport can also shrink.
+		child.position = (Vector2(box[0],box[1])+Vector2(source.offset))*css_per_reference/css_per_local
+		child.size = Vector2(box[2],box[3])*css_per_reference/css_per_local
 
 static func _label(text: String, pixels: int, color: Color, font: Font) -> Label:
 	var label := Label.new()

@@ -1,0 +1,109 @@
+{
+  "before_pngs": 12,
+  "after_pngs": 12,
+  "before_bytes": 23660794,
+  "after_bytes": 18708163,
+  "checked_text_controls": 461,
+  "checked_text_branches": 861,
+  "scale_or_font_floor_failures": 0,
+  "runtime_text_sources_sha256": "2e015174314527f015964ab5fb36d7489ef90852763393a8438285c3c743279c",
+  "comparison_sha256": "e91c12e044e9da25dcc31c5ebaaf62e44f328a1c00111221e2b3a7b1100c50b0",
+  "rows": [
+    {
+      "viewport": "1024x528-dpr1p5",
+      "phase": "front",
+      "ui_scale": 1,
+      "ratio": 0.9375,
+      "controls": 43,
+      "branches": 75
+    },
+    {
+      "viewport": "1024x528-dpr1p5",
+      "phase": "questions",
+      "ui_scale": 1,
+      "ratio": 0.546296321984493,
+      "controls": 31,
+      "branches": 60
+    },
+    {
+      "viewport": "1024x528-dpr1p5",
+      "phase": "deduction",
+      "ui_scale": 1,
+      "ratio": 0.546296321984493,
+      "controls": 45,
+      "branches": 84
+    },
+    {
+      "viewport": "1280x720-dpr1p5",
+      "phase": "front",
+      "ui_scale": 1,
+      "ratio": 0.75,
+      "controls": 38,
+      "branches": 70
+    },
+    {
+      "viewport": "1280x720-dpr1p5",
+      "phase": "questions",
+      "ui_scale": 1,
+      "ratio": 0.666666666666667,
+      "controls": 31,
+      "branches": 60
+    },
+    {
+      "viewport": "1280x720-dpr1p5",
+      "phase": "deduction",
+      "ui_scale": 1,
+      "ratio": 0.666666666666667,
+      "controls": 45,
+      "branches": 84
+    },
+    {
+      "viewport": "1366x768-dpr1",
+      "phase": "front",
+      "ui_scale": 1.06666666666667,
+      "ratio": 0.749633967789165,
+      "controls": 38,
+      "branches": 70
+    },
+    {
+      "viewport": "1366x768-dpr1",
+      "phase": "questions",
+      "ui_scale": 1.06666666666667,
+      "ratio": 0.67037034034729,
+      "controls": 31,
+      "branches": 60
+    },
+    {
+      "viewport": "1366x768-dpr1",
+      "phase": "deduction",
+      "ui_scale": 1.06666666666667,
+      "ratio": 0.67037034034729,
+      "controls": 45,
+      "branches": 84
+    },
+    {
+      "viewport": "1920x1080-dpr1",
+      "phase": "front",
+      "ui_scale": 1.5,
+      "ratio": 0.75,
+      "controls": 38,
+      "branches": 70
+    },
+    {
+      "viewport": "1920x1080-dpr1",
+      "phase": "questions",
+      "ui_scale": 1.5,
+      "ratio": 0.677777777777778,
+      "controls": 31,
+      "branches": 60
+    },
+    {
+      "viewport": "1920x1080-dpr1",
+      "phase": "deduction",
+      "ui_scale": 1.5,
+      "ratio": 0.677777777777778,
+      "controls": 45,
+      "branches": 84
+    }
+  ]
+}

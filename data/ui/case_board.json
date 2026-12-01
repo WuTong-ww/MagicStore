@@ -11,8 +11,8 @@
   "flow": {
     "steps": ["① 听来意", "② 提问", "③ 翻牌", "④ 推理", "⑤ 结案"],
     "check": "✓", "z_index": 300, "top": 90, "bottom": 76,
-    "gap": 12, "font_size": 18, "button_height": 48,
-    "primary_width": 240, "primary_height": 64, "reason_height": 48,
+    "gap": 8, "font_size": 18, "button_height": 40,
+    "primary_width": 240, "primary_height": 48, "reason_height": 48,
     "advice_height": 48, "advice_columns": 3, "advice_minimum_width": 180, "guide_width": 350, "guide_height": 116,
     "nudge_angle": 0.025,
     "portrait_width": 180, "speech_width": 340, "speech_ratio": 0.34, "reason_width": 210,

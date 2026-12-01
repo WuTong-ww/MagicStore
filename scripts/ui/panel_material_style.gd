@@ -7,6 +7,7 @@ var fallback := Color.TRANSPARENT
 var shadow_enabled := true
 var draw_body := true
 var external_pose := false
+var unit_scale := Vector2.ONE
 var hover_mix := 0.0:
 	set(value):
 		hover_mix = clampf(value,0.0,1.0)
@@ -57,14 +58,16 @@ func _nine(item: RID, rect: Rect2, image: Texture2D, margins: Array) -> void:
 func _get_draw_rect(rect: Rect2) -> Rect2:
 	if config.is_empty() or not shadow_enabled: return rect
 	var radius := float(config.shadow.blur)+maxf(absf(float(config.shadow.offset[0])),absf(float(config.shadow.offset[1])))+absf(float(config.effects.paper_hover_y))
-	return rect.grow(radius)
+	return rect.grow(radius*maxf(unit_scale.x,unit_scale.y))
 
 func _draw(item: RID, rect: Rect2) -> void:
 	if config.is_empty(): return
+	# Only the decorative StyleBox drawing is transformed; text uses real units.
+	rect = Rect2(rect.position/unit_scale,rect.size/unit_scale)
 	var shift := Vector2.ZERO if external_pose else Vector2(0,float(config.effects.paper_hover_y)*hover_mix)
 	var transform := Transform2D(0.0 if external_pose else deg_to_rad(angle_degrees),Vector2.ZERO)
 	transform.origin = rect.get_center()+shift-transform*rect.get_center()
-	RenderingServer.canvas_item_add_set_transform(item,transform)
+	RenderingServer.canvas_item_add_set_transform(item,Transform2D(0.0,unit_scale,0.0,Vector2.ZERO)*transform)
 	var shadow := StyleBoxFlat.new()
 	shadow.bg_color = Color.TRANSPARENT
 	var color := Color(config.shadow.color)

@@ -1,0 +1,62 @@
+{
+  "file": "docs/screenshots/round4/crisp/after/1366x768-dpr1-front.png",
+  "metrics": {
+    "css_width": 1366,
+    "css_height": 768,
+    "dpr": 1,
+    "canvas_css": {
+      "x": 0,
+      "y": 0,
+      "width": 1366,
+      "height": 768
+    },
+    "backing": {
+      "width": 1366,
+      "height": 768
+    }
+  },
+  "physical": {
+    "width": 1366,
+    "height": 768
+  },
+  "sha256": "05abd14723e4118aa228816ab8cc52f11da5c66dd53b974372fb839757fe845d",
+  "ui_audit": {
+    "backing": [
+      1366,
+      768
+    ],
+    "below_14_css": [],
+    "css": [
+      1366,
+      768
+    ],
+    "dpr": 1,
+    "front_book": {
+      "position": [
+        325,
+        85
+      ],
+      "size": [
+        1024,
+        587
+      ]
+    },
+    "front_book_width_ratio": 0.749633967789165,
+    "handled_revision": 3,
+    "logical": [
+      1920,
+      1080
+    ],
+    "metrics_revision": 3,
+    "scaled_text_branches": [],
+    "snap_controls_to_pixels": true,
+    "text_branches": 70,
+    "text_controls": 38,
+    "ui_scale": 1.06666666666667
+  },
+  "capture_build": {
+    "base_commit": "f22f935",
+    "runtime_text_sources_sha256": "2e015174314527f015964ab5fb36d7489ef90852763393a8438285c3c743279c",
+    "pck_sha256": "66bbd6d7b63442513adcecb77ed650e6e9c01d8dcf57ae0096300c01595de99a"
+  }
+}

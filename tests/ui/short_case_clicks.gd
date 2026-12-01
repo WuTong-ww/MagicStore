@@ -42,18 +42,18 @@ func clipped(control: Control) -> Rect2:
 		if parent.clip_contents: area = area.intersection(rect(parent))
 		parent = parent.get_parent()
 	return area
-func expose(control: Control) -> void:
+func expose(control: Control, fraction := Vector2(0.5,0.5)) -> void:
 	var parent := control.get_parent()
 	while parent != null and not parent is ScrollContainer: parent = parent.get_parent()
 	if not parent is ScrollContainer: return
 	for attempt: int in range(35):
-		var target := rect(control)
+		var target := rect(control).position+rect(control).size*fraction
 		var window := clipped(parent).grow(-4)
 		if not window.has_area() or window.size.x <= 0 or window.size.y <= 0:
 			check(false,"scroll viewport is visible for "+str(control.name))
 			return
-		if window.has_point(target.get_center()): return
-		pointer(window.get_center(),MOUSE_BUTTON_WHEEL_DOWN if target.get_center().y > window.end.y else MOUSE_BUTTON_WHEEL_UP)
+		if window.has_point(target): return
+		pointer(window.get_center(),MOUSE_BUTTON_WHEEL_DOWN if target.y > window.end.y else MOUSE_BUTTON_WHEEL_UP)
 		await settle()
 func hit(control: Control, point: Vector2) -> bool:
 	move(point)
@@ -114,7 +114,12 @@ func play() -> void:
 	if not await click(board.flow.primary): return
 	layout_checks()
 	for card: Button in board.card_nodes:
-		for y: float in [0.15,0.5,0.85]: await hit(card,rect(card).position+rect(card).size*Vector2(0.5,y))
+		for y: float in [0.15,0.5,0.85]:
+			var fraction := Vector2(0.5,y)
+			await expose(card,fraction)
+			var card_point := rect(card).position+rect(card).size*fraction
+			check(clipped(card).has_point(card_point),"the full-card target point is exposed through its actual page scroll / "+str(card.name)+" / "+str(y))
+			await hit(card,card_point)
 	# Delay only the boundary, then execute the real saved action once.
 	board.command_submitter = func(action: String, values: Dictionary) -> Dictionary:
 		await create_timer(0.4).timeout
@@ -122,10 +127,12 @@ func play() -> void:
 	unchanged = game.snapshot()
 	var first: Button = board.card_nodes[2]
 	var second: Button = board.card_nodes[4]
+	await expose(first,Vector2(0.5,0.15))
 	var point := rect(first).position+rect(first).size*Vector2(0.5,0.15)
 	if not await hit(first,point): return
 	pointer(point)
 	check(board._pending and game.snapshot() == unchanged and not board.public_view.cards[2].revealed,"pending click never reveals an unsaved result")
+	await expose(second,Vector2(0.5,0.15))
 	point = rect(second).position+rect(second).size*Vector2(0.5,0.15)
 	if not await hit(second,point): return
 	pointer(point)

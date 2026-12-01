@@ -15,6 +15,8 @@ const ViewportMetrics = preload("res://scripts/ui/viewport_metrics.gd")
 const ResponsiveLayout = preload("res://scripts/ui/responsive_layout.gd")
 const CoverTypography = preload("res://scripts/ui/cover_typography.gd")
 const Credits = preload("res://scripts/ui/title_credits.gd")
+const Units = preload("res://scripts/ui/ui_units.gd")
+const Readability = preload("res://scripts/ui/readability.gd")
 signal new_requested(name: String)
 signal continue_requested
 signal settings_requested
@@ -49,6 +51,8 @@ var title_visual: Control
 var title_secondary: Label
 var title_subtitle: Label
 var title_seal: Panel
+var title_seal_text: Label
+var _cover_style: Dictionary = {}
 var transition: Tween
 var light_tween: Tween
 var request_pending := false
@@ -94,6 +98,7 @@ func _image(path: String, parent: Node) -> TextureRect:
 func _place(node: Control, rect: Array) -> void:
 	node.position = Vector2(rect[0],rect[1])
 	node.size = Vector2(rect[2],rect[3])
+	if node.get_parent() == safe_ui_root: node.set_meta("title_reference_rect",rect.duplicate())
 
 func _build() -> void:
 	var fallback := ColorRect.new()
@@ -127,7 +132,7 @@ func _build() -> void:
 	window_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	window_glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	window_glow.stretch_mode = TextureRect.STRETCH_SCALE
-	window_glow.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	window_glow.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	window_glow.size = native
 	window_glow.modulate.a = 0
 	var raw_glow: Texture2D = _texture(str(config.assets.window_glow)) if config.version == 1 else null
@@ -137,6 +142,8 @@ func _build() -> void:
 			window_light_image = composed.light
 			window_mask_image = composed.mask
 			window_glow_atlas = composed.atlas
+			window_light_image.generate_mipmaps()
+			window_mask_image.generate_mipmaps()
 			window_glow.texture = ImageTexture.create_from_image(window_light_image)
 			var glass := ShaderMaterial.new()
 			glass.shader = GlassShader
@@ -248,6 +255,7 @@ func _build_cover_heading() -> void:
 	if c.is_empty():
 		push_error("Invalid cover typography")
 		return
+	_cover_style = c
 	var font := load("res://"+str(c.runtime_font)) as Font
 	var subtitle_font := load("res://"+str(c.runtime_subtitle_font)) as Font
 	var colors: Array = c.palettes[c.palette]
@@ -264,19 +272,22 @@ func _build_cover_heading() -> void:
 	style.bg_color = Color(c.seal.color)
 	style.border_color = Color(c.seal.paper)
 	style.set_border_width_all(int(c.game.seal_border))
-	title_seal.add_theme_stylebox_override("panel",style)
+	# This art-reference style receives its real local border in _layout.
+	# It must not enter the ordinary 720-CSS design-style conversion again.
+	Units.local_style(title_seal,"panel",style)
 	safe_ui_root.add_child(title_seal)
 	_place(title_seal,c.game.seal_rect)
 	title_seal.pivot_offset = title_seal.size*0.5
 	title_seal.rotation_degrees = float(c.seal.angle)
-	var seal_text := UI.label(str(c.seal.text).substr(0,1)+"\n"+str(c.seal.text).substr(1),int(c.game.seal_font),Color(c.seal.paper))
-	seal_text.add_theme_font_override("font",load("res://"+str(c.seal.font)) as Font)
-	seal_text.add_theme_constant_override("line_spacing",int(c.game.seal_line_spacing))
-	seal_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	seal_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	seal_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_seal.add_child(seal_text)
-	seal_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	title_seal_text = UI.label(str(c.seal.text).substr(0,1)+"\n"+str(c.seal.text).substr(1),int(c.game.seal_font),Color(c.seal.paper))
+	title_seal_text.name = "CoverSealText"
+	title_seal_text.autowrap_mode = TextServer.AUTOWRAP_OFF
+	title_seal_text.add_theme_font_override("font",load("res://"+str(c.seal.font)) as Font)
+	title_seal_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_seal_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title_seal_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_seal.add_child(title_seal_text)
+	title_seal_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 func _panel(rect: Array) -> PanelContainer:
 	var panel := UI.panel()
@@ -288,20 +299,23 @@ func _box(parent: Control) -> VBoxContainer:
 	var margin := UI.margin(int(config.layout.panel_margin))
 	parent.add_child(margin)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation",int(config.layout.gap))
+	Units.constant(box,"separation",float(config.layout.gap))
 	margin.add_child(box)
 	return box
 
 func _build_new_panel() -> void:
 	new_panel = _panel(config.layout.new_panel_rect)
 	var box := _box(new_panel)
-	box.add_child(UI.label(str(config.copy.name_prompt),int(config.layout.body_font)))
+	var prompt := UI.label(str(config.copy.name_prompt),int(config.layout.body_font))
+	box.add_child(prompt)
+	Units.font(prompt,"font_size",float(config.layout.body_font))
 	new_name = LineEdit.new()
 	new_name.name = "TitleNewName"
 	new_name.text = str(config.copy.default_name)
 	new_name.max_length = int(config.layout.name_length)
-	new_name.custom_minimum_size.y = float(config.layout.button_height)
 	box.add_child(new_name)
+	Units.minimum(new_name,Vector2(0,float(config.layout.button_height)))
+	Units.font(new_name,"font_size",float(config.layout.body_font))
 	new_submit = UI.button(str(config.copy.create),func():
 		if not request_pending: new_requested.emit(new_name.text))
 	new_submit.name = "TitleCreate"
@@ -411,15 +425,54 @@ func _layout() -> void:
 	art_root.scale = Vector2.ONE*(fitted.size.x/native.x)
 	var metrics: Dictionary = ViewportMetrics.measure(self)
 	if not ViewportMetrics.valid(metrics): return
-	var available: Rect2 = ResponsiveLayout.safe_box(metrics,float(responsive_config.safe_margin))
-	ResponsiveLayout.apply(safe_ui_root,ResponsiveLayout.fit_minimum(native,available,metrics))
+	Units.ensure_tree(overlay_root)
+	var available: Rect2 = ResponsiveLayout.safe_box(metrics,Units.css(self,float(responsive_config.safe_margin)))
+	# The title's 1920x1080 canvas describes composition in the supplied art.
+	# Reproject each live control into a real local rectangle; no text root scales.
+	var reference_scale := minf(available.size.x/native.x,available.size.y/native.y)
+	var projected := native*reference_scale
+	safe_ui_root.position = (available.position+(available.size-projected)*0.5)/metrics.css_per_local_unit
+	safe_ui_root.size = projected/metrics.css_per_local_unit
+	safe_ui_root.scale = Vector2.ONE
+	for child: Node in safe_ui_root.get_children():
+		if not child is Control or not child.has_meta("title_reference_rect"): continue
+		var rect: Array = child.get_meta("title_reference_rect")
+		child.position = Vector2(rect[0],rect[1])*reference_scale/metrics.css_per_local_unit
+		child.size = Vector2(rect[2],rect[3])*reference_scale/metrics.css_per_local_unit
+	CoverTypography.project(safe_ui_root,reference_scale,metrics.css_per_local_unit)
+	if config.version == 1:
+		if title_visual is Label: Units.font_css(title_visual,"font_size",float(config.layout.title_font)*reference_scale)
+		for child: Node in safe_ui_root.get_children():
+			if child is Label and child != title_visual and child != status: Units.font_css(child,"font_size",float(config.layout.subtitle_font)*reference_scale)
+	elif is_instance_valid(title_seal_text):
+		Units.font_css(title_seal_text,"font_size",float(_cover_style.game.seal_font)*reference_scale)
+		title_seal_text.add_theme_constant_override("line_spacing",roundi(float(_cover_style.game.seal_line_spacing)*reference_scale/metrics.css_per_local_unit.y))
+		(title_seal.get_theme_stylebox("panel") as StyleBoxFlat).set_border_width_all(roundi(float(_cover_style.game.seal_border)*reference_scale/metrics.css_per_local_unit.y))
+		# At short heights the CSS font floor can exceed the projected stamp box.
+		# Size the paper to both lines and keep the stamp centered at its anchor.
+		var seal_font := title_seal_text.get_theme_font("font")
+		var seal_pixels := title_seal_text.get_theme_font_size("font_size")
+		var glyphs := seal_font.get_multiline_string_size(title_seal_text.text,HORIZONTAL_ALIGNMENT_CENTER,-1,seal_pixels)
+		var seal_center := title_seal.position+title_seal.size*0.5
+		title_seal.size = title_seal.size.max(glyphs)
+		title_seal.position = seal_center-title_seal.size*0.5
+	var readability: Dictionary = Readability.load_config()
+	# Pick the next whole local font pixel above the CSS floor. A rotating
+	# unit transform can otherwise report 17.999999 CSS for an exact 18px.
+	var minimum_menu_pixels := floori(Units.css(self,float(readability.button_font))/metrics.css_per_local_unit.y)+1
+	var minimum_menu_css: float = float(minimum_menu_pixels)*metrics.css_per_local_unit.y
+	for button: Button in buttons.values():
+		Units.font_css(button,"font_size",maxf(float(config.layout.menu_font)*reference_scale,minimum_menu_css))
+		button.pivot_offset = button.size*0.5
+	Units.font_css(status,"font_size",float(config.layout.notice_font)*reference_scale)
+	if is_instance_valid(title_seal): title_seal.pivot_offset = title_seal.size*0.5
 	for descriptor: Array in [[new_panel,config.layout.new_panel_rect],[notes_panel,config.layout.notes_rect]]:
 		var panel: PanelContainer = descriptor[0]
 		var rectangle: Array = descriptor[1]
-		var minimum := Vector2(rectangle[2],rectangle[3]).max(panel.get_combined_minimum_size())
+		var minimum := Units.css_vector(self,Vector2(rectangle[2],rectangle[3])).max(panel.get_combined_minimum_size()*metrics.css_per_local_unit)
 		ResponsiveLayout.apply(panel,ResponsiveLayout.fit_minimum(minimum,available,metrics))
 	# Credits keep CSS body size; overflow belongs to their inner scroll view.
-	var credits_size := Vector2(config.layout.credits_rect[2],config.layout.credits_rect[3]).min(available.size)
+	var credits_size := Units.css_vector(self,Vector2(config.layout.credits_rect[2],config.layout.credits_rect[3])).min(available.size)
 	ResponsiveLayout.apply(credits_panel,ResponsiveLayout.fit_minimum(credits_size,available,metrics))
 
 func _on_client_resized() -> void:

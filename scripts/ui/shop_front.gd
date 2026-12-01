@@ -1,4 +1,5 @@
 extends Control
+const Units = preload("res://scripts/ui/ui_units.gd")
 
 const UI = preload("res://scripts/ui/ui_kit.gd")
 const Icons = preload("res://scripts/ui/icon_policy.gd")
@@ -84,14 +85,14 @@ func _ready() -> void:
 	column.add_child(guest_picker)
 	var profile := BoxContainer.new()
 	guest_profile = profile
-	profile.add_theme_constant_override("separation", 12)
+	Units.constant(profile,"separation", 12)
 	column.add_child(profile)
 	portrait = Portrait.new()
 	portrait.custom_minimum_size = Vector2(120, 148)
 	profile.add_child(portrait)
 	_guest_summary(profile,portrait)
 	var profile_text := VBoxContainer.new()
-	profile_text.add_theme_constant_override("separation", 4)
+	Units.constant(profile_text,"separation", 4)
 	profile_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	profile.add_child(profile_text)
 	guest_name = UI.label("", 26)
@@ -145,7 +146,7 @@ func _ready() -> void:
 	primary_paper.name = "FrontPrimaryPaper"
 	primary_paper.z_index = int(journal.layout.primary_z)
 	primary_paper.custom_minimum_size.y = float(journal.layout.primary_height)
-	primary_paper.add_theme_font_size_override("font_size",int(journal.layout.body_font))
+	Units.font(primary_paper,"font_size",int(journal.layout.body_font))
 	add_child(primary_paper)
 	drawer.input_overlay_changed.connect(func():
 		primary_paper.visible = not drawer.expanded
@@ -432,11 +433,13 @@ func _layout_primary() -> void:
 	var metrics := Metrics.measure(self)
 	if not Metrics.valid(metrics): return
 	var client: Vector2 = metrics.visible_css
-	var extent := Vector2(minf(float(journal.layout.primary_width),client.x-float(journal.layout.primary_padding)*2),float(journal.layout.primary_height))
+	var padding := Units.css(self,float(journal.layout.primary_padding))
+	var extent := Units.css_vector(self,Vector2(journal.layout.primary_width,journal.layout.primary_height))
+	extent.x = minf(extent.x,client.x-padding*2)
 	var center := Vector2(client.x*float(journal.layout.primary_center[0]),client.y*float(journal.layout.primary_center[1]))
-	var top := Metrics.css_rect(host.shell_header,metrics).end.y+float(journal.layout.primary_padding)
-	var bottom := Metrics.css_rect(host.shell_dock,metrics).position.y-float(journal.layout.primary_padding)
-	var position := Vector2(clampf(center.x-extent.x/2,float(journal.layout.primary_padding),client.x-extent.x-float(journal.layout.primary_padding)),clampf(center.y-extent.y/2,top,maxf(top,bottom-extent.y)))
+	var top := Metrics.css_rect(host.shell_header,metrics).end.y+padding
+	var bottom := Metrics.css_rect(host.shell_dock,metrics).position.y-padding
+	var position := Vector2(clampf(center.x-extent.x/2,padding,client.x-extent.x-padding),clampf(center.y-extent.y/2,top,maxf(top,bottom-extent.y)))
 	Layout.apply(primary_paper,Layout.fit_minimum(extent,Rect2(position,extent),metrics))
 
 func _primary_action() -> void:
@@ -459,10 +462,10 @@ func _fit_guest_summary(entry: BoxContainer, leading: Control) -> void:
 	if not is_inside_tree() or not is_instance_valid(entry) or not is_instance_valid(leading): return
 	var metrics := preload("res://scripts/ui/viewport_metrics.gd").measure(self)
 	var reserve := leading.get_combined_minimum_size().x+entry.get_theme_constant("separation") if leading.visible else 0.0
-	entry.vertical = bool(metrics.get("short",false)) or entry.size.x-reserve < float(arrival_copy.summary_minimum_width)
+	entry.vertical = bool(metrics.get("short",false)) or entry.size.x-reserve < Units.local(self,float(arrival_copy.summary_minimum_width))
 
 func _guest_summary(entry: BoxContainer, leading: Control) -> void:
-	entry.custom_minimum_size.x = float(arrival_copy.summary_minimum_width)
+	Units.minimum(entry,Vector2(float(arrival_copy.summary_minimum_width),0))
 	entry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	entry.resized.connect(_fit_guest_summary.bind(entry,leading))
 	leading.visibility_changed.connect(_fit_guest_summary.bind(entry,leading))

@@ -1,6 +1,7 @@
 extends SceneTree
 const UITeardown = preload("res://tests/ui_teardown.gd")
 const ItemArt = preload("res://scripts/shop/item_visual.gd")
+const ContentUI = preload("res://scripts/shop/content_ui.gd")
 ## Seven destinations and the integrated A panel. Real rendering is optional;
 ## headless layout results are never described as visual acceptance.
 
@@ -38,8 +39,12 @@ func open_scene_notebook() -> void:
 func resize_viewport(dimensions: Vector2i) -> void:
 	if DisplayServer.get_name() != "headless":
 		root.mode = Window.MODE_WINDOWED
-		root.borderless = false
-		root.unresizable = false
+		# Automated signals exercise the real controls. Physical desktop input must
+		# not drag this renderer's window or navigate it while a capture is pending.
+		root.borderless = true
+		root.unresizable = true
+		root.unfocusable = true
+		root.mouse_passthrough = true
 		root.position = Vector2i.ZERO
 	root.min_size = Vector2i.ZERO
 	root.max_size = Vector2i.ZERO
@@ -175,25 +180,9 @@ func run() -> void:
 	main.show_screen("gathering")
 	await settle()
 	await open_scene_notebook()
-	check(find_control(main.screen, func(node: Node) -> bool: return node is Button and node.text == "前往采集 · 河畔小径") != null, "gathering page exposes riverside point")
-	check(find_control(main.screen, func(node: Node) -> bool: return node is Button and node.text == "前往采集 · 林缘草地") != null, "gathering page exposes woodland point")
+	check_gathering_points()
 	await capture("gathering-after-trade-1920")
-	# The production front desk also enters the real A queue, never a fixture picker.
-	await main.run_action("new_game", {"name": "前台真实候客入口"})
-	await settle()
-	await open_scene_notebook()
-	check(main.current_screen == "front" and not main.screen.begin_button.disabled, "production front offers actual queued guest")
-	main.screen.begin_button.pressed.emit()
-	await settle()
-	check(main.current_screen == "consultation" and not game.active_visit().is_empty() and game.active_visit().has("arrival_id"), "front button starts actual A arrival and B consultation")
-	await main.run_action("end_visit")
-	await settle()
-	await open_scene_notebook()
-	var without_queue: Dictionary = game.snapshot()
-	check(main.screen.begin_button.disabled, "front reception disables when no customer is queued")
-	await main.screen._begin()
-	await settle()
-	check(game.snapshot() == without_queue, "empty front cannot bypass A admission")
+	await check_front_reception()
 	await check_zero_guest_front()
 	print("C UI RESULT: %d checks, %d failures, %d graphical captures; renderer=%s" % [checks, failures, captures, DisplayServer.get_name()])
 	await UITeardown.release_audio(main)
@@ -201,6 +190,42 @@ func run() -> void:
 	await settle()
 	await UITeardown.drain(self)
 	quit(1 if failures else 0)
+
+func check_front_reception() -> void:
+	# The production front desk also enters the real A queue, never a fixture picker.
+	game.daily_loop_config.enabled = false
+	var front_created: Dictionary = await main.run_action("new_game", {"name": "前台真实候客入口"})
+	check(front_created.get("success",false), "create the fresh front-reception fixture through the shared action")
+	check(not game.daily_loop_view().get("enabled",false) and game.active_visit().is_empty() and not game.people_view().get("queue",[]).is_empty(), "front fixture has an unreceived real A guest in legacy reception mode")
+	check(main.current_screen == "front", "new-game reception fixture opens the front desk")
+	main.show_screen("front")
+	await settle()
+	await open_scene_notebook()
+	var begin := main.screen.get("begin_button") as Button
+	check(main.current_screen == "front" and begin != null and not begin.disabled, "production front offers actual queued guest")
+	if begin != null and not begin.disabled: begin.pressed.emit()
+	await settle()
+	check(main.current_screen == "consultation" and not game.active_visit().is_empty() and game.active_visit().has("arrival_id"), "front button starts actual A arrival and B consultation")
+	var front_ended: Dictionary = await main.run_action("end_visit")
+	check(front_ended.get("success",false) and main.current_screen == "front", "front reception finishes its real shared transaction")
+	main.show_screen("front")
+	await settle()
+	await open_scene_notebook()
+	var without_queue: Dictionary = game.snapshot()
+	begin = main.screen.get("begin_button") as Button
+	check(begin != null and begin.disabled, "front reception disables when no customer is queued")
+	if main.screen.has_method("_begin"): await main.screen._begin()
+	await settle()
+	check(game.snapshot() == without_queue, "empty front cannot bypass A admission")
+
+func check_gathering_points() -> void:
+	var sites: Dictionary = game.shop_view().catalog.gather_sites
+	var copy: Dictionary = ContentUI.load_config().copy
+	for site_id: String in ["riverside","woodland_glade"]:
+		var expected: String = String(copy.gather_action).format({"site":sites[site_id].name})
+		var gather := find_control(main.screen,func(node: Node) -> bool:
+			return node is Button and node.get_meta("action_kind","") == "gather_material" and node.get_meta("action_params",{}).get("site_id","") == site_id) as Button
+		check(gather != null and gather.text == expected, "gathering page exposes " + site_id + " point with its actual shared-action target")
 
 func check_zero_guest_front() -> void:
 	# A render-only fixture leaves the real saved state untouched.
@@ -239,7 +264,7 @@ func check_controls(node: Node, label: String, scroll_parent: ScrollContainer = 
 		scroll_parent = node
 		for content: Node in node.get_children():
 			if content is Container and not content is ScrollBar:
-				check(content.get_combined_minimum_size().x <= node.size.x + 1, label + " scroll content fits width")
+				check(content.get_combined_minimum_size().x <= node.size.x + 1, label + " scroll content fits width / " + str(node.get_path()) + " content=" + str(content.get_path()) + " minimum=" + str(content.get_combined_minimum_size()) + " viewport=" + str(node.size) + " visible=" + str(node.is_visible_in_tree()))
 	if node is BaseButton and node.is_visible_in_tree():
 		var rect: Rect2 = node.get_global_rect()
 		if scroll_parent == null:
@@ -288,7 +313,7 @@ func capture(label: String) -> void:
 	RenderingServer.force_draw()
 	DirAccess.make_dir_recursive_absolute(CAPTURE_DIR)
 	var picture: Image = root.get_texture().get_image()
-	check(root.size == capture_dimensions and picture.get_size() == capture_dimensions,"capture uses the requested physical viewport / "+str(capture_dimensions)+" actual="+str(picture.get_size()))
+	check(root.size == capture_dimensions and picture.get_size() == capture_dimensions,"capture uses the requested physical viewport / "+label+" requested="+str(capture_dimensions)+" root="+str(root.size)+" actual="+str(picture.get_size()))
 	check(picture.save_png(CAPTURE_DIR + "/" + label + ".png") == OK, "save capture " + label)
 	captures += 1
 
@@ -366,8 +391,12 @@ func capture_icon_gallery_page(manifest: Dictionary, ids: Array, page_number: in
 	window.visible = false
 	window.title = gallery.title + " · " + (gallery.comparison_page_title % [page_number,pages])
 	window.size = Vector2i(gallery.size[0],gallery.size[1])
+	# This is a native-pixel artwork fixture. Keep it outside Main's production
+	# design-CSS replay and popup fitting so 64px originals stay 64 physical pixels.
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	window.content_scale_size = window.size
 	window.theme = load("res://themes/paper.tres")
-	main.add_child(window)
+	root.add_child(window)
 	MidnightUI.paper_window(window)
 	var margin := MidnightUI.margin(int(gallery.padding))
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -398,13 +427,24 @@ func capture_icon_gallery_page(manifest: Dictionary, ids: Array, page_number: in
 		# content in an explicit viewport-sized fixture instead of that OS sentinel.
 		fixture = Control.new()
 		fixture.size = Vector2(gallery.size[0],gallery.size[1])
-		main.add_child(fixture)
+		fixture.theme = window.theme
+		root.add_child(fixture)
 		window.remove_child(margin)
 		fixture.add_child(margin)
 		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		available_size = fixture.size
 		await settle()
+	else:
+		check(window.is_embedded(), "C7 gallery is embedded in the captured root viewport")
+		check(window.size == Vector2i(gallery.size[0],gallery.size[1]) and window.get_visible_rect().size.is_equal_approx(available_size), "C7 artwork fixture retains its exact pixel viewport")
 	check(grid.get_combined_minimum_size().y <= available_size.y - float(gallery.padding)*2 and grid.get_combined_minimum_size().x <= available_size.x - float(gallery.padding)*2, "C7 each gallery page shows every 64px icon without cropping")
+	var icon_size := Vector2(presentation.small_size[0],presentation.small_size[1])
+	for row: Node in grid.get_children():
+		var picture := find_control(row,func(node: Node) -> bool: return node is TextureRect and node.name == "ItemIcon") as TextureRect
+		check(picture != null and picture.texture != null and picture.texture.get_size().is_equal_approx(icon_size), "C7 gallery displays the complete original 64px texture")
+		if picture != null:
+			check(picture.get_global_rect().size.is_equal_approx(icon_size) and picture.get_global_transform_with_canvas().get_scale().is_equal_approx(Vector2.ONE), "C7 gallery draws every icon at exactly 64px")
+			check(Rect2(Vector2.ZERO,available_size).encloses(picture.get_global_rect()), "C7 complete icon stays inside its gallery viewport")
 	await capture("catalog-icons-64px-page-%d-%d" % [page_number,root.size.x])
 	window.queue_free()
 	if fixture != null:

@@ -3,6 +3,7 @@ signal input_overlay_changed
 ## This screen consumes only the committed public projection. It never reads
 ## the case definition, card order, answers, or the private world state.
 const UI = preload("res://scripts/ui/ui_kit.gd")
+const Units = preload("res://scripts/ui/ui_units.gd")
 const Nationality = preload("res://scripts/people/nationality.gd")
 const Materials = preload("res://scripts/ui/panel_materials.gd")
 const Icons = preload("res://scripts/ui/icon_policy.gd")
@@ -93,7 +94,7 @@ func _ready() -> void:
 	var heading_paper := _panel("CaseHeadingPaper",config.layout.heading_rect)
 	var heading_box := VBoxContainer.new()
 	heading_box.name = "CaseHeading"
-	heading_box.add_theme_constant_override("separation",0)
+	Units.constant(heading_box,"separation",0)
 	_fill(heading_paper,heading_box,int(config.layout.slot_padding))
 	heading = _label("",int(config.layout.title_font))
 	heading_box.add_child(heading)
@@ -102,11 +103,12 @@ func _ready() -> void:
 	speech_panel = _panel("CaseGuestReply",config.layout.speech_rect)
 	speech_label = UI.rich()
 	speech_label.name = "CasePublicReply"
-	speech_label.add_theme_font_size_override("normal_font_size",int(config.layout.body_font))
+	Units.font(speech_label,"normal_font_size",float(config.layout.body_font))
 	_fill(speech_panel,speech_label,int(config.layout.padding))
 	cards_row = HBoxContainer.new()
 	cards_row.name = "CaseCardRow"
-	cards_row.add_theme_constant_override("separation",int(config.layout.card_gap))
+	cards_row.set_meta("material_fixed_layout",true)
+	Units.constant(cards_row,"separation",config.layout.card_gap,0)
 	cards_row.minimum_size_changed.connect(_queue_table_layout)
 	canvas.add_child(cards_row)
 	_place(cards_row,config.layout.cards_rect)
@@ -119,19 +121,19 @@ func _ready() -> void:
 	question_buttons = GridContainer.new()
 	question_buttons.name = "CaseQuestions"
 	question_buttons.columns = int(config.layout.question_columns)
-	question_buttons.add_theme_constant_override("h_separation",int(config.layout.question_gap))
-	question_buttons.add_theme_constant_override("v_separation",int(config.layout.question_gap))
+	Units.constant(question_buttons,"h_separation",config.layout.question_gap,0)
+	Units.constant(question_buttons,"v_separation",config.layout.question_gap,1)
 	question_area.add_child(question_buttons)
 	question_buttons.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	question_buttons.offset_bottom = float(config.layout.question_height)
+	question_buttons.offset_bottom = Units.local(self,float(config.layout.question_height))
 	advice_buttons = _button_row("CaseAdvice")
 	question_area.add_child(advice_buttons)
 	advice_buttons.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	advice_buttons.offset_bottom = float(config.layout.question_height)
+	advice_buttons.offset_bottom = Units.local(self,float(config.layout.question_height))
 	utility_buttons = _button_row("CaseUtilities")
 	question_area.add_child(utility_buttons)
 	utility_buttons.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	utility_buttons.offset_top = -float(config.layout.card_name_height)
+	utility_buttons.offset_top = -Units.local(self,float(config.layout.card_name_height))
 	extra_button = _button(config.copy.extra_question,func():
 		_extra_open = not _extra_open
 		refresh())
@@ -153,14 +155,14 @@ func _ready() -> void:
 	paper.add_child(book_title)
 	_place(book_title,config.layout.board_title_rect)
 	slot_area = VBoxContainer.new()
-	slot_area.add_theme_constant_override("separation",int(config.layout.slot_gap))
+	Units.constant(slot_area,"separation",config.layout.slot_gap,1)
 	paper.add_child(slot_area)
 	_place(slot_area,config.layout.slots_rect)
 	for index: int in range(int(config.layout.slot_count)):
 		var slot := DeductionSlot.new()
 		slot.name = "CaseSlot_"+str(index)
 		slot.board = self
-		slot.custom_minimum_size.y = float(config.layout.slot_height)
+		Units.minimum(slot,Vector2(0,float(config.layout.slot_height)))
 		slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		slot.add_theme_stylebox_override("panel",_style("locked"))
 		slot_area.add_child(slot)
@@ -177,9 +179,16 @@ func _ready() -> void:
 	evidence_box = GridContainer.new()
 	evidence_box.columns = int(config.layout.evidence_columns)
 	evidence_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	evidence_box.add_theme_constant_override("h_separation",int(config.layout.evidence_gap))
-	evidence_box.add_theme_constant_override("v_separation",int(config.layout.evidence_gap))
-	evidence_scroll.add_child(evidence_box)
+	Units.constant(evidence_box,"h_separation",config.layout.evidence_gap,0)
+	Units.constant(evidence_box,"v_separation",config.layout.evidence_gap,1)
+	# Loose tags retain their small paper angle. Give their transformed edges
+	# room at the first/last scroll positions rather than clipping their text.
+	var evidence_margin := UI.margin(int(config.layout.padding))
+	evidence_margin.name = "CaseEvidencePagePadding"
+	evidence_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	evidence_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	evidence_scroll.add_child(evidence_margin)
+	evidence_margin.add_child(evidence_box)
 	reaction_panel = _panel("CaseReaction",config.layout.reaction_rect)
 	var reaction_box := VBoxContainer.new()
 	_fill(reaction_panel,reaction_box,int(config.layout.padding))
@@ -190,13 +199,13 @@ func _ready() -> void:
 	rating.add_child(reaction_title)
 	reaction_label = UI.rich()
 	reaction_label.name = "CaseReactionText"
-	reaction_label.add_theme_font_size_override("normal_font_size",int(config.layout.body_font))
+	Units.font(reaction_label,"normal_font_size",float(config.layout.body_font))
 	reaction_box.add_child(reaction_label)
 	end_button = _button(config.copy.end_visit,func(): await _submit("end_visit",{}))
 	end_button.name = "CaseEndVisit"
 	question_area.add_child(end_button)
 	end_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	end_button.offset_bottom = float(config.layout.question_height)
+	end_button.offset_bottom = Units.local(self,float(config.layout.question_height))
 	_build_short_drawer()
 	_setup_materials()
 	flow = Flow.new()
@@ -205,12 +214,16 @@ func _ready() -> void:
 	add_child(flow)
 	resized.connect(_layout)
 	get_tree().root.size_changed.connect(_on_client_resized)
+	if is_instance_valid(host):
+		for property: String in ["shell_header","shell_dock"]:
+			var chrome := host.get(property) as Control
+			if is_instance_valid(chrome): chrome.item_rect_changed.connect(_on_client_resized)
 	_layout()
 	refresh()
 
 func _place(node: Control, values: Array) -> void:
-	node.position = Vector2(values[0],values[1])
-	node.size = Vector2(values[2],values[3])
+	node.position = Units.vector(self,Vector2(values[0],values[1]))
+	node.size = Units.vector(self,Vector2(values[2],values[3]))
 
 func _fill(parent: Control, child: Control, padding: int) -> void:
 	var margin := UI.margin(padding)
@@ -250,24 +263,24 @@ func _image_icon(id: String, side: float, tint: Color) -> TextureRect:
 	symbol.texture = Icons.texture(id)
 	symbol.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	symbol.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	symbol.custom_minimum_size = Vector2.ONE*side
+	Units.minimum(symbol,Vector2.ONE*side)
 	symbol.modulate = tint
 	symbol.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return symbol
 
 func _button(text: String, callback: Callable) -> Button:
 	var button := UI.button(text,callback)
-	button.custom_minimum_size.y = float(config.layout.card_name_height)
+	Units.minimum(button,Vector2(0,float(config.layout.card_name_height)))
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	button.add_theme_font_size_override("font_size",int(config.layout.button_font))
+	Units.font(button,"font_size",float(config.layout.button_font))
 	return button
 
 func _button_row(node_name: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.name = node_name
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation",int(config.layout.question_gap))
+	Units.constant(row,"separation",config.layout.question_gap,0)
 	return row
 
 func _build_card(index: int) -> void:
@@ -275,7 +288,8 @@ func _build_card(index: int) -> void:
 		if button_card_revealed(index): show_card_zoom(index)
 		else: await _submit("case_flip_card",{"card_index":index}))
 	button.name = "CaseCard_"+str(index)
-	button.custom_minimum_size = Vector2(config.layout.card_width,config.layout.card_height)
+	button.set_meta("material_fixed_layout",true)
+	Units.minimum(button,Vector2(config.layout.card_width,config.layout.card_height))
 	button.tooltip_text = config.copy.card_tooltip
 	cards_row.add_child(button)
 	var art := TextureRect.new()
@@ -287,7 +301,7 @@ func _build_card(index: int) -> void:
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.add_child(art)
 	art.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	art.offset_bottom = float(config.layout.card_art_height)
+	art.offset_bottom = Units.local(self,float(config.layout.card_art_height))
 	var blank := Panel.new()
 	blank.name = "CardBlankFace"
 	blank.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -301,7 +315,7 @@ func _build_card(index: int) -> void:
 	ornament.add_child(_image_icon(config.copy.ornament,float(config.layout.ornament_font),Color(config.colors.ink)))
 	button.add_child(ornament)
 	ornament.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	ornament.offset_bottom = -float(config.layout.card_name_height)
+	ornament.offset_bottom = -Units.local(self,float(config.layout.card_name_height))
 	ornament.hide()
 	var name_label := _label("",int(config.layout.body_font))
 	name_label.name = "CardName"
@@ -312,8 +326,8 @@ func _build_card(index: int) -> void:
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.add_child(name_label)
 	name_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	name_label.offset_top = -float(config.layout.card_name_height)
-	name_label.offset_bottom = -float(config.layout.slot_padding)
+	name_label.offset_top = -Units.local(self,float(config.layout.card_name_height))
+	name_label.offset_bottom = -Units.local(self,float(config.layout.slot_padding))
 	var rank := _label("",int(config.layout.title_font))
 	rank.name = "CardRank"
 	rank.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -323,21 +337,19 @@ func _build_card(index: int) -> void:
 	strip.fit_content = false
 	strip.scroll_active = true
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	strip.add_theme_font_size_override("normal_font_size",int(config.flow.font_size))
+	Units.font(strip,"normal_font_size",float(config.flow.font_size))
 	button.add_child(strip)
 	strip.hide()
 	card_nodes.append(button)
 	Materials.apply_tarot_card(button,art,"case_card_"+str(index))
 
 func _layout() -> void:
-	if canvas == null or config.is_empty():
+	if not is_inside_tree() or is_queued_for_deletion() or canvas == null or config.is_empty():
 		return
-	var factor := minf(size.x/float(config.layout.base_width),size.y/float(config.layout.base_height))
-	# Hidden/newly attached controls can receive a zero-sized layout before the
-	# parent container sorts. Keep the previous invertible transform until then.
-	if factor <= 0.0: return
-	canvas.scale = Vector2.ONE*factor
-	canvas.position = (size-canvas.size*factor)/2.0
+	Units.ensure_tree(self)
+	canvas.position = Vector2.ZERO
+	canvas.size = size
+	_refresh_material_name()
 	_layout_short_drawer()
 	_queue_table_layout()
 	if is_instance_valid(flow): flow.layout()
@@ -352,66 +364,54 @@ func _layout_cards_on_table() -> void:
 		return
 	var metrics := ViewportMetrics.measure(self)
 	if not ViewportMetrics.valid(metrics): return
-	var height: float = maxf(float(config.card_view.minimum_height)*minf(1.0,metrics.visible_css.y/float(config.layout.base_height)),metrics.visible_css.y*float(config.card_view.height_ratio))
+	var height: float = maxf(Units.css(self,float(config.card_view.minimum_height)),metrics.visible_css.y*float(config.card_view.height_ratio))
 	var width: float = height*float(config.card_view.ratio)
-	var strip_height: float = float(config.flow.button_height) if metrics.short else float(config.card_view.strip_height)
-	var extra: float = float(config.layout.card_name_height)+strip_height
-	var row_size := Vector2(width*card_nodes.size()+float(config.layout.card_gap)*(card_nodes.size()-1),height+extra)
-	var bottom: float = metrics.visible_css.y-float(config.flow.bottom)
-	if is_instance_valid(host) and host.shell_dock != null: bottom = ViewportMetrics.css_rect(host.shell_dock,metrics).position.y-float(config.flow.gap)
-	ResponsiveLayout.apply(cards_row,ResponsiveLayout.fit_minimum(row_size,Rect2(Vector2(float(config.flow.gap),bottom-row_size.y),row_size),metrics))
-	var tools_size := Vector2(maxf(row_size.x,utility_buttons.get_combined_minimum_size().x),maxf(float(config.flow.button_height),utility_buttons.get_combined_minimum_size().y))
-	ResponsiveLayout.apply(utility_buttons,ResponsiveLayout.fit_minimum(tools_size,Rect2(Vector2(float(config.flow.gap),bottom-row_size.y-tools_size.y-float(config.flow.gap)),tools_size),metrics))
-	for button: Button in card_nodes:
-		button.custom_minimum_size = Vector2(width,height+extra)
-		button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		var art: TextureRect = button.get_node("CardArt")
-		art.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-		art.position = Vector2.ZERO
-		art.size = Vector2(width,height)
-		var blank: Control = button.get_node("CardBlankFace")
-		blank.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-		blank.position = Vector2.ZERO
-		blank.size = art.size
-		var name_text: Label = button.get_node("CardName")
-		name_text.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-		name_text.position = Vector2(0,height)
-		name_text.size = Vector2(width,float(config.layout.card_name_height))
-		var rank: Label = button.get_node("CardRank")
-		rank.position = Vector2(0,height*0.35)
-		rank.size = Vector2(width,height*0.3)
-		var strip: RichTextLabel = button.get_node("CardClueStrip")
-		strip.position = Vector2(0,height+float(config.layout.card_name_height))
-		strip.size = Vector2(width,strip_height)
+	var gap := Units.css(self,float(config.flow.gap))
+	var row_size := Vector2(width*float(config.card_view.strip_width_ratio)*card_nodes.size()+Units.css(self,float(config.layout.card_gap))*(card_nodes.size()-1),height+Units.css(self,float(config.layout.card_name_height)+float(config.card_view.strip_height)))
+	var bottom: float = metrics.visible_css.y-Units.css(self,float(config.flow.bottom))
+	if is_instance_valid(host) and host.shell_dock != null: bottom = ViewportMetrics.css_rect(host.shell_dock,metrics).position.y-gap
+	ResponsiveLayout.apply(cards_row,ResponsiveLayout.fit_minimum(row_size,Rect2(Vector2(gap,bottom-row_size.y),row_size),metrics))
+	var tools_minimum: Vector2 = utility_buttons.get_combined_minimum_size()*metrics.css_per_local_unit
+	var tools_size := Vector2(maxf(row_size.x,tools_minimum.x),maxf(Units.css(self,float(config.flow.button_height)),tools_minimum.y))
+	ResponsiveLayout.apply(utility_buttons,ResponsiveLayout.fit_minimum(tools_size,Rect2(Vector2(gap,bottom-row_size.y-tools_size.y-gap),tools_size),metrics))
+	layout_card_faces(width,height)
 	_layout_material_speech()
 
 func layout_card_faces(width: float, height: float) -> void:
-	var strip_width := width*float(config.card_view.strip_width_ratio)
-	var strip_height := float(config.card_view.strip_height)
+	var metrics := ViewportMetrics.measure(self)
+	if not ViewportMetrics.valid(metrics): return
+	var local_card: Vector2 = Vector2(width,height)/metrics.css_per_local_unit
+	var strip_width := local_card.x*float(config.card_view.strip_width_ratio)
+	var strip_height := Units.local(self,float(config.card_view.strip_height))
+	var name_height := Units.local(self,float(config.layout.card_name_height))
 	for button: Button in card_nodes:
-		button.custom_minimum_size = Vector2(strip_width,height+float(config.layout.card_name_height)+strip_height)
+		if button.has_meta(Units.MINIMUM_SOURCE): button.remove_meta(Units.MINIMUM_SOURCE)
 		button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		var art: TextureRect = button.get_node("CardArt")
 		art.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-		art.position = Vector2((strip_width-width)/2.0,0)
-		art.size = Vector2(width,height)
+		art.position = Vector2((strip_width-local_card.x)/2.0,0)
+		art.size = local_card
 		var blank: Control = button.get_node("CardBlankFace")
 		blank.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 		blank.position = art.position
 		blank.size = art.size
 		var name_text: Label = button.get_node("CardName")
 		name_text.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-		name_text.position = Vector2(0,height)
-		name_text.size = Vector2(strip_width,float(config.layout.card_name_height))
+		name_text.position = Vector2(0,local_card.y)
+		name_text.size = Vector2(strip_width,name_height)
 		var rank: Label = button.get_node("CardRank")
-		rank.position = Vector2(0,height*0.35)
-		rank.size = Vector2(strip_width,height*0.3)
+		rank.position = Vector2(0,local_card.y*0.35)
+		rank.size = Vector2(strip_width,local_card.y*0.3)
 		var strip: RichTextLabel = button.get_node("CardClueStrip")
-		strip.position = Vector2(0,height+float(config.layout.card_name_height))
+		strip.position = Vector2(0,local_card.y+name_height)
 		strip.size = Vector2(strip_width,strip_height)
 		strip.scroll_active = false
 		strip.clip_contents = true
 		strip.visible = button_card_revealed(int(button.get_index()))
+		# Expand the paper below the face to fit the public clue. The enclosing
+		# card row scrolls, so the clue needs neither its own input nor clipping.
+		if strip.visible: strip.size.y = maxf(strip_height,strip.get_content_height())
+		button.custom_minimum_size = Vector2(strip_width,strip.position.y+strip.size.y)
 
 func refresh() -> void:
 	if config.is_empty() or _pending:
@@ -512,8 +512,8 @@ func _refresh_questions() -> void:
 	if _method_open:
 		var tools: Array = public_view.get("method_tools",[])
 		question_buttons.visible = true
-		question_buttons.offset_top = -float(config.layout.card_height)-float(config.layout.question_gap)
-		question_buttons.offset_bottom = -float(config.layout.question_gap)
+		question_buttons.offset_top = -Units.local(self,float(config.layout.card_height)+float(config.layout.question_gap))
+		question_buttons.offset_bottom = -Units.local(self,float(config.layout.question_gap))
 		var tool_signature := JSON.stringify(tools)+"methods"
 		if tool_signature == _question_signature: return
 		_question_signature = tool_signature
@@ -522,7 +522,7 @@ func _refresh_questions() -> void:
 			var button := _button(str(tool.text),func(): await _submit(tool.action,tool.params))
 			button.name = "CaseMethod_"+str(question_buttons.get_child_count())
 			button.set_meta("available",true)
-			button.custom_minimum_size.y = float(config.layout.question_height)
+			Units.minimum(button,Vector2(0,float(config.layout.question_height)))
 			question_buttons.add_child(button)
 			Materials.apply_button(button,"paper_tag",button.name)
 		return
@@ -530,8 +530,8 @@ func _refresh_questions() -> void:
 	var blocked := not prelude.is_empty()
 	var rows: Array = prelude.get("options",[]) if blocked else (public_view.get("extra_questions",[]) if _extra_open else public_view.get("questions",[]))
 	question_buttons.visible = (blocked or public_view.get("phase") == "questions" or _extra_open) and not public_view.get("closed",false)
-	question_buttons.offset_top = -float(config.layout.card_height)-float(config.layout.question_gap) if _extra_open else 0.0
-	question_buttons.offset_bottom = -float(config.layout.question_gap) if _extra_open else float(config.layout.question_height)
+	question_buttons.offset_top = -Units.local(self,float(config.layout.card_height)+float(config.layout.question_gap)) if _extra_open else 0.0
+	question_buttons.offset_bottom = -Units.local(self,float(config.layout.question_gap)) if _extra_open else Units.local(self,float(config.layout.question_height))
 	var signature := JSON.stringify([rows,_extra_open,prelude.get("id","")])
 	if signature == _question_signature:
 		return
@@ -545,7 +545,7 @@ func _refresh_questions() -> void:
 		if blocked:
 			button.set_meta("choice_id",str(row.id))
 		button.set_meta("available",bool(row.get("enabled",true)))
-		button.custom_minimum_size.y = float(config.layout.question_height)
+		Units.minimum(button,Vector2(0,float(config.layout.question_height)))
 		button.tooltip_text = str(row.get("reason",""))
 		question_buttons.add_child(button)
 		Materials.apply_button(button,"paper_tag","case_question_"+str(row.id))
@@ -582,7 +582,7 @@ func _refresh_slots() -> void:
 		Materials.apply_panel(slot,"plain")
 		var column := VBoxContainer.new()
 		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		column.add_theme_constant_override("separation",int(config.layout.slot_gap))
+		Units.constant(column,"separation",config.layout.slot_gap,1)
 		slot.add_child(column)
 		var header := HBoxContainer.new()
 		header.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -607,14 +607,14 @@ func _refresh_slots() -> void:
 			answers.name = "CaseAnswerRow"
 			answers.columns = 1
 			answers.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			answers.add_theme_constant_override("h_separation",int(config.layout.question_gap))
-			answers.add_theme_constant_override("v_separation",int(config.layout.question_gap))
+			Units.constant(answers,"h_separation",config.layout.question_gap,0)
+			Units.constant(answers,"v_separation",config.layout.question_gap,1)
 			answers.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			column.add_child(answers)
 			for answer: Dictionary in row.get("candidates",[]):
 				var button := _button(str(answer.text),func(): await _activate_candidate(str(row.id),str(answer.id)))
 				button.name = "CaseAnswer_"+str(answers.get_child_count())
-				button.add_theme_font_size_override("font_size",int(config.layout.answer_font))
+				Units.font(button,"font_size",float(config.layout.answer_font))
 				button.mouse_filter = Control.MOUSE_FILTER_PASS
 				button.set_meta("available",bool(answer.get("enabled",true)) and not public_view.get("closed",false) and _blocking_prelude().is_empty())
 				answers.add_child(button)
@@ -633,9 +633,10 @@ func _refresh_slots() -> void:
 					# Adopt the single material-owned stamp; keep the historical lookup API.
 					stamp.name = "CaseWaxSeal"
 					stamp.tooltip_text = config.copy.sealed
+					var stamp_margin_design: float = stamp.size.x/Units.vector(self,Vector2.ONE).x+float(config.flow.gap)
 					for state: String in ["normal","hover","pressed","disabled"]:
 						var safe_style := button.get_theme_stylebox(state)
-						if safe_style != null: safe_style.content_margin_right = maxf(safe_style.content_margin_right,stamp.size.x+float(config.flow.gap))
+						if safe_style != null: safe_style.content_margin_right = maxf(safe_style.content_margin_right,stamp_margin_design)
 		if row.get("attached_ids",[]).is_empty(): _make_empty_drop_outline(slot)
 	_queue_material_pages()
 
@@ -660,8 +661,8 @@ func _refresh_evidence() -> void:
 		token.text = source+" · "+str(row.text)
 		token.tooltip_text = token.text
 		token.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		token.add_theme_font_size_override("font_size",int(config.layout.small_font))
-		token.custom_minimum_size.y = float(config.layout.evidence_height)
+		Units.font(token,"font_size",float(config.layout.small_font))
+		Units.minimum(token,Vector2(0,float(config.layout.evidence_height)))
 		token.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		token.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		token.set_meta("available",public_view.get("phase") == "deduction" and not public_view.get("closed",false))
@@ -772,25 +773,34 @@ func _animate_saved_flip(target: Control) -> void:
 	_pending = true
 	_set_busy(true)
 	if is_instance_valid(flow): flow.refresh()
-	target.pivot_offset = target.size/2.0
+	var art: Control = target.get_node_or_null("CardArt")
+	if art == null:
+		_pending = false
+		refresh()
+		return
+	art.pivot_offset = art.size/2.0
 	var half: float = float(config.layout.flip_seconds)*0.5
 	var shrink := create_tween()
-	shrink.tween_property(target,"scale:x",0.0,half)
+	shrink.tween_property(art,"scale:x",0.0,half)
 	await shrink.finished
 	if not is_inside_tree(): return
 	_pending = false
 	refresh()
+	for child_name: String in ["CardName","CardRank","CardClueStrip"]:
+		target.get_node(child_name).modulate.a = 0.0
 	_pending = true
 	_set_busy(true)
 	if is_instance_valid(flow): flow.refresh()
-	var expand := create_tween()
-	expand.tween_property(target,"scale:x",1.0,half)
+	var expand := create_tween().set_parallel(true)
+	expand.tween_property(art,"scale:x",1.0,half)
+	for child_name: String in ["CardName","CardRank","CardClueStrip"]:
+		expand.tween_property(target.get_node(child_name),"modulate:a",1.0,half)
 	await expand.finished
 	_pending = false
 	refresh()
 	var strip: Control = target.get_node("CardClueStrip")
 	var origin := strip.position
-	strip.position.y -= float(config.card_view.strip_slide)
+	strip.position.y -= Units.local(self,float(config.card_view.strip_slide))
 	create_tween().tween_property(strip,"position",origin,float(config.card_view.strip_seconds))
 
 func _fly_material(origin: Vector2, target: Control, text: String) -> void:
@@ -801,13 +811,15 @@ func _fly_material(origin: Vector2, target: Control, text: String) -> void:
 	paper_token.name = "CaseSavedMaterialFlight"
 	paper_token.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	Materials.apply_panel(paper_token,"smalltag","neutral")
-	paper_token.size = Vector2(config.layout.fly_width,config.layout.fly_height)
+	paper_token.set_meta("material_fixed_layout",true)
 	canvas.add_child(paper_token)
+	paper_token.size = Units.vector(self,Vector2(config.layout.fly_width,config.layout.fly_height))
 	paper_token.position = origin-paper_token.size/2.0
 	var label := _label(text,int(config.layout.small_font))
 	label.clip_text = false
 	paper_token.add_child(label)
-	label.custom_minimum_size.x = float(config.layout.fly_width)
+	Units.minimum(label,Vector2(float(config.layout.fly_width),0))
+	Units.ensure_tree(paper_token)
 	var destination: Vector2 = canvas.get_global_transform().affine_inverse()*target.get_global_rect().get_center()-paper_token.size/2.0
 	var tween := create_tween()
 	tween.tween_property(paper_token,"position",destination,float(config.layout.feedback_seconds)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -822,9 +834,11 @@ func _feedback(sound: String, target: Control, success: bool, action: String = "
 	if success and action not in ["case_flip_card","case_attach_evidence","case_choose_answer"]: return
 	var duration := float(config.layout.feedback_seconds)
 	if success and action == "case_flip_card":
-		target.pivot_offset = target.size/2.0
-		target.scale.x = 0.0
-		create_tween().tween_property(target,"scale:x",1.0,float(config.layout.flip_seconds)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		var art: Control = target.get_node_or_null("CardArt")
+		if art != null:
+			art.pivot_offset = art.size/2.0
+			art.scale.x = 0.0
+			create_tween().tween_property(art,"scale:x",1.0,float(config.layout.flip_seconds)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	elif success and action == "case_choose_answer":
 		var seal: Control = target.find_child("CaseWaxSeal",true,false)
 		if seal != null:
@@ -833,8 +847,8 @@ func _feedback(sound: String, target: Control, success: bool, action: String = "
 	elif not success:
 		var origin := target.position
 		var tween := create_tween()
-		tween.tween_property(target,"position:x",origin.x+float(config.layout.reject_offset),duration/3.0)
-		tween.tween_property(target,"position:x",origin.x-float(config.layout.reject_offset),duration/3.0)
+		tween.tween_property(target,"position:x",origin.x+Units.local(self,float(config.layout.reject_offset)),duration/3.0)
+		tween.tween_property(target,"position:x",origin.x-Units.local(self,float(config.layout.reject_offset)),duration/3.0)
 		tween.tween_property(target,"position",origin,duration/3.0)
 
 func _build_short_drawer() -> void:
@@ -857,7 +871,7 @@ func _build_short_drawer() -> void:
 	drawer_toggle.hide()
 
 func _layout_short_drawer() -> void:
-	if responsive_config.is_empty() or not is_instance_valid(drawer_toggle): return
+	if not is_inside_tree() or is_queued_for_deletion() or responsive_config.is_empty() or not is_instance_valid(drawer_toggle): return
 	if is_instance_valid(flow):
 		drawer_toggle.text = str(responsive_config.copy.case_close if drawer_open else responsive_config.copy.case_open)
 		flow.refresh()
@@ -869,12 +883,12 @@ func _layout_short_drawer() -> void:
 	if material.is_empty():
 		_layout_legacy_paper(metrics)
 		return
-	var margin: float = float(responsive_config.safe_margin)
-	var width: float = minf(float(material.layout.book_preferred_width),float(metrics.visible_css.x)-margin*2.0)
-	var height: float = float(metrics.visible_css.y) if metrics.short else minf(float(material.layout.book_preferred_height),float(metrics.visible_css.y)-margin*2.0)
+	var margin: float = Units.css(self,float(responsive_config.safe_margin))
+	var width: float = minf(Units.css(self,float(material.layout.book_preferred_width)),float(metrics.visible_css.x)-margin*2.0)
+	var height: float = float(metrics.visible_css.y) if metrics.short else minf(Units.css(self,float(material.layout.book_preferred_height)),float(metrics.visible_css.y)-margin*2.0)
 	var top: float = 0.0 if metrics.short else (float(metrics.visible_css.y)-height)*0.5
 	var available := Rect2(Vector2(float(metrics.visible_css.x)-width-(0.0 if metrics.short else margin),top),Vector2(width,height))
-	var minimum := Vector2(material.layout.book_minimum_size[0],material.layout.book_minimum_size[1])
+	var minimum := Units.css_vector(self,Vector2(material.layout.book_minimum_size[0],material.layout.book_minimum_size[1]))
 	ResponsiveLayout.apply(paper,ResponsiveLayout.fit_minimum(minimum,available,metrics,Vector2(0.5,0.5),true))
 	paper.set_meta("material_fixed_layout",bool(metrics.short))
 	paper.z_index = int(responsive_config.overlay_z)+1
@@ -883,9 +897,9 @@ func _layout_short_drawer() -> void:
 	drawer_backdrop.z_index = int(responsive_config.overlay_z)
 	drawer_backdrop.visible = drawer_open
 	drawer_toggle.text = str(responsive_config.copy.case_close if drawer_open else responsive_config.copy.case_open)
-	var toggle_size := Vector2(responsive_config.toggle_size[0],responsive_config.toggle_size[1]).max(drawer_toggle.get_combined_minimum_size())
+	var toggle_size := Units.css_vector(self,Vector2(responsive_config.toggle_size[0],responsive_config.toggle_size[1])).max(drawer_toggle.get_combined_minimum_size()*metrics.css_per_local_unit)
 	var left: float = available.position.x-toggle_size.x if drawer_open else float(metrics.visible_css.x)-toggle_size.x
-	var toggle_top: float = maxf(float(responsive_config.toggle_top),top) if drawer_open else float(responsive_config.toggle_top)
+	var toggle_top: float = maxf(Units.css(self,float(responsive_config.toggle_top)),top) if drawer_open else Units.css(self,float(responsive_config.toggle_top))
 	ResponsiveLayout.apply(drawer_toggle,ResponsiveLayout.fit_minimum(toggle_size,Rect2(Vector2(maxf(0,left),toggle_top),toggle_size),metrics))
 	drawer_toggle.z_index = int(responsive_config.overlay_z)+2
 	drawer_toggle.show()
@@ -927,8 +941,8 @@ func _layout_legacy_paper(metrics: Dictionary) -> void:
 		paper.visible = true
 		_place(paper,config.layout.board_rect)
 		return
-	var available: Rect2 = ResponsiveLayout.drawer_box(metrics,float(responsive_config.case_drawer_width))
-	var minimum := Vector2(config.layout.board_rect[2],config.layout.board_rect[3]).max(paper.get_combined_minimum_size())
+	var available: Rect2 = ResponsiveLayout.drawer_box(metrics,Units.css(self,float(responsive_config.case_drawer_width)))
+	var minimum := Units.css_vector(self,Vector2(config.layout.board_rect[2],config.layout.board_rect[3])).max(paper.get_combined_minimum_size()*metrics.css_per_local_unit)
 	ResponsiveLayout.apply(paper,ResponsiveLayout.fit_minimum(minimum,available,metrics,Vector2(0.5,0.5),true))
 	paper.z_index = int(responsive_config.overlay_z)+1
 	paper.visible = drawer_open
@@ -936,9 +950,9 @@ func _layout_legacy_paper(metrics: Dictionary) -> void:
 	drawer_backdrop.z_index = int(responsive_config.overlay_z)
 	drawer_backdrop.visible = drawer_open
 	drawer_toggle.text = str(responsive_config.copy.case_close if drawer_open else responsive_config.copy.case_open)
-	var toggle_size := Vector2(responsive_config.toggle_size[0],responsive_config.toggle_size[1]).max(drawer_toggle.get_combined_minimum_size())
+	var toggle_size := Units.css_vector(self,Vector2(responsive_config.toggle_size[0],responsive_config.toggle_size[1])).max(drawer_toggle.get_combined_minimum_size()*metrics.css_per_local_unit)
 	var left: float = available.position.x-toggle_size.x if drawer_open else float(metrics.visible_css.x)-toggle_size.x
-	ResponsiveLayout.apply(drawer_toggle,ResponsiveLayout.fit_minimum(toggle_size,Rect2(Vector2(maxf(0,left),float(responsive_config.toggle_top)),toggle_size),metrics))
+	ResponsiveLayout.apply(drawer_toggle,ResponsiveLayout.fit_minimum(toggle_size,Rect2(Vector2(maxf(0,left),Units.css(self,float(responsive_config.toggle_top))),toggle_size),metrics))
 	drawer_toggle.z_index = int(responsive_config.overlay_z)+2
 	drawer_toggle.show()
 
@@ -954,7 +968,7 @@ func _setup_materials() -> void:
 	heading_vine.name = "CaseHeadingVine"
 	heading_paper.add_child(heading_vine)
 	heading_vine.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	if not material.is_empty(): heading_vine.offset_top = -float(material.layout.divider_height)
+	if not material.is_empty(): heading_vine.offset_top = -Units.local(self,float(material.layout.divider_height))
 	var old_parent: Node = slot_area.get_parent()
 	old_parent.remove_child(slot_area)
 	book_slot_scroll = ScrollContainer.new()
@@ -1003,18 +1017,19 @@ func _setup_materials() -> void:
 func _refresh_material_name() -> void:
 	if not is_instance_valid(speech_nameplate): return
 	var guest: Dictionary = public_view.get("guest",GameState.divination_view().get("guest",{}))
-	var padding: float = float(config.layout.padding)
+	var padding: float = Units.local(self,float(config.layout.padding))
 	for pair: Array in [[speech_nameplate,speech_name,speech_panel],[reaction_nameplate,reaction_name,reaction_panel]]:
 		var nameplate: Control = pair[0]
 		var label: Label = pair[1]
 		var parent: Control = pair[2]
 		label.text = str(guest.get("name",""))
+		Units.font(label,"font_size",float(config.layout.body_font))
 		label.position = Vector2(padding,padding*0.5)
 		label.size = label.get_combined_minimum_size()
 		nameplate.size = label.size+Vector2(padding*2.0,padding)
 		nameplate.position = Vector2(padding,-nameplate.size.y*0.5)
 		for child: Node in parent.get_children():
-			if child is MarginContainer: child.add_theme_constant_override("margin_top",int(padding+nameplate.size.y*0.5))
+			if child is MarginContainer: Units.constant(child,"margin_top",(padding+nameplate.size.y*0.5)/Units.local(self,1.0))
 	_layout_material_speech.call_deferred()
 
 func _layout_material_speech() -> void:
@@ -1025,12 +1040,12 @@ func _layout_material_speech() -> void:
 	var metrics: Dictionary = ViewportMetrics.measure(self)
 	if not ViewportMetrics.valid(metrics): return
 	var client: Vector2 = metrics.visible_css
-	var margin: float = float(responsive_config.safe_margin)
-	var minimum := Vector2(config.layout.speech_rect[2],config.layout.speech_rect[3])
+	var margin: float = Units.css(self,float(responsive_config.safe_margin))
+	var minimum := Units.css_vector(self,Vector2(config.layout.speech_rect[2],config.layout.speech_rect[3]))
 	var parent: Node = get_parent()
 	if parent != null:
 		var conversation: Variant = parent.get("dialogue_panel")
-		if conversation is Control: minimum = minimum.max(conversation.get_combined_minimum_size())
+		if conversation is Control: minimum = minimum.max(conversation.get_combined_minimum_size()*metrics.css_per_local_unit)
 	var cards: Rect2 = ViewportMetrics.css_rect(cards_row,metrics)
 	var right_space: float = client.x-margin-maxf(margin,cards.end.x+margin)
 	var width: float = minf(minimum.x,right_space)
@@ -1044,7 +1059,7 @@ func _layout_material_speech() -> void:
 	var toggle_bottom: float = header_bottom
 	if is_instance_valid(drawer_toggle) and drawer_toggle.is_visible_in_tree() and not drawer_open:
 		toggle_bottom = maxf(toggle_bottom,ViewportMetrics.css_rect(drawer_toggle,metrics).end.y)
-	var nameplate_half: float = speech_nameplate.size.y*0.5 if is_instance_valid(speech_nameplate) else 0.0
+	var nameplate_half: float = speech_nameplate.size.y*metrics.css_per_local_unit.y*0.5 if is_instance_valid(speech_nameplate) else 0.0
 	var top: float = maxf(header_bottom,toggle_bottom)+margin+nameplate_half
 	var height: float = minf(minf(minimum.y,client.y*float(responsive_config.dialogue_max_ratio)),bottom-top)
 	if width <= 0 or height <= 0: return
@@ -1054,7 +1069,7 @@ func _layout_material_speech() -> void:
 	ResponsiveLayout.apply(reaction_panel,layout)
 	var effective: Vector2 = speech_panel.get_global_transform_with_canvas().get_scale()*metrics.css_per_local_unit
 	speech_panel.set_meta("material_effective_css_scale",effective)
-	speech_panel.set_meta("material_effective_font_sizes",{"body":float(config.layout.body_font)*effective.y,"name":float(config.layout.body_font)*effective.y})
+	speech_panel.set_meta("material_effective_font_sizes",{"body":speech_label.get_theme_font_size("normal_font_size")*effective.y,"name":speech_name.get_theme_font_size("font_size")*effective.y})
 
 func _queue_material_pages() -> void:
 	_layout_material_pages.call_deferred()
@@ -1062,13 +1077,13 @@ func _queue_material_pages() -> void:
 func _layout_material_pages() -> void:
 	if not is_instance_valid(paper) or not is_instance_valid(book_slot_scroll): return
 	var material: Dictionary = Materials.load_config()
-	var guides: Array = Materials.content_rects(paper.size,"notebook")
+	var guides: Array = Materials.content_rects(paper.size,"notebook",Units.vector(self,Vector2.ONE))
 	if material.is_empty() or guides.size() != 2: return
 	var left: Rect2 = guides[0]
 	var right: Rect2 = guides[1]
-	var divider_height: float = float(material.layout.divider_height)
-	var gap: float = float(material.layout.divider_gap)
-	var title_height: float = float(config.layout.board_title_rect[3])
+	var divider_height: float = Units.local(self,float(material.layout.divider_height))
+	var gap: float = Units.local(self,float(material.layout.divider_gap))
+	var title_height: float = Units.local(self,float(config.layout.board_title_rect[3]))
 	book_title.position = left.position
 	book_title.size = Vector2(left.size.x,title_height)
 	book_left_vine.position = left.position+Vector2(0,title_height)
@@ -1078,7 +1093,7 @@ func _layout_material_pages() -> void:
 	book_slot_scroll.clip_contents = true
 	slot_area.custom_minimum_size.x = 0
 	slot_area.size.x = left.size.x
-	var evidence_heading_height: float = float(config.layout.evidence_title_rect[3])*2.0
+	var evidence_heading_height: float = Units.local(self,float(config.layout.evidence_title_rect[3]))*2.0
 	evidence_title.position = right.position
 	evidence_title.size = Vector2(right.size.x,evidence_heading_height)
 	book_right_vine.position = right.position+Vector2(0,evidence_heading_height)
@@ -1099,7 +1114,7 @@ func _layout_material_pages() -> void:
 	if ViewportMetrics.valid(metrics):
 		var effective: Vector2 = paper.get_global_transform_with_canvas().get_scale()*metrics.css_per_local_unit
 		paper.set_meta("material_effective_css_scale",effective)
-		paper.set_meta("material_effective_font_sizes",{"body":float(config.layout.body_font)*effective.y,"answer":float(config.layout.answer_font)*effective.y,"small":float(config.layout.small_font)*effective.y})
+		paper.set_meta("material_effective_font_sizes",{"body":roundi(Units.local(self,float(config.layout.body_font)))*effective.y,"answer":roundi(Units.local(self,float(config.layout.answer_font)))*effective.y,"small":roundi(Units.local(self,float(config.layout.small_font)))*effective.y})
 		paper.set_meta("material_content_rects",guides)
 
 func _make_empty_drop_outline(slot: Control) -> void:
@@ -1113,9 +1128,9 @@ func _make_empty_drop_outline(slot: Control) -> void:
 	outline.draw.connect(func():
 		var line: Dictionary = material.empty_slot
 		var color := Color(line.color)
-		var width: float = float(line.width)
-		var dash: float = float(line.dash)
-		var gap: float = float(line.gap)
+		var width: float = Units.local(self,float(line.width))
+		var dash: float = Units.local(self,float(line.dash))
+		var gap: float = Units.local(self,float(line.gap))
 		var size: Vector2 = outline.size-Vector2.ONE*width
 		var origin := Vector2.ONE*width*0.5
 		var corners: Array[Vector2] = [origin,origin+Vector2(size.x,0),origin+size,origin+Vector2(0,size.y)]

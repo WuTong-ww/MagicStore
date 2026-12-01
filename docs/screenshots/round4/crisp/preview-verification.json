@@ -1,0 +1,84 @@
+{
+  "preview": "https://wutong-ww.github.io/MagicStore/preview/",
+  "deploy_workflow": "https://github.com/WuTong-ww/MagicStore/actions/runs/46470507860",
+  "build": {
+    "commit": "3108b4c37ccfe3e754731558eae3f858b3796289",
+    "variant": "preview",
+    "source_dirty": false,
+    "engine": "4.6.3.stable.official.7d41c59c4",
+    "music_included": true,
+    "pck": {
+      "path": "index.pck",
+      "bytes": 91070292,
+      "sha256": "8e84a3ec262012fc81cdeaa3b30772ed267e267ba39e1593cf30cc9e800b36b0"
+    }
+  },
+  "chrome_window_states": {
+    "before": {
+      "left": 10,
+      "top": 10,
+      "width": 1280,
+      "height": 720,
+      "windowState": "normal"
+    },
+    "after": {
+      "left": 0,
+      "top": 0,
+      "width": 800,
+      "height": 600,
+      "windowState": "fullscreen"
+    }
+  },
+  "script_exceptions": 0,
+  "console_errors": [],
+  "captures": [
+    {
+      "mode": "windowed",
+      "screenshot": ".tools/crisp/browser-published-1796058933311/published-window-1024x528-dpr1p5.png",
+      "physical_size": [
+        1536,
+        792
+      ],
+      "sha256": "12f8c4d6be43ed2ad779363a55bba6cbf2563e03a083dd86d82027839df6e217",
+      "metrics": {
+        "loading": false,
+        "retryVisible": false,
+        "width": 1024,
+        "height": 528,
+        "dpr": 1.5,
+        "backing": [
+          1536,
+          792
+        ],
+        "canvas": [
+          1024,
+          528
+        ],
+        "fullscreen": false
+      }
+    },
+    {
+      "mode": "fullscreen",
+      "screenshot": ".tools/crisp/browser-published-1796058933311/published-browser-fullscreen-1280x720-dpr1p5.png",
+      "physical_size": [
+        1920,
+        1080
+      ],
+      "sha256": "26c5d1858f07d44195671fd20598a4e1428ffcbaaa02f62a3ace3241e685001b",
+      "metrics": {
+        "loading": false,
+        "width": 1280,
+        "height": 720,
+        "dpr": 1.5,
+        "canvas": [
+          1920,
+          1080
+        ],
+        "canvas_css": [
+          1280,
+          720
+        ]
+      }
+    }
+  ]
+}

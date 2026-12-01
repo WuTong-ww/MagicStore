@@ -14,7 +14,9 @@ func check(ok: bool, label: String) -> void:
 func hash_image(image: Image) -> String:
 	var h := HashingContext.new()
 	h.start(HashingContext.HASH_SHA256)
-	h.update(image.get_data())
+	var base := image.duplicate() as Image
+	base.clear_mipmaps()
+	h.update(base.get_data())
 	return h.finish().hex_encode()
 
 func _initialize() -> void:

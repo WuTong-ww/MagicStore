@@ -1,4 +1,5 @@
 extends VBoxContainer
+const Units = preload("res://scripts/ui/ui_units.gd")
 ## Renders only the already-stripped public past-line projection.
 
 const UI = preload("res://scripts/ui/ui_kit.gd")
@@ -41,7 +42,7 @@ func render(public_model: Dictionary, can_act: bool = false) -> void:
 		add_child(_label(copy.observed,true))
 		for fragment: Dictionary in model.fragments:
 			var record := VBoxContainer.new()
-			record.add_theme_constant_override("separation",int(layout.node_gap))
+			Units.constant(record,"separation",int(layout.node_gap))
 			record.add_child(_label(fragment.title,true))
 			record.add_child(_label(fragment.text))
 			add_child(record)
@@ -68,7 +69,7 @@ func _era(row: Dictionary) -> void:
 	var margin := UI.margin(int(layout.panel_margin))
 	panel.add_child(margin)
 	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation",int(layout.node_gap))
+	Units.constant(content,"separation",int(layout.node_gap))
 	margin.add_child(content)
 	content.add_child(_label(row.title,true))
 	if row.get("known",false):
@@ -83,8 +84,8 @@ func _era(row: Dictionary) -> void:
 		panel.custom_minimum_size.y = float(layout.unknown_min_height)
 		panel.self_modulate.a = float(layout.fog_opacity)
 	var identities := HFlowContainer.new()
-	identities.add_theme_constant_override("h_separation",int(layout.node_gap))
-	identities.add_theme_constant_override("v_separation",int(layout.node_gap))
+	Units.constant(identities,"h_separation",int(layout.node_gap))
+	Units.constant(identities,"v_separation",int(layout.node_gap))
 	content.add_child(identities)
 	for identity: Dictionary in row.get("nodes",[]):
 		var text: String = identity.label
@@ -96,7 +97,7 @@ func _era(row: Dictionary) -> void:
 
 func _interpretation(record: Dictionary) -> void:
 	var section := VBoxContainer.new()
-	section.add_theme_constant_override("separation",int(layout.node_gap))
+	Units.constant(section,"separation",int(layout.node_gap))
 	section.add_child(_label(str(copy.get(record.status,copy.unverified))))
 	section.add_child(_label(record.player_text))
 	add_child(section)
@@ -108,7 +109,7 @@ func _interpretation(record: Dictionary) -> void:
 		)
 		button.name = "PastLineVerify_"+id
 		button.disabled = not actionable
-		button.add_theme_font_size_override("font_size",int(layout.font_size))
+		Units.font(button,"font_size",int(layout.font_size))
 		section.add_child(button)
 
 func _entry() -> void:
@@ -117,7 +118,7 @@ func _entry() -> void:
 	choice.name = "PastLineInterpretationChoice"
 	choice.fit_to_longest_item = false
 	choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	choice.add_theme_font_size_override("font_size",int(layout.font_size))
+	Units.font(choice,"font_size",int(layout.font_size))
 	for option: Dictionary in model.options:
 		choice.add_item(option.label)
 	choice.disabled = not actionable
@@ -128,11 +129,11 @@ func _entry() -> void:
 	input.placeholder_text = copy.invalid_interpretation
 	input.editable = actionable
 	input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	input.add_theme_font_size_override("font_size",int(layout.font_size))
+	Units.font(input,"font_size",int(layout.font_size))
 	add_child(input)
 	submit = UI.button(copy.options_heading,_submit)
 	submit.name = "PastLineInterpretationSubmit"
-	submit.add_theme_font_size_override("font_size",int(layout.font_size))
+	Units.font(submit,"font_size",int(layout.font_size))
 	add_child(submit)
 	choice.item_selected.connect(func(_index: int) -> void: _sync_submit())
 	input.text_changed.connect(func(_text: String) -> void: _sync_submit())

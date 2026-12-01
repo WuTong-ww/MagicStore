@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "top_height": 88,
-  "dock_height": 64,
+  "top_height": 64,
+  "dock_height": 48,
   "drawer_width": 420,
   "drawer_seconds": 0.18,
   "screen_minimum": [

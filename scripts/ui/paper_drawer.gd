@@ -1,5 +1,6 @@
 class_name PaperDrawer
 extends Control
+const Units = preload("res://scripts/ui/ui_units.gd")
 signal input_overlay_changed
 ## Reversible presentation only. Never writes gameplay state.
 const UI = preload("res://scripts/ui/ui_kit.gd")
@@ -14,6 +15,7 @@ class ClothBookmarkStyle extends StyleBox:
 	## Woven decoration only. The Button owns its text, focus and pointer target.
 	var settings: Dictionary = {}
 	var phase := "normal"
+	var unit_scale := Vector2.ONE
 	func configure(value: Dictionary, state: String) -> void:
 		settings = value
 		phase = state
@@ -22,6 +24,10 @@ class ClothBookmarkStyle extends StyleBox:
 		content_margin_top = float(settings.padding[1])
 		content_margin_bottom = float(settings.padding[1])
 	func _draw(item: RID, rect: Rect2) -> void:
+		RenderingServer.canvas_item_add_set_transform(item,Transform2D(0.0,unit_scale,0.0,Vector2.ZERO))
+		_draw_design(item,Rect2(rect.position/unit_scale,rect.size/unit_scale))
+		RenderingServer.canvas_item_add_set_transform(item,Transform2D.IDENTITY)
+	func _draw_design(item: RID, rect: Rect2) -> void:
 		if settings.is_empty(): return
 		var outline := PackedVector2Array()
 		for point: Array in settings.outline:
@@ -132,7 +138,7 @@ func _ready() -> void:
 	bookmark.name = "DrawerBookmark"
 	bookmark.tooltip_text = str(config.drawer_bookmark.tooltip)
 	bookmark.custom_minimum_size = Vector2(config.drawer_bookmark.size[0],config.drawer_bookmark.size[1])
-	bookmark.add_theme_font_size_override("font_size",int(config.drawer_bookmark.font_size))
+	Units.font(bookmark,"font_size",int(config.drawer_bookmark.font_size))
 	bookmark.set_meta("material_fixed_layout",true)
 	bookmark.set_meta("material_role","cloth_bookmark")
 	for state: String in ["normal","hover","pressed","disabled","focus"]:
@@ -245,7 +251,8 @@ func balance_content_pages() -> void:
 				split = index+1
 	for index: int in range(split,rows.size()): rows[index].reparent(right_content,false)
 	if content.has_theme_constant_override("separation"):
-		right_content.add_theme_constant_override("separation",content.get_theme_constant("separation"))
+		var source: Dictionary = content.get_meta(Units.CONSTANT_SOURCES,{}).get("separation",{})
+		if not source.is_empty(): Units.constant(right_content,"separation",float(source.value),int(source.axis))
 	panel.set_meta("material_content_order",rows.map(func(child: Node) -> String: return str(child.name)))
 	panel.set_meta("material_content_split",split)
 	_layout.call_deferred()
@@ -271,49 +278,51 @@ func set_expanded(value: bool, animate: bool = true) -> void:
 	slide.finished.connect(func(): panel.visible = expanded)
 
 func _layout() -> void:
-	if not is_instance_valid(panel) or config.is_empty():
-		return
-	var metrics: Dictionary = ViewportMetrics.measure(self)
+	if not is_instance_valid(panel) or config.is_empty(): return
+	var metrics := ViewportMetrics.measure(self)
 	if responsive_config.is_empty() or not ViewportMetrics.valid(metrics): return
 	if slide != null and slide.is_running(): slide.kill()
-	var material: Dictionary = Materials.load_config()
+	Units.ensure_tree(self)
+	var material := Materials.load_config()
 	var client: Vector2 = metrics.visible_css
-	var margin: float = float(responsive_config.safe_margin)
-	var minimum: Vector2 = NotebookPages.minimum_book_size()
-	var preferred: Vector2 = NotebookPages.preferred_book_size()
+	var margin := Units.css(self,float(responsive_config.safe_margin))
+	var preferred := Units.css_vector(self,NotebookPages.preferred_book_size())
+	var header := Units.css(self,float(config.top_height))
+	var dock := Units.css(self,float(config.dock_height))
+	var notice_height := 0.0
+	var main := get_tree().root.get_node_or_null("Main")
+	if is_instance_valid(main):
+		if is_instance_valid(main.shell_header): header = ViewportMetrics.css_rect(main.shell_header,metrics).end.y
+		if is_instance_valid(main.shell_dock): dock = client.y-ViewportMetrics.css_rect(main.shell_dock,metrics).position.y
+		notice_height = main.notice_band_height()
 	if material.is_empty():
-		minimum = Vector2(responsive_config.drawer_minimum[0],responsive_config.drawer_minimum[1])
-		preferred = Vector2(config.drawer_width,client.y)
+		preferred = Vector2(Units.css(self,float(config.drawer_width)),client.y)
 		begin_content_update()
 		notebook_pages.right_scroll.hide()
-	else:
-		notebook_pages.right_scroll.show()
-		notebook_pages.custom_minimum_size = Vector2.ZERO
-	var width: float = minf(preferred.x,client.x-margin*2.0)
-	var safe_height: float = maxf(1.0,client.y-float(config.top_height)-float(config.dock_height)-float(config.feedback.reserved_height)-margin*2.0)
-	var height: float = minf(preferred.y,safe_height)
-	var top: float = float(config.top_height)+margin+float(config.feedback.reserved_height)
-	var left: float = client.x-width-(0.0 if metrics.short else margin) if expanded else client.x
+	else: notebook_pages.right_scroll.show()
+	Units.minimum(notebook_pages,Vector2.ZERO)
+	var width := minf(preferred.x,client.x-margin*2.0)
+	var safe_height := maxf(1,client.y-header-dock-notice_height-margin*2.0)
+	var height := minf(preferred.y,safe_height)
+	var top := header+margin+notice_height
+	var left := client.x-width-(0.0 if metrics.short else margin) if expanded else client.x
 	var available := Rect2(Vector2(left,top),Vector2(width,height))
-	# Both notebook pages scroll; keep body text at CSS size in short windows.
 	ResponsiveLayout.apply(panel,ResponsiveLayout.fit_minimum(available.size,available,metrics,Vector2(0.5,0.5),true))
 	if material.is_empty():
 		notebook_pages.left_scroll.position = Vector2.ZERO
 		notebook_pages.left_scroll.size = panel.size
-	panel.set_meta("material_fixed_layout",bool(metrics.short))
-	panel.set_meta("material_content_rects",Materials.content_rects(panel.size,"notebook"))
+	panel.set_meta("material_fixed_layout",true)
+	panel.set_meta("material_content_rects",Materials.content_rects(panel.size,"notebook",Units.vector(self,Vector2.ONE)))
 	panel.set_meta("material_effective_css_scale",panel.get_global_transform_with_canvas().get_scale()*metrics.css_per_local_unit)
 	panel.z_index = int(responsive_config.overlay_z)+1
 	panel.visible = expanded
-	var backdrop_box := Rect2(Vector2(0,float(config.top_height)),Vector2(client.x,maxf(1,client.y-float(config.top_height)-float(config.dock_height))))
+	var backdrop_box := Rect2(Vector2(0,header),Vector2(client.x,maxf(1,client.y-header-dock)))
 	ResponsiveLayout.apply(backdrop,ResponsiveLayout.fit_minimum(backdrop_box.size,backdrop_box,metrics))
 	backdrop.z_index = int(responsive_config.overlay_z)
 	backdrop.visible = expanded
-	var toggle_size := Vector2(config.drawer_bookmark.size[0],config.drawer_bookmark.size[1]).max(bookmark.get_combined_minimum_size())
-	var toggle_top: float = clampf(float(config.drawer_bookmark.top),float(config.top_height),maxf(float(config.top_height),client.y-float(config.dock_height)-toggle_size.y))
-	# Leave the configured cloth stroke inside the viewport. An exact client-edge
-	# origin can round outward when the CSS transform has different axis scales.
-	var edge_inset: float = float(config.drawer_bookmark.edge_width)
+	var toggle_size := Units.css_vector(self,Vector2(config.drawer_bookmark.size[0],config.drawer_bookmark.size[1])).max(bookmark.get_combined_minimum_size()*metrics.css_per_local_unit)
+	var toggle_top := clampf(Units.css(self,float(config.drawer_bookmark.top)),header,maxf(header,client.y-dock-toggle_size.y))
+	var edge_inset := Units.css(self,float(config.drawer_bookmark.edge_width))
 	var toggle_box := Rect2(Vector2(maxf(0,client.x-toggle_size.x-edge_inset),toggle_top),toggle_size)
 	ResponsiveLayout.apply(bookmark,ResponsiveLayout.fit_minimum(toggle_size,toggle_box,metrics))
 	bookmark.z_index = int(responsive_config.overlay_z)+2
@@ -323,16 +332,17 @@ func _layout() -> void:
 func _layout_notification(metrics: Dictionary, toggle_box: Rect2) -> void:
 	if not is_instance_valid(notification_panel): return
 	var settings: Dictionary = config.drawer_notification
-	var margin: float = float(responsive_config.safe_margin)
-	var width: float = minf(float(settings.width),maxf(1,toggle_box.position.x-margin-float(settings.gap)))
-	var text_width: float = maxf(1,width-float(settings.padding[0])*2.0)
+	var margin := Units.css(self,float(responsive_config.safe_margin))
+	var width := minf(Units.css(self,float(settings.width)),maxf(1,toggle_box.position.x-margin-Units.css(self,float(settings.gap))))
+	var padding := Units.css_vector(self,Vector2(settings.padding[0],settings.padding[1]))
+	var text_width := maxf(1,(width-padding.x*2.0)/metrics.css_per_local_unit.x)
 	var font: Font = notification_label.get_theme_font("font")
-	var height: float = font.get_multiline_string_size(notification_label.text,HORIZONTAL_ALIGNMENT_LEFT,text_width,int(settings.font_size)).y+float(settings.padding[1])*2.0
-	var note_box := Rect2(Vector2(toggle_box.position.x-float(settings.gap)-width,toggle_box.position.y),Vector2(width,maxf(1,height)))
+	var height: float = font.get_multiline_string_size(notification_label.text,HORIZONTAL_ALIGNMENT_LEFT,text_width,notification_label.get_theme_font_size("font_size")).y*metrics.css_per_local_unit.y+padding.y*2.0
+	var note_box := Rect2(Vector2(toggle_box.position.x-Units.css(self,float(settings.gap))-width,toggle_box.position.y),Vector2(width,maxf(1,height)))
 	ResponsiveLayout.apply(notification_panel,ResponsiveLayout.fit_minimum(note_box.size,note_box,metrics))
 	notification_panel.z_index = bookmark.z_index
-	var dot_size := Vector2.ONE*float(settings.dot_size)
-	var dot_box := Rect2(toggle_box.position+Vector2(settings.dot_offset[0],settings.dot_offset[1]),dot_size)
+	var dot_size := Vector2.ONE*Units.css(self,float(settings.dot_size))
+	var dot_box := Rect2(toggle_box.position+Units.css_vector(self,Vector2(settings.dot_offset[0],settings.dot_offset[1])),dot_size)
 	ResponsiveLayout.apply(notification_dot,ResponsiveLayout.fit_minimum(dot_size,dot_box,metrics))
 	notification_dot.z_index = bookmark.z_index+1
 
@@ -346,7 +356,7 @@ func consume_drawer_event(event: InputEventMouseButton) -> bool:
 	var metrics: Dictionary = ViewportMetrics.measure(self)
 	if not is_visible_in_tree() or not expanded or not ViewportMetrics.valid(metrics) or not event.pressed: return false
 	var point: Vector2 = event.position*metrics.css_per_local_unit
-	if point.y < float(config.top_height) or point.y >= float(metrics.visible_css.y)-float(config.dock_height): return false
+	if point.y < Units.css(self,float(config.top_height)) or point.y >= float(metrics.visible_css.y)-Units.css(self,float(config.dock_height)): return false
 	if ViewportMetrics.css_rect(panel,metrics).has_point(point) or ViewportMetrics.css_rect(bookmark,metrics).has_point(point): return false
 	if event.button_index == MOUSE_BUTTON_LEFT: set_expanded(false,false)
 	return true

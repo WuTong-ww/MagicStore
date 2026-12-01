@@ -5,6 +5,7 @@ const Palette = preload("res://scripts/ui/palette.gd")
 const Fonts = preload("res://scripts/ui/font_policy.gd")
 const Style = preload("res://scripts/ui/style_config.gd")
 const Materials = preload("res://scripts/ui/panel_materials.gd")
+const Units = preload("res://scripts/ui/ui_units.gd")
 static var GOLD := Palette.PAPER_ACCENT
 static var MUTED := Palette.MUTED
 
@@ -13,7 +14,7 @@ static func label(text: String, size: int = 18, color: Color = Color.TRANSPARENT
 	node.text = text
 	if size >= 24:
 		node.theme_type_variation = "Title"
-	node.add_theme_font_size_override("font_size", size)
+	Units.font(node,"font_size",size)
 	node.add_theme_color_override("font_color", Palette.INK if color == Color.TRANSPARENT else color)
 	if Fonts.composite() != null:
 		node.add_theme_font_override("font",Fonts.composite())
@@ -30,11 +31,11 @@ static func button(text: String, callback: Callable, role: String = "secondary")
 	node.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	node.theme_type_variation = "WaxButton" if role == "primary" else "PaperButton"
 	var style := Style.load_config()
-	if not style.is_empty(): node.custom_minimum_size.y = style.metrics.minimum_button_height
+	if not style.is_empty(): Units.minimum(node,Vector2(0,style.metrics.minimum_button_height))
 	var readable := preload("res://scripts/ui/readability.gd").load_config()
 	if not readable.is_empty():
-		node.custom_minimum_size.y = maxf(node.custom_minimum_size.y,float(readable.button_height))
-		node.add_theme_font_size_override("font_size",int(readable.button_font))
+		Units.minimum(node,Vector2(0,maxf(float(style.get("metrics",{}).get("minimum_button_height",0)),float(readable.button_height))))
+		Units.font(node,"font_size",int(readable.button_font))
 	if Fonts.composite() != null: node.add_theme_font_override("font",Fonts.composite())
 	Materials.apply_button(node,"wax" if role == "primary" else "paper_tag")
 	node.pressed.connect(callback)
@@ -69,18 +70,19 @@ static func paper_window(window: Window, role: String = "dialogue") -> void:
 		background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	background.set_meta("material_fixed_layout",true)
 	background.set_meta("material_window_content",true)
-	background.set_as_top_level(true)
+	background.set_as_top_level(false)
 	Materials.apply_panel(background,role)
 	var style := Style.load_config()
 	if style.is_empty() or window.get_meta("material_window_theme",false): return
-	var base: Theme = window.theme if window.theme != null else load("res://themes/paper.tres") as Theme
+	var base: Theme = window.get_meta(Units.THEME_SOURCE,window.theme) if window.theme != null else load("res://themes/paper.tres") as Theme
+	base = Units.design_theme(base)
 	var local: Theme = base.duplicate() as Theme
 	for slot: String in ["background","embedded_border","embedded_unfocused_border"]:
 		local.set_stylebox(slot,"Window",StyleBoxEmpty.new())
 	for type: String in ["Panel","PanelContainer","ItemList","Tree","TabContainer","AcceptDialog","ConfirmationDialog"]:
 		local.set_stylebox("panel",type,StyleBoxEmpty.new())
 	for type: String in ["LineEdit","TextEdit"]:
-		var previous: StyleBox = window.get_theme_stylebox("normal",type)
+		var previous: StyleBox = base.get_stylebox("normal",type)
 		var empty := StyleBoxEmpty.new()
 		for side: int in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]: empty.set_content_margin(side,previous.get_margin(side))
 		local.set_stylebox("normal",type,empty)
@@ -133,6 +135,10 @@ static func image(path: String) -> TextureRect:
 
 static func rich() -> RichTextLabel:
 	var node := RichTextLabel.new()
+	var style := Style.load_config()
+	if not style.is_empty():
+		for slot: String in ["normal_font_size","bold_font_size","italics_font_size","bold_italics_font_size","mono_font_size"]:
+			Units.font(node,slot,float(style.metrics.font_size))
 	if Fonts.composite() != null:
 		for slot: String in ["normal_font","bold_font","italics_font","bold_italics_font","mono_font"]:
 			node.add_theme_font_override(slot,Fonts.composite())
@@ -145,5 +151,5 @@ static func rich() -> RichTextLabel:
 static func margin(amount: int = 18) -> MarginContainer:
 	var node := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		node.add_theme_constant_override("margin_" + side, amount)
+		Units.constant(node,"margin_"+side,amount,0 if side in ["left","right"] else 1)
 	return node

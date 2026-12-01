@@ -1,5 +1,12 @@
 {
   "version": 1,
+  "ui_scale": {
+    "reference_height": 720,
+    "minimum": 1.0,
+    "maximum": 1.5,
+    "minimum_text_css": 14,
+    "scale_tolerance": 0.001
+  },
   "reference_size": [1920, 1080],
   "native_minimum": [800, 480],
   "short_height": 640,

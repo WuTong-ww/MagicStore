@@ -1,6 +1,7 @@
 extends Control
 
 const UI = preload("res://scripts/ui/ui_kit.gd")
+const Units = preload("res://scripts/ui/ui_units.gd")
 const Materials = preload("res://scripts/ui/panel_materials.gd")
 const LAYOUT_CONFIG := "res://data/ui/consultation.json"
 
@@ -194,7 +195,7 @@ func _ready() -> void:
 	_material_letter_padding = padding
 	dialogue_panel.add_child(padding)
 	conversation = VBoxContainer.new()
-	conversation.add_theme_constant_override("separation", int(layout_config.dialogue_gap))
+	Units.constant(conversation,"separation",layout_config.dialogue_gap,1)
 	padding.add_child(conversation)
 	title_row = HBoxContainer.new()
 	conversation.add_child(title_row)
@@ -222,21 +223,21 @@ func _ready() -> void:
 	transcript.theme_type_variation = &"Dialogue"
 	transcript.name = "DialogueHistory"
 	# Keep the existing text budget plus the new composite-avatar header visible.
-	transcript.custom_minimum_size.y = float(layout_config.transcript_minimum_height) + float(layout_config.bubble_avatar_size[1]) + float(layout_config.bubble_padding[1]) + float(layout_config.bubble_padding[3])
-	transcript.add_theme_font_size_override("normal_font_size", int(layout_config.body_font_size))
+	Units.minimum(transcript,Vector2(0,float(layout_config.transcript_minimum_height)+float(layout_config.bubble_avatar_size[1])+float(layout_config.bubble_padding[1])+float(layout_config.bubble_padding[3])))
+	Units.font(transcript,"normal_font_size",float(layout_config.body_font_size))
 	history_column.add_child(transcript)
 	questions = HFlowContainer.new()
-	questions.add_theme_constant_override("h_separation", int(layout_config.question_gap))
-	questions.add_theme_constant_override("v_separation", int(layout_config.dialogue_gap))
+	Units.constant(questions,"h_separation",layout_config.question_gap,0)
+	Units.constant(questions,"v_separation",layout_config.dialogue_gap,1)
 	history_column.add_child(questions)
 	input_row = HBoxContainer.new()
 	conversation.add_child(input_row)
 	input = TextEdit.new()
 	input.placeholder_text = copy.input_hint
-	input.custom_minimum_size.y = float(layout_config.input_height)
+	Units.minimum(input,Vector2(0,float(layout_config.input_height)))
 	input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	input.add_theme_font_size_override("font_size", int(layout_config.body_font_size))
+	Units.font(input,"font_size",float(layout_config.body_font_size))
 	input.gui_input.connect(_on_input_gui_input)
 	input_row.add_child(input)
 	send_button = UI.button(copy.send, _send_text)
@@ -269,7 +270,7 @@ func _ready() -> void:
 	service.add_child(cost_label)
 	card_text = UI.rich()
 	card_text.scroll_following = false
-	card_text.custom_minimum_size.y = float(layout_config.transcript_minimum_height)
+	Units.minimum(card_text,Vector2(0,float(layout_config.transcript_minimum_height)))
 	service.add_child(card_text)
 	reading_button = UI.button(copy.reading_quote, func(): host.open_divination("tarot"))
 	service.add_child(reading_button)
@@ -318,6 +319,10 @@ func _ready() -> void:
 	_setup_material_consultation()
 	resized.connect(_queue_layout)
 	get_tree().root.size_changed.connect(_queue_layout)
+	if is_instance_valid(host):
+		for property: String in ["shell_header","shell_dock"]:
+			var chrome := host.get(property) as Control
+			if is_instance_valid(chrome): chrome.item_rect_changed.connect(_queue_layout)
 	conversation.minimum_size_changed.connect(_queue_layout)
 	refresh()
 	_queue_layout()
@@ -329,7 +334,7 @@ func _drawer_page(tabs: TabContainer, caption: String) -> VBoxContainer:
 	tabs.add_child(scroll)
 	var column := VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.add_theme_constant_override("separation", int(layout_config.question_gap))
+	Units.constant(column,"separation",layout_config.question_gap,1)
 	scroll.add_child(column)
 	return column
 
@@ -346,15 +351,18 @@ func _layout_consultation() -> void:
 	var responsive: Dictionary = ResponsiveConfig.load_config()
 	if not ViewportMetrics.valid(metrics) or responsive.is_empty(): return
 	var client_size: Vector2 = metrics.visible_css
+	_layout_material_nameplate()
+	if dialogue_panel.visible:
+		_render_history(GameState.active_visit().get("dialogue",[]),GameState.divination_view().get("guest",{}),_new_clue_turn)
 	var maximum_height: float = client_size.y*float(responsive.dialogue_max_ratio)
 	var available: Rect2
 	var minimum: Vector2
 	if _commission_enabled():
 		commission_panel.layout()
-		var gap := float(layout_config.dialogue_gap)
+		var gap := Units.css(self,float(layout_config.dialogue_gap))
 		var top: float = ViewportMetrics.css_rect(host.shell_header,metrics).end.y+host.notice_band_height()+gap
 		var bottom := ViewportMetrics.css_rect(host.shell_dock,metrics).position.y-gap
-		var lane := float(case_board.config.flow.portrait_width)
+		var lane := Units.css(self,float(case_board.config.flow.portrait_width))
 		available = Rect2(lane+gap*2,top,client_size.x-lane-gap*3,maxf(1,bottom-top))
 		minimum = available.size
 		if _commission_chat_id == str(GameState.active_visit().get("visit_id","")):
@@ -365,29 +373,29 @@ func _layout_consultation() -> void:
 		available = ViewportMetrics.css_rect(case_board.speech_panel,metrics)
 		available.size.y = minf(available.size.y,maximum_height)
 		var speech: Array = case_board.config.layout.speech_rect
-		minimum = Vector2(speech[2],speech[3]).max(dialogue_panel.get_combined_minimum_size())
+		minimum = Units.css_vector(self,Vector2(speech[2],speech[3])).max(dialogue_panel.get_combined_minimum_size()*metrics.css_per_local_unit)
 		if GameState.free_question_enabled() and is_instance_valid(case_board.flow):
 			# Keep the live editor beside questions/cards at CSS size. Its scroll
 			# body absorbs height pressure instead of borrowing their click area.
 			minimum = available.size
 	else:
-		var dialogue_width := minf(float(layout_config.dialogue_max_width),client_size.x-float(responsive.safe_margin)*2.0)
-		var desired_height := maxf(float(layout_config.dialogue_minimum_height),client_size.y*float(layout_config.dialogue_ratio))
+		var dialogue_width := minf(Units.css(self,float(layout_config.dialogue_max_width)),client_size.x-Units.css(self,float(responsive.safe_margin))*2.0)
+		var desired_height := maxf(Units.css(self,float(layout_config.dialogue_minimum_height)),client_size.y*float(layout_config.dialogue_ratio))
 		var dialogue_height := minf(maximum_height,desired_height)
-		available = Rect2(Vector2((client_size.x-dialogue_width)/2.0,client_size.y-float(responsive.dialogue_bottom)-dialogue_height),Vector2(dialogue_width,dialogue_height))
-		minimum = Vector2(responsive.dialogue_minimum[0],responsive.dialogue_minimum[1]).max(dialogue_panel.get_combined_minimum_size())
+		available = Rect2(Vector2((client_size.x-dialogue_width)/2.0,client_size.y-Units.css(self,float(responsive.dialogue_bottom))-dialogue_height),Vector2(dialogue_width,dialogue_height))
+		minimum = Units.css_vector(self,Vector2(responsive.dialogue_minimum[0],responsive.dialogue_minimum[1])).max(dialogue_panel.get_combined_minimum_size()*metrics.css_per_local_unit)
 	ResponsiveLayout.apply(dialogue_panel,ResponsiveLayout.fit_minimum(minimum,available,metrics,Vector2(0.5,1),true))
 	_layout_portrait()
 	if drawer_tween != null and drawer_tween.is_running(): drawer_tween.kill()
 	if _layout_material_tools(metrics,responsive): return
-	var width := minf(float(responsive.drawer_width),client_size.x)
-	var top: float = 0.0 if metrics.short else float(layout_config.top_inset)
-	var height: float = client_size.y if metrics.short else maxf(1.0,available.position.y-top-float(layout_config.drawer_gap))
+	var width := minf(Units.css(self,float(responsive.drawer_width)),client_size.x)
+	var top: float = 0.0 if metrics.short else Units.css(self,float(layout_config.top_inset))
+	var height: float = client_size.y if metrics.short else maxf(1.0,available.position.y-top-Units.css(self,float(layout_config.drawer_gap)))
 	var drawer_box := Rect2(Vector2(client_size.x-width if drawer_open else client_size.x,top),Vector2(width,height))
-	var drawer_minimum := drawer_panel.get_combined_minimum_size().max(Vector2(float(layout_config.drawer_width),height))
+	var drawer_minimum: Vector2 = (drawer_panel.get_combined_minimum_size()*metrics.css_per_local_unit).max(Vector2(Units.css(self,float(layout_config.drawer_width)),height))
 	ResponsiveLayout.apply(drawer_panel,ResponsiveLayout.fit_minimum(drawer_minimum,drawer_box,metrics,Vector2(0.5,0.5),true))
-	var toggle_size := drawer_toggle.get_combined_minimum_size().max(Vector2(responsive.toggle_size[0],responsive.toggle_size[1]))
-	var toggle_box := Rect2(Vector2(maxf(0,drawer_box.position.x-toggle_size.x),maxf(top,float(responsive.toggle_top))),toggle_size)
+	var toggle_size: Vector2 = (drawer_toggle.get_combined_minimum_size()*metrics.css_per_local_unit).max(Units.css_vector(self,Vector2(responsive.toggle_size[0],responsive.toggle_size[1])))
+	var toggle_box := Rect2(Vector2(maxf(0,drawer_box.position.x-toggle_size.x),maxf(top,Units.css(self,float(responsive.toggle_top)))),toggle_size)
 	ResponsiveLayout.apply(drawer_toggle,ResponsiveLayout.fit_minimum(toggle_size,toggle_box,metrics))
 
 func _fit_portrait_occlusion(occlusion: CanvasItem) -> void:
@@ -400,12 +408,15 @@ func _layout_portrait() -> void:
 	if _commission_enabled():
 		var metrics := ViewportMetrics.measure(self)
 		if not ViewportMetrics.valid(metrics): return
-		var gap := float(layout_config.dialogue_gap)
+		var gap := Units.css(self,float(layout_config.dialogue_gap))
 		var top: float = ViewportMetrics.css_rect(host.shell_header,metrics).end.y+host.notice_band_height()+gap
 		var bottom := ViewportMetrics.css_rect(host.shell_dock,metrics).position.y-gap
-		var lane := float(case_board.config.flow.portrait_width)
+		var lane := Units.css(self,float(case_board.config.flow.portrait_width))
 		var source: Array = case_board.config.layout.portrait_rect
-		ResponsiveLayout.apply(guest_portrait,ResponsiveLayout.fit_minimum(Vector2(source[2],source[3]),Rect2(gap,top,lane,maxf(1,bottom-top)),metrics,Vector2(0.5,0),true))
+		var area := Rect2(gap,top,lane,maxf(1,bottom-top))
+		var source_size := Units.css_vector(self,Vector2(source[2],source[3]))
+		var fit := minf(area.size.x/source_size.x,area.size.y/source_size.y)
+		ResponsiveLayout.apply(guest_portrait,ResponsiveLayout.fit_minimum(source_size*fit,area,metrics,Vector2(0.5,0)))
 		return
 	if _case_board_enabled() and is_instance_valid(case_board.flow):
 		case_board.flow.layout()
@@ -431,7 +442,7 @@ func _layout_portrait() -> void:
 	guest_portrait.position = projected.position
 	guest_portrait.size = projected.size
 	if ViewportMetrics.valid(metrics) and metrics.short and not responsive.is_empty():
-		guest_portrait.position.y = maxf(float(responsive.safe_margin)/metrics.css_per_local_unit.y,projected.position.y-float(responsive.portrait_lift)/metrics.css_per_local_unit.y)
+		guest_portrait.position.y = maxf(Units.local(self,float(responsive.safe_margin)),projected.position.y-Units.local(self,float(responsive.portrait_lift)))
 
 func set_drawer_expanded(expanded: bool, animate: bool = true) -> void:
 	var from_panel := drawer_panel.position
@@ -601,15 +612,15 @@ func _refresh_case_board() -> void:
 	questions.visible = not board_enabled
 	keyboard_hint.visible = not board_enabled
 	if board_enabled:
-		transcript.custom_minimum_size.y = float(case_board.config.layout.card_name_height)
-		transcript.add_theme_font_size_override("normal_font_size",int(case_board.config.layout.small_font))
-		input.custom_minimum_size.y = float(layout_config.input_height)
+		Units.minimum(transcript,Vector2(0,float(case_board.config.layout.card_name_height)))
+		Units.font(transcript,"normal_font_size",float(case_board.config.layout.small_font))
+		Units.minimum(input,Vector2(0,float(layout_config.input_height)))
 		case_board.speech_panel.visible = not free_questions and not case_board.public_view.get("closed",false)
 		case_board.reaction_panel.visible = not free_questions and case_board.public_view.get("closed",false)
 		if is_instance_valid(case_board.flow): case_board.flow.refresh()
 	else:
-		transcript.custom_minimum_size.y = float(layout_config.transcript_minimum_height)+float(layout_config.bubble_avatar_size[1])+float(layout_config.bubble_padding[1])+float(layout_config.bubble_padding[3])
-		transcript.add_theme_font_size_override("normal_font_size",int(layout_config.body_font_size))
+		Units.minimum(transcript,Vector2(0,float(layout_config.transcript_minimum_height)+float(layout_config.bubble_avatar_size[1])+float(layout_config.bubble_padding[1])+float(layout_config.bubble_padding[3])))
+		Units.font(transcript,"normal_font_size",float(layout_config.body_font_size))
 	_queue_layout()
 
 func _available_questions() -> Array:
@@ -640,10 +651,10 @@ func _refresh_topics(topics: Array, visit_id: String = "") -> void:
 		_question_visit_id = visit_id
 		for topic: Dictionary in topics:
 			var button := UI.button(topic.label, _submit_question.bind(visit_id,str(topic.topic_id),str(topic.label)))
-			button.add_theme_font_size_override("font_size", int(layout_config.body_font_size))
+			Units.font(button,"font_size",float(layout_config.body_font_size))
 			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-			button.custom_minimum_size = Vector2(float(layout_config.question_minimum_width),float(layout_config.question_height))
+			Units.minimum(button,Vector2(float(layout_config.question_minimum_width),float(layout_config.question_height)))
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			button.set_meta("topic_id",topic.topic_id)
 			button.set_meta("question_label",topic.label)
@@ -709,7 +720,7 @@ static func presentation_mood(guest: Dictionary) -> String:
 	return value if value is String and value in catalog.get("moods",[]) else str(catalog.get("default_mood","neutral"))
 
 func _render_history(dialogue: Array, guest: Dictionary, stamp_turn: int) -> void:
-	var signature := JSON.stringify([dialogue,guest,stamp_turn,FileAccess.get_sha256(Appearance.CONFIG_PATH)])
+	var signature := JSON.stringify([dialogue,guest,stamp_turn,FileAccess.get_sha256(Appearance.CONFIG_PATH),Units.vector(self,Vector2.ONE)])
 	if signature == _history_signature:
 		return
 	_history_signature = signature
@@ -748,7 +759,7 @@ func _history_bubble(turn: Dictionary, guest: Dictionary, player: bool, stamp: b
 	var color := Color(layout_config.bubble_player_color if player else layout_config.bubble_guest_color)
 	transcript.set_cell_row_background_color(color,color)
 	var padding: Array = layout_config.bubble_padding
-	transcript.set_cell_padding(Rect2(padding[0],padding[1],padding[2],padding[3]))
+	transcript.set_cell_padding(Rect2(Units.vector(self,Vector2(padding[0],padding[1])),Units.vector(self,Vector2(padding[2],padding[3]))))
 	transcript.push_color(Color(layout_config.bubble_text_color))
 	transcript.push_paragraph(HORIZONTAL_ALIGNMENT_RIGHT if player else HORIZONTAL_ALIGNMENT_LEFT)
 	if not player:
@@ -757,7 +768,8 @@ func _history_bubble(turn: Dictionary, guest: Dictionary, player: bool, stamp: b
 		var texture := Portrait.composite_texture(guest_appearance(guest),presentation_mood({"mood":turn.get("mood")}),{},dimensions)
 		if texture != null:
 			bubble_avatar_textures.append(texture)
-			transcript.add_image(texture,int(layout_config.bubble_avatar_size[0]),int(layout_config.bubble_avatar_size[1]))
+			var avatar := Units.vector(self,Vector2(layout_config.bubble_avatar_size[0],layout_config.bubble_avatar_size[1]))
+			transcript.add_image(texture,roundi(avatar.x),roundi(avatar.y))
 			transcript.add_text(" ")
 	transcript.push_bold()
 	transcript.add_text(copy.player_name if player else str(guest.get("name",copy.guest_name)))
@@ -808,7 +820,7 @@ func _setup_material_consultation() -> void:
 	_material_book_frame.add_child(_material_book_vine)
 	_material_book_summary = UI.rich()
 	_material_book_summary.mouse_filter = Control.MOUSE_FILTER_PASS
-	_material_book_summary.add_theme_font_size_override("normal_font_size",int(layout_config.body_font_size))
+	Units.font(_material_book_summary,"normal_font_size",float(layout_config.body_font_size))
 	_material_book_frame.add_child(_material_book_summary)
 	# Keep the existing conversation minimum; the new nameplate is an overlay,
 	# not another nested framed section or a discarded body/input control.
@@ -816,6 +828,7 @@ func _setup_material_consultation() -> void:
 	old_letter_parent.remove_child(_material_letter_padding)
 	_material_letter_frame = Control.new()
 	_material_letter_frame.name = "ConversationLetterContents"
+	_material_letter_frame.set_meta("material_fixed_layout",true)
 	dialogue_panel.add_child(_material_letter_frame)
 	_material_letter_frame.add_child(_material_letter_padding)
 	_material_letter_padding.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -842,41 +855,46 @@ func _refresh_material_public_summary(view: Dictionary) -> void:
 	if not is_instance_valid(_material_name): return
 	var guest: Dictionary = view.get("guest",{})
 	_material_name.text = str(guest.get("name",""))
-	var padding: float = float(layout_config.dialogue_padding)
-	_material_name.position = Vector2(padding,padding*0.5)
-	_material_name.size = _material_name.get_combined_minimum_size()
-	_material_nameplate.size = _material_name.size+Vector2(padding*2.0,padding)
-	_material_nameplate.position = Vector2(padding,-_material_nameplate.size.y*0.5)
-	_material_letter_padding.add_theme_constant_override("margin_top",int(padding+_material_nameplate.size.y*0.5))
+	_layout_material_nameplate()
 	_material_book_title.text = str(guest.get("name",layout_config.copy.tab_casebook))
 	# The public opening is a customer statement, never a world-fact upgrade.
 	_material_book_summary.text = Nationality.information(guest)+"\n"+str(view.get("opening_statement",""))
 	_queue_material_consultation()
 
+func _layout_material_nameplate() -> void:
+	if not is_instance_valid(_material_name): return
+	Units.font(_material_name,"font_size",float(layout_config.body_font_size))
+	var padding: float = Units.local(self,float(layout_config.dialogue_padding))
+	_material_name.position = Vector2(padding,padding*0.5)
+	_material_name.size = _material_name.get_combined_minimum_size()
+	_material_nameplate.size = _material_name.size+Vector2(padding*2.0,padding)
+	_material_nameplate.position = Vector2(padding,-_material_nameplate.size.y*0.5)
+	Units.constant(_material_letter_padding,"margin_top",(padding+_material_nameplate.size.y*0.5)/Units.local(self,1.0))
+
 func _layout_material_consultation() -> void:
 	if not is_instance_valid(_material_book_frame): return
 	var material: Dictionary = Materials.load_config()
-	var guides: Array = Materials.content_rects(drawer_panel.size,"notebook")
+	var guides: Array = Materials.content_rects(drawer_panel.size,"notebook",Units.vector(self,Vector2.ONE))
 	if material.is_empty() or guides.size() != 2: return
 	var left: Rect2 = guides[0]
 	var right: Rect2 = guides[1]
-	var header_height: float = float(layout_config.title_font_size)+float(material.layout.divider_gap)*2.0
+	var header_height: float = Units.local(self,float(layout_config.title_font_size)+float(material.layout.divider_gap)*2.0)
 	_material_book_title.position = left.position
 	_material_book_title.size = Vector2(left.size.x,header_height)
 	_material_book_vine.position = left.position+Vector2(0,header_height)
-	_material_book_vine.size = Vector2(left.size.x,float(material.layout.divider_height))
-	var inset: float = header_height+float(material.layout.divider_height)+float(material.layout.divider_gap)
+	_material_book_vine.size = Vector2(left.size.x,Units.local(self,float(material.layout.divider_height)))
+	var inset: float = header_height+Units.local(self,float(material.layout.divider_height)+float(material.layout.divider_gap))
 	_material_book_summary.position = left.position+Vector2(0,inset)
 	_material_book_summary.size = Vector2(left.size.x,maxf(1,left.size.y-inset))
 	_material_drawer_margin.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	_material_drawer_margin.position = right.position
 	_material_drawer_margin.size = right.size
-	for edge: String in ["margin_left","margin_top","margin_right","margin_bottom"]: _material_drawer_margin.add_theme_constant_override(edge,0)
+	for edge: String in ["margin_left","margin_top","margin_right","margin_bottom"]: Units.constant(_material_drawer_margin,edge,0)
 	var metrics: Dictionary = ViewportMetrics.measure(self)
 	if ViewportMetrics.valid(metrics):
 		var effective: Vector2 = drawer_panel.get_global_transform_with_canvas().get_scale()*metrics.css_per_local_unit
 		drawer_panel.set_meta("material_effective_css_scale",effective)
-		drawer_panel.set_meta("material_effective_font_sizes",{"body":float(layout_config.body_font_size)*effective.y,"small":float(layout_config.small_font_size)*effective.y})
+		drawer_panel.set_meta("material_effective_font_sizes",{"body":_material_book_summary.get_theme_font_size("normal_font_size")*effective.y,"small":clue_label.get_theme_font_size("font_size")*effective.y})
 		drawer_panel.set_meta("material_content_rects",guides)
 
 func _update_material_scene_dimming() -> void:
@@ -893,17 +911,17 @@ func _layout_material_tools(metrics: Dictionary, responsive: Dictionary) -> bool
 	var material: Dictionary = Materials.load_config()
 	if material.is_empty(): return false
 	var client_size: Vector2 = metrics.visible_css
-	var margin: float = float(responsive.safe_margin)
-	var width: float = minf(float(material.layout.book_preferred_width),client_size.x-margin*2.0)
-	var height: float = client_size.y if metrics.short else minf(float(material.layout.book_preferred_height),client_size.y-margin*2.0)
+	var margin: float = Units.css(self,float(responsive.safe_margin))
+	var width: float = minf(Units.css(self,float(material.layout.book_preferred_width)),client_size.x-margin*2.0)
+	var height: float = client_size.y if metrics.short else minf(Units.css(self,float(material.layout.book_preferred_height)),client_size.y-margin*2.0)
 	var top: float = 0.0 if metrics.short else (client_size.y-height)*0.5
 	var left: float = client_size.x-width-(0.0 if metrics.short else margin) if drawer_open else client_size.x
 	var box := Rect2(Vector2(left,top),Vector2(width,height))
-	var minimum := Vector2(material.layout.book_minimum_size[0],material.layout.book_minimum_size[1])
+	var minimum := Units.css_vector(self,Vector2(material.layout.book_minimum_size[0],material.layout.book_minimum_size[1]))
 	ResponsiveLayout.apply(drawer_panel,ResponsiveLayout.fit_minimum(minimum,box,metrics,Vector2(0.5,0.5),true))
 	drawer_panel.set_meta("material_fixed_layout",bool(metrics.short))
-	var toggle_size := drawer_toggle.get_combined_minimum_size().max(Vector2(responsive.toggle_size[0],responsive.toggle_size[1]))
-	var toggle_box := Rect2(Vector2(maxf(0,left-toggle_size.x),maxf(top,float(responsive.toggle_top))),toggle_size)
+	var toggle_size: Vector2 = (drawer_toggle.get_combined_minimum_size()*metrics.css_per_local_unit).max(Units.css_vector(self,Vector2(responsive.toggle_size[0],responsive.toggle_size[1])))
+	var toggle_box := Rect2(Vector2(maxf(0,left-toggle_size.x),maxf(top,Units.css(self,float(responsive.toggle_top)))),toggle_size)
 	ResponsiveLayout.apply(drawer_toggle,ResponsiveLayout.fit_minimum(toggle_size,toggle_box,metrics))
 	_queue_material_consultation()
 	_update_material_scene_dimming()

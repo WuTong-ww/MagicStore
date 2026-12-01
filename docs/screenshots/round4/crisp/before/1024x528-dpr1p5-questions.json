@@ -1,0 +1,25 @@
+{
+  "file": "D:\\MagicStore\\docs\\screenshots\\round4\\crisp\\before\\1024x528-dpr1p5-questions.png",
+  "metrics": {
+    "css_width": 1024,
+    "css_height": 528,
+    "dpr": 1.5,
+    "canvas_css": {
+      "x": 0,
+      "y": 0,
+      "width": 1024,
+      "height": 528
+    },
+    "backing": {
+      "width": 1536,
+      "height": 792
+    }
+  },
+  "physical": {
+    "width": 1536,
+    "height": 792
+  },
+  "sha256": "0ff434e77e23302bc6660aa591190de1b6079869c87476bbb0b4bd643c017266",
+  "source_commit": "c5dadf3c140add462f250ded68b35c6a2fb89370",
+  "engine": "4.6.3.stable.official.7d41c59c4"
+}

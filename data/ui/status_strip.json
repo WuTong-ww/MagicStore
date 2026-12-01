@@ -9,7 +9,7 @@
   },
   "layout": {
     "font_size": 16, "icon_size": 28, "gap": 6, "energy_gap": 2,
-    "energy_width": 70, "energy_bar_height": 10, "recommended_header_height": 88,
+    "energy_width": 70, "energy_bar_height": 10, "recommended_header_height": 64,
     "wood_region": [40, 90, 2090, 550],
     "wood_slice": [80, 36, 80, 36], "wood_padding": [16, 6, 16, 6]
   },
