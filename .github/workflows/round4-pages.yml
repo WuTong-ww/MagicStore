@@ -9,6 +9,10 @@ on:
         description: Build the slim Web template artifact without publishing
         type: boolean
         default: false
+      modelscope_ai:
+        description: Build the ModelScope AI web artifact with music without publishing
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -19,7 +23,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref == 'refs/heads/codex/round4' && !inputs.template_only
+    if: >-
+      (github.ref == 'refs/heads/codex/round4' ||
+       (github.ref == 'refs/heads/codex/r4-deploy-ci' && inputs.modelscope_ai)) &&
+      !inputs.template_only
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -55,6 +62,7 @@ jobs:
           python tests/web/build_policy.py
           if ($LASTEXITCODE -ne 0) { throw 'Pages preservation checks failed.' }
       - uses: actions/configure-pages@v6
+        if: inputs.modelscope_ai != true
       - name: Install pinned standard Godot and single-thread template
         run: ./scripts/dev/bootstrap.ps1 -WithWebExportTemplates
       - name: Restore verified slim Web template when cached
@@ -72,7 +80,30 @@ jobs:
           path: .tools/templates
           run-id: ${{ vars.MAGICSTORE_WEB_TEMPLATE_RUN_ID }}
           github-token: ${{ github.token }}
+      - name: Build ModelScope AI web with verified music
+        if: inputs.modelscope_ai
+        run: |
+          ./scripts/dev/export-web.ps1 -Variant modelscope_ai -WithMusic
+          if ($LASTEXITCODE -ne 0) { throw 'ModelScope AI web build failed.' }
+          $output = '.tools/r3-web/builds/modelscope_ai-optimized-music-modelscope/output'
+          $manifest = Get-Content -LiteralPath "$output/build-info.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+          if ($manifest.variant -ne 'modelscope_ai' -or $manifest.deployment -ne 'modelscope' -or
+              $manifest.user_dir -ne 'MagicStoreModelScopeAI' -or $manifest.commit -ne $env:GITHUB_SHA -or
+              -not $manifest.music_included -or $manifest.music_fixture -or -not $manifest.music_provenance -or
+              -not $manifest.packs.music.file -or
+              -not (Test-Path -LiteralPath (Join-Path $output $manifest.packs.music.file) -PathType Leaf)) {
+            throw 'ModelScope AI artifact is missing its verified music or deployment metadata.'
+          }
+      - name: Upload ModelScope AI web artifact
+        if: inputs.modelscope_ai
+        uses: actions/upload-artifact@v4
+        with:
+          name: modelscope-ai-web
+          path: .tools/r3-web/builds/modelscope_ai-optimized-music-modelscope/output
+          if-no-files-found: error
+          include-hidden-files: true
       - name: Build only the selected public channel
+        if: inputs.modelscope_ai != true
         id: channel
         run: |
           $variant = 'preview'
@@ -81,10 +112,12 @@ jobs:
           node tests/web/wheel_focus.cjs
           python tests/web/font_artifact.py
       - name: Restore live site and preserve the other channel
+        if: inputs.modelscope_ai != true
         run: |
           python tools/merge_pages.py --variant '${{ steps.channel.outputs.variant }}' --build '.tools/r3-web/builds/${{ steps.channel.outputs.variant }}-optimized-music/output' --output '.tools/pages-combined'
           if ($LASTEXITCODE -ne 0) { throw 'Pages merge or preservation check failed.' }
       - uses: actions/upload-pages-artifact@v5
+        if: inputs.modelscope_ai != true
         with:
           path: .tools/pages-combined
           retention-days: 90
@@ -119,6 +152,7 @@ jobs:
           path: .tools/templates/web_size_release.zip
           key: magicstore-web-size-${{ hashFiles('scripts/dev/toolchain.json') }}
   deploy:
+    if: github.ref == 'refs/heads/codex/round4' && !inputs.modelscope_ai
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15

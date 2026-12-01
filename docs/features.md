@@ -71,6 +71,8 @@
 
 魔搭 AI 版导出使用 `scripts/dev/export-web.ps1 -Variant modelscope_ai`。部署脚本会保留该变体的同源接口和独立存档目录。普通预览的部署与加载文案按原参数选择。
 
+CI 可单独生成带配乐的魔搭 AI 网页，部署与回退见 [魔搭创空间部署](deploy-modelscope.md)。
+
 ## 第三轮公开网页版与预览发布
 
 加载页依据导出参数显示存档提示。GitHub 预览版说明预览与正式存档分别保存，魔搭使用简短的当前浏览器提示。魔搭沿用预览构建和既有存档路径，导出命令为 `scripts/dev/export-web.ps1 -Variant preview -Deployment modelscope`。
