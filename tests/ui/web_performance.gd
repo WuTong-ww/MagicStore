@@ -60,6 +60,7 @@ func run() -> void:
 	await settle()
 	check(main._page_cache.keys() == ["front"],"opening creates only the main counter page")
 	var prepared_front: Control = main._page_cache.front
+	check(prepared_front.primary_paper.text.is_empty(),"title does not refresh a hidden empty counter")
 	check(not is_instance_valid(main.history_window) and not is_instance_valid(main.save_window)
 		and not is_instance_valid(main.people_window) and not is_instance_valid(main.workbench),
 		"optional windows are absent when the title is shown")
@@ -71,6 +72,7 @@ func run() -> void:
 	check(not main._page_cache.has("consultation") and not main._page_cache.has("workshop"),
 		"new save does not construct unused scenes")
 	check(front == prepared_front,"first committed save can use the empty opening page cache")
+	check(not front.primary_paper.text.is_empty(),"first save refreshes the previously empty counter")
 	main.show_screen("inventory",true)
 	await settle()
 	var inventory: Control = main.screen

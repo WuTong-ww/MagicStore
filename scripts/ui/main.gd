@@ -167,7 +167,9 @@ func _process(_delta: float) -> void:
 
 func _ready() -> void:
 	_initializing_web = web_ui_enabled and OS.has_feature("web")
-	if _initializing_web: await _startup_frame(0.1)
+	if _initializing_web:
+		await _startup_frame(0.1)
+		await GameState.wait_for_startup()
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	get_tree().root.gui_snap_controls_to_pixels = true
 	get_tree().node_added.connect(_units_node_added)
@@ -219,12 +221,16 @@ func _ready() -> void:
 	_page_cache_empty_origin = _web_ui("cache_pages") and GameState.player_snapshot().is_empty()
 	show_screen("front" if web_ui_enabled else "exterior")
 	set_title_blocking(true)
-	call_deferred("_open_title_if_unresolved")
 	_web_wheel_pointer.attach()
 	performance_probe = Perf.new()
 	performance_probe.host = self
 	add_child(performance_probe)
 	_initializing_web = false
+	call_deferred("_finish_startup_ui")
+
+
+func _finish_startup_ui() -> void:
+	_open_title_if_unresolved()
 	if OS.has_feature("web"):
 		_startup_progress(1.0)
 		_signal_first_web_frame()
@@ -541,6 +547,7 @@ func show_screen(which: String, silent_motion: bool = false) -> void:
 			"consultation": screen = load(CONSULTATION_PATH).instantiate()
 			_: screen = load("res://scenes/shop/%s.tscn" % which).instantiate()
 		screen.set("host", self)
+		if which == "front": screen.defer_opening_refresh = _page_cache_empty_origin
 		var staged := which == "consultation" and OS.has_feature("web")
 		if staged:
 			_screen_preparing = true
@@ -574,6 +581,8 @@ func _discard_web_pages() -> void:
 	# save; every later new/load operation must discard the previous save's UI.
 	if _page_cache_empty_origin:
 		_page_cache_empty_origin = false
+		var front: Control = _page_cache.get("front")
+		if is_instance_valid(front): front.defer_opening_refresh = false
 		return
 	if _page_cache.is_empty(): return
 	for page: Control in _page_cache.values():
@@ -1338,7 +1347,7 @@ func open_craft(target_id: String = "") -> bool:
 	scroll.name = "CraftScroll"
 	scroll.follow_focus = true
 	craft_window.mount(scroll)
-	var control := preload("res://scripts/shop/craft_control.gd").new()
+	var control: Control = load("res://scripts/shop/craft_control.gd").new()
 	control.name = "CraftControl"
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	control.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1377,7 +1386,7 @@ func open_learning() -> bool:
 		var design := Vector2(view.config.layout.width,view.config.layout.height)
 		learning_window = make_modal("LearningWindow",str(view.copy.title),design)
 		learning_window.close_requested.connect(learning_window.hide)
-		learning_panel = preload("res://scripts/learning/learning_panel.gd").new()
+		learning_panel = load("res://scripts/learning/learning_panel.gd").new()
 		learning_panel.name = "LearningList"
 		learning_window.mount(learning_panel)
 		if not learning_panel.setup(self): return false
@@ -1405,7 +1414,7 @@ func open_practice() -> bool:
 	if not GameState.learning_view().get("practice",{}).get("enabled",false): return false
 	if is_instance_valid(learning_window): learning_window.hide()
 	if not is_instance_valid(practice_room):
-		practice_room = preload("res://scripts/learning/practice_room.gd").new()
+		practice_room = load("res://scripts/learning/practice_room.gd").new()
 		practice_room.name = "PracticeRoom"
 		practice_room.z_index = int(ResponsiveConfig.load_config().overlay_z)+1
 		add_child(practice_room)

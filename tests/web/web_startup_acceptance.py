@@ -1,11 +1,13 @@
 """Check queued navigation at 5 Mbps and legacy cache removal with an existing save."""
 import argparse
+from base64 import b64decode
 from functools import partial
 import gzip
 from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
 from threading import Thread
+from time import time
 from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
@@ -42,10 +44,106 @@ class WorkerFixture(QuietHandler):
         super().do_GET()
 
 
+def observe_opening(page):
+    page.evaluate("""() => {
+      const overlay = document.getElementById('loading');
+      const status = document.getElementById('status');
+      const door = document.getElementById('open-door');
+      const progress = document.getElementById('progress');
+      const boot = window.MagicStoreBoot;
+      const firstFrame = boot.firstFrame;
+      const observation = window.testOpening = {
+        frames: 0, coveredFrames: 0, signaled: false, releasedAt: null,
+        removedAt: null, obscured: false
+      };
+      let clicked = false;
+      door.addEventListener('click', () => { clicked = true; }, { once: true });
+      boot.firstFrame = () => { observation.signaled = true; };
+      observation.release = () => {
+        observation.releasedAt = observation.frames;
+        firstFrame();
+      };
+      const observer = new MutationObserver(() => {
+        if (!clicked || overlay.isConnected) return;
+        observation.removedAt = observation.frames;
+        observer.disconnect();
+      });
+      observer.observe(overlay.parentNode, { childList: true });
+      function sample() {
+        if (!overlay.isConnected) return;
+        observation.frames++;
+        if (clicked) {
+          const rect = status.getBoundingClientRect();
+          const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+          if (overlay.contains(top) && rect.height > 0 && !progress.hidden &&
+              status.textContent === door.dataset.opening) {
+            observation.coveredFrames++;
+          } else {
+            observation.obscured = true;
+          }
+        }
+        requestAnimationFrame(sample);
+      }
+      requestAnimationFrame(sample);
+    }""")
+
+
+def capture_opening_times(page, chrome, door, report):
+    targets = (1, 5, 15)
+    samples = {}
+    clicked_at = None
+
+    def on_frame(frame):
+        chrome.send("Page.screencastFrameAck", {"sessionId": frame["sessionId"]})
+        if clicked_at is None:
+            return
+        timestamp = frame["metadata"].get("timestamp", 0) - clicked_at
+        for second in targets:
+            if 0 <= timestamp <= second and (second not in samples or timestamp > samples[second][0]):
+                samples[second] = (timestamp, frame["data"])
+
+    bounds = door.bounding_box()
+    assert bounds, "Opening button must have a visible bounding box"
+    chrome.on("Page.screencastFrame", on_frame)
+    chrome.send("Page.startScreencast", {"format": "png"})
+    try:
+        clicked_at = time()
+        page.mouse.click(bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2)
+        page.wait_for_timeout(1000 * targets[-1])
+    finally:
+        chrome.send("Page.stopScreencast")
+        chrome.remove_listener("Page.screencastFrame", on_frame)
+    assert set(samples) == set(targets), "Browser compositor did not capture every opening checkpoint"
+    # An old composited frame stays on screen until it is replaced, including during a long task.
+    for second, (_, frame) in samples.items():
+        (report / f"opening-{second:02d}s.png").write_bytes(b64decode(frame))
+    return {str(second): {"displayed_frame_s": round(timestamp, 3)}
+            for second, (timestamp, _) in samples.items()}
+
+
+def finish_opening(page, report, hold_seconds):
+    page.wait_for_function("window.testOpening.signaled", timeout=120_000)
+    page.locator("#paper").wait_for(state="visible")
+    if hold_seconds:
+        page.wait_for_timeout(1000 * hold_seconds)
+    page.screenshot(path=report / "last-loading-card.png")
+    page.evaluate("window.testOpening.release()")
+    page.locator("#loading").wait_for(state="detached")
+    result = page.evaluate("window.testOpening")
+    assert result["coveredFrames"] > 0 and not result["obscured"], "Loading card was obscured before title presentation"
+    assert result["removedAt"] > result["releasedAt"], "Loading card was removed before the browser could paint the title"
+    page.screenshot(path=report / "title-after-opening.png")
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("site", type=Path)
     parser.add_argument("report", type=Path)
+    parser.add_argument("--viewport", choices=("1280x720", "1920x1080"), default="1280x720")
+    parser.add_argument("--hold-title-signal", type=int, default=0, metavar="SECONDS")
+    parser.add_argument("--timed-opening-screenshots", action="store_true",
+                        help="Throttle from navigation and capture the opening at 1, 5 and 15 seconds")
     args = parser.parse_args()
     args.report.mkdir(parents=True, exist_ok=False)
     site = args.site.resolve()
@@ -57,21 +155,37 @@ def main():
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(channel="chrome",args=["--enable-unsafe-swiftshader"])
-            context = browser.new_context(viewport={"width":1280,"height":720})
+            width, height = map(int, args.viewport.split("x"))
+            context = browser.new_context(viewport={"width":width,"height":height})
             page = context.new_page()
             errors = errors_for(page)
             held_world = []
             world_pattern = "**/world-*.pck"
             page.route(world_pattern, lambda route: held_world.append(route))
             url = f"http://127.0.0.1:{server.server_port}/"
-            page.goto(url, wait_until="commit")
-            page.wait_for_function("!document.getElementById('open-door').disabled")
+            def throttle():
+                chrome.send("Network.emulateNetworkConditions", {
+                    "offline": False, "latency": 0,
+                    "downloadThroughput": 625000, "uploadThroughput": 625000
+                })
+
             chrome = context.new_cdp_session(page)
             chrome.send("Network.enable")
-            chrome.send("Network.setCacheDisabled", {"cacheDisabled":True})
-            chrome.send("Network.emulateNetworkConditions", {
-                "offline":False,"latency":0,"downloadThroughput":625000,"uploadThroughput":625000})
-            enter_game(page)
+            chrome.send("Network.setCacheDisabled", {"cacheDisabled": True})
+            if args.timed_opening_screenshots:
+                throttle()
+            page.goto(url, wait_until="commit")
+            door = page.locator("#open-door")
+            page.wait_for_function("!document.getElementById('open-door').disabled", timeout=150_000)
+            if not args.timed_opening_screenshots:
+                throttle()
+            observe_opening(page)
+            if args.timed_opening_screenshots:
+                result["opening_screenshots"] = capture_opening_times(page, chrome, door, args.report)
+            else:
+                door.click(no_wait_after=True)
+            result["opening_handoff"] = finish_opening(page, args.report, args.hold_title_signal)
+            page.wait_for_function("Boolean(window.magicStoreWebQA)", timeout=90_000)
             click(page,"TitleMenu_new")
             click(page,"TitleCreate")
             click(page,"CloseStoryNotes",timeout=90_000)

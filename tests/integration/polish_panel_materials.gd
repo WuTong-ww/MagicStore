@@ -58,6 +58,8 @@ func run() -> void:
 	var bad := config.duplicate(true)
 	bad.assets.paper_cream.path = "res://assets/ui/material_v3/unknown.png"
 	check(not api.call("config_valid",bad),"unknown material paths fail closed")
+	check(not api.call("asset_status","paper_cream",bad).get("ready",true),"a caller-provided invalid material cannot skip validation")
+	check(api.call("style_for","paper","cream",bad) == null,"an invalid caller-provided configuration cannot create a style")
 	bad = config.duplicate(true)
 	bad.assets.notebook.margins = [true,1,1,1]
 	check(not api.call("config_valid",bad),"boolean slice margins are not pixel dimensions")

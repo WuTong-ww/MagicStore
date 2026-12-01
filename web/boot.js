@@ -66,7 +66,11 @@
     }
   }
 
-  function start(configuration, packs, threads, failure, waitForFirstFrame = false) {
+  function afterBrowserPaint() {
+    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }
+
+  function start(configuration, packs, threads, failure) {
     global.magicStorePackManifest = packs;
     const canvas = document.getElementById("canvas");
     const overlay = document.getElementById("loading");
@@ -131,15 +135,14 @@
         progressText.textContent = Math.round(progress.value * 100) + "%";
       };
       // Paint the loading paper before entering the WebAssembly main loop.
-      await new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted)));
+      await afterBrowserPaint();
       try {
-        const firstFrame = waitForFirstFrame
-          ? new Promise((resolve) => { signalFirstFrame = resolve; })
-          : Promise.resolve();
         await Promise.all([
-          firstFrame,
+          new Promise((resolve) => { signalFirstFrame = resolve; }),
           engine.start({ canvas, args: ["--main-pack", mainPack, ...configuration.args] }),
         ]);
+        // Godot has drawn the startup screen. Keep the card over the canvas until the browser can present it.
+        await afterBrowserPaint();
         overlay.remove();
         global.MagicStoreFullscreen.setGameReady();
         canvas.focus();

@@ -13,8 +13,8 @@
     @font-face { font-family: MidnightLoading; src: url('loading.woff2') format('woff2'); font-display: swap; }
     * { box-sizing:border-box; }
     html,body { margin:0; width:100%; height:100%; overflow:hidden; background:$R4_BACKGROUND_COLOR; }
-    #canvas { display:block; width:100%; height:100%; outline:none; }
-    #loading { position:fixed; inset:0; z-index:1; color:$R4_TEXT_COLOR; font:$R4_FONT_PXpx/1.7 MidnightLoading,serif; }
+    #canvas { position:relative; z-index:0; display:block; width:100%; height:100%; outline:none; }
+    #loading { position:fixed; inset:0; z-index:1; background:$R4_BACKGROUND_COLOR; color:$R4_TEXT_COLOR; font:$R4_FONT_PXpx/1.7 MidnightLoading,serif; }
     #loading-cover { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:$R4_OBJECT_POSITION; }
     #paper { position:absolute; left:50%; bottom:$R4_BOTTOM_VHvh; transform:translateX(-50%); width:min($R4_PANEL_WIDTH_PXpx,calc(100% - $R4_EDGE_PXpx - $R4_EDGE_PXpx)); max-height:calc(100% - $R4_EDGE_PXpx - $R4_EDGE_PXpx); overflow:auto; padding:$R4_EDGE_PXpx; background:color-mix(in srgb,$R4_BACKGROUND_COLOR $R4_PAPER_OPACITY_PERCENT%,transparent); text-shadow:0 1px 3px $R4_BACKGROUND_COLOR,0 0 6px $R4_BACKGROUND_COLOR; }
     @media (orientation:landscape) {
@@ -87,6 +87,7 @@
   <script>
     const configuration = $GODOT_CONFIG;
     configuration.persistentPaths = $R3_PERSISTENT_PATHS;
+    // Keep the final argument for older copies of boot.js already cached by the browser.
     MagicStoreBoot.start(configuration, $WEB_PACKS, $GODOT_THREADS_ENABLED, $R3_FAILURE_JSON, true);
   </script>
 </body>

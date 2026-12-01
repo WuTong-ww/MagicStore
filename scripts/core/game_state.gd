@@ -1,6 +1,7 @@
 extends Node
 ## Sole authority for game rules. UI reads snapshots and submits commands.
 
+signal startup_completed
 signal state_changed
 signal modelscope_availability_changed
 signal action_failed(message: String)
@@ -57,6 +58,7 @@ var _api_url := ""
 var _api_model := ""
 var _api_key := ""
 
+var _startup_complete := false
 var state: Dictionary = {}
 var content: Dictionary = {}
 var content_error: String = ""
@@ -85,6 +87,18 @@ var generation_config: Dictionary = {"enabled":true,"concurrency":2,"ready_targe
 var _generation_role_hints: Array = ["小剧场道具师","自行车修理师","社区厨房主理人","夜校教师","园艺师","木工学徒","公交司机","自由插画师"]
 
 func _ready() -> void:
+	# Keep authored configuration validation out of the synchronous Web engine entry.
+	if OS.has_feature("web"): await get_tree().process_frame
+	_initialize_content()
+	_startup_complete = true
+	startup_completed.emit()
+
+
+func wait_for_startup() -> void:
+	if not _startup_complete: await startup_completed
+
+
+func _initialize_content() -> void:
 	var loaded: Dictionary = ContentLoader.load_content()
 	if not loaded.success:
 		content_error = loaded.message

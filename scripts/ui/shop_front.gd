@@ -53,6 +53,7 @@ var today_notes: VBoxContainer
 var _journal_signature := ""
 var _journal_world_ready := false
 var _queue_avatars: Array[Portrait] = []
+var defer_opening_refresh := false
 var _notification_signature := ""
 
 func _ready() -> void:
@@ -224,12 +225,13 @@ func _enter_consultation() -> void:
 		await _begin()
 
 func refresh() -> void:
+	var state: Dictionary = GameState.player_snapshot()
+	var no_save := state.is_empty()
+	if defer_opening_refresh and no_save: return
 	if is_instance_valid(scene_visual):
 		scene_visual.refresh()
 	if not is_instance_valid(begin_button):
 		return
-	var state: Dictionary = GameState.player_snapshot()
-	var no_save := state.is_empty()
 	var active: Dictionary = GameState.active_visit()
 	var daily: Dictionary = GameState.daily_loop_view()
 	daily_panel.visible = not no_save and daily.get("enabled",false)
