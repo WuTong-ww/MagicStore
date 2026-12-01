@@ -236,6 +236,7 @@ func refresh() -> void:
 		gray.content_margin_right = float(board.config.flow.gap)
 		primary.add_theme_stylebox_override("disabled",gray)
 		primary.add_theme_color_override("font_disabled_color",Color(board.config.colors.ink))
+	board.queue_units(primary)
 	primary.modulate = Color.WHITE
 	reason.text = pending
 	reason.visible = not pending.is_empty()
@@ -379,6 +380,7 @@ func _refresh_steps() -> void:
 				button.remove_theme_color_override(state)
 			Units.minimum(button,Vector2(0,float(board.config.flow.button_height)))
 			Materials.apply_button(button,"wax" if index == current else "paper_tag")
+		board.queue_units(button)
 	if compact_layout.active: Units.ensure_tree(steps)
 
 func _refresh_case_regions() -> void:

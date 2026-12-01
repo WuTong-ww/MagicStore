@@ -8,6 +8,7 @@ const ResponsiveLayout = preload("res://scripts/ui/responsive_layout.gd")
 const Units = preload("res://scripts/ui/ui_units.gd")
 var _units_dirty := true
 var _units_revision := -1
+var _case_units_pending: Dictionary = {}
 const WebWheelPointer = preload("res://scripts/ui/web_wheel_pointer.gd")
 var _web_wheel_pointer := WebWheelPointer.new()
 const MotionConfig = preload("res://scripts/presentation/wind_field.gd")
@@ -158,9 +159,17 @@ func _process(_delta: float) -> void:
 		get_tree().root.size_changed.emit()
 	if _units_dirty:
 		_units_dirty = false
+		_case_units_pending.clear()
 		Units.ensure_tree(self)
 		_queue_presentation_chrome()
 		if is_instance_valid(_readability_fitter): _readability_fitter.refit()
+	elif not _case_units_pending.is_empty():
+		var pending := _case_units_pending
+		_case_units_pending = {}
+		for id: int in pending:
+			var control := instance_from_id(id) as Control if is_instance_id_valid(id) else null
+			if is_instance_valid(control) and is_ancestor_of(control):
+				Units.ensure_control(control)
 	if not _closing and not _title_blocking:
 		var occupied: bool = busy or (is_instance_valid(craft_window) and craft_window.visible) or (is_instance_valid(practice_room) and practice_room.visible)
 		GameState.pump_background_people(occupied)
@@ -1795,7 +1804,17 @@ func _refresh_energy_presentation() -> void:
 func _units_node_added(node: Node) -> void:
 	if node is Control and is_ancestor_of(node):
 		Units.capture(node)
-		_units_dirty = true
+		if not queue_case_units(node): _units_dirty = true
+
+
+func queue_case_units(control: Control) -> bool:
+	if not OS.has_feature("web") or current_screen != "consultation" or not is_instance_valid(screen):
+		return false
+	var board := screen.get("case_board") as Control
+	if not is_instance_valid(board) or not board.is_ancestor_of(control):
+		return false
+	_case_units_pending[control.get_instance_id()] = true
+	return true
 
 func _input(event: InputEvent) -> void:
 	_show_busy_feedback(event)

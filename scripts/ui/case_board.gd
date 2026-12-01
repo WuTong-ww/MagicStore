@@ -646,6 +646,7 @@ func _refresh_slots() -> void:
 		_slot_signatures[row.id] = signature
 		_clear(slot)
 		Materials.apply_panel(slot,"plain")
+		queue_units(slot)
 		var column := VBoxContainer.new()
 		column.name = "CaseSlotContent"
 		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -758,6 +759,11 @@ func _refresh_evidence_selection() -> void:
 	for token: Node in evidence_box.get_children():
 		if token is EvidenceToken:
 			token.set_pressed_no_signal(token.evidence_id == _selected_evidence)
+
+
+func queue_units(control: Control) -> void:
+	if is_instance_valid(host) and host.has_method("queue_case_units"):
+		host.queue_case_units(control)
 
 
 func _clear(node: Node) -> void:
