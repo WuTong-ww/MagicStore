@@ -58,7 +58,7 @@ func configure(value: Dictionary, expression: String = "neutral", catalog: Dicti
 		if generation != _generation: return
 		_signature = signature
 	_show_placeholder = false
-	if is_instance_valid(layer_canvas): layer_canvas.show()
+	if is_instance_valid(layer_canvas): layer_canvas.visible = not is_instance_valid(art_fallback) or not art_fallback.visible
 	queue_redraw()
 
 
@@ -68,7 +68,7 @@ static func world_art_ready(node: Node) -> bool:
 
 
 func _draw() -> void:
-	if not _show_placeholder: return
+	if not _show_placeholder or (is_instance_valid(art_fallback) and art_fallback.visible): return
 	var extent := minf(size.x,size.y)
 	var color := get_theme_color("font_disabled_color","Button")
 	draw_circle(size*Vector2(0.5,0.28), extent*0.15, color)

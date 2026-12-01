@@ -417,7 +417,7 @@ func _set_closing_primary(primary: bool) -> void:
 
 func _refresh_journal(daily: Dictionary) -> void:
 	var staged := OS.has_feature("web")
-	var world_ready := not staged or Portrait.world_art_ready(self)
+	var world_ready := Portrait.world_art_ready(self)
 	var world_mounted := world_ready and not _journal_world_ready
 	_journal_world_ready = world_ready
 	var queue: Array = daily.get("queue",[])
