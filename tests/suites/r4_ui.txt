@@ -5,6 +5,7 @@ res://tests/integration/commission_flow.gd
 res://tests/integration/case_echo.gd
 res://tests/ui/short_case_clicks.gd
 res://tests/ui/case_slot_scroll.gd
+res://tests/ui/canvas_modals.gd
 res://tests/ui/card_faces.gd
 res://tests/ui/note_tabs.gd
 res://tests/ui/note_read_receipts.gd

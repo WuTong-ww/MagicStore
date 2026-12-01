@@ -2,6 +2,7 @@ extends SceneTree
 const UITeardown = preload("res://tests/ui_teardown.gd")
 
 const ArrivalUI = preload("res://scripts/ui/arrival_ui.gd")
+const ModalConfirmation = preload("res://scripts/ui/modal_confirmation.gd")
 const Shop = preload("res://scripts/shop/shop.gd")
 var checks := 0
 var failures := 0
@@ -18,6 +19,10 @@ func check(ok: bool, label: String) -> void:
 	if not ok:
 		failures += 1
 		printerr("ARRIVAL UI FAIL: " + label)
+
+func action_confirmation(main: Control) -> ModalConfirmation:
+	var dialog := main._top_modal() as ModalConfirmation
+	return dialog if dialog != null and dialog.name == "ArrivalActionConfirmation" else null
 
 func check_craft_source_costs(game: Node) -> void:
 	var catalog: Dictionary = game.shop_view().catalog
@@ -97,13 +102,13 @@ func run() -> void:
 		var extra := {"recipe_id": "calming_incense"} if kind != "gather_material" else {"site_id": "riverside"}
 		main.screen.act(kind, extra)
 		await settle()
-		var dialog := main.screen.find_child("ArrivalActionConfirmation", true, false) as ConfirmationDialog
+		var dialog := action_confirmation(main)
 		check(dialog != null and dialog.visible, "long action asks before spending resources / " + kind)
 		if dialog != null:
 			var minutes := ArrivalUI.action_minutes(kind, extra)
 			check(dialog.dialog_text.contains("将有 %d 位候客可能离开" % game.departure_risk(minutes)), "confirmation shows exact departure risk / " + kind)
 			check(game.snapshot() == before, "opening confirmation does not alter game state / " + kind)
-			dialog.canceled.emit()
+			dialog.get_cancel_button().pressed.emit()
 			await settle()
 			check(game.snapshot() == before, "cancel leaves clock and save unchanged / " + kind)
 	# Successful commits replace Session; enable this fixture's existing debug path at use.
@@ -121,10 +126,10 @@ func run() -> void:
 		var before: Dictionary = game.snapshot()
 		main.workbench._run("learn_method", {"method_id": learning.method_id})
 		await settle()
-		var dialog := main.workbench.find_child("ArrivalActionConfirmation", true, false) as ConfirmationDialog
+		var dialog := action_confirmation(main)
 		check(dialog != null and dialog.visible, "study window uses the same pre-action confirmation")
 		if dialog != null:
-			dialog.canceled.emit()
+			dialog.get_cancel_button().pressed.emit()
 			await settle()
 		check(game.snapshot() == before, "canceling study preserves saved state")
 	main.workbench.hide()
@@ -133,9 +138,9 @@ func run() -> void:
 	var clock_before := int(game.state.clock_minutes)
 	main.screen.act("gather_material", {"site_id": "riverside"})
 	await settle()
-	var gather_dialog := main.screen.find_child("ArrivalActionConfirmation", true, false) as ConfirmationDialog
+	var gather_dialog := action_confirmation(main)
 	if gather_dialog != null:
-		gather_dialog.confirmed.emit()
+		gather_dialog.get_ok_button().pressed.emit()
 		await settle()
 	check(int(game.state.clock_minutes) == clock_before + ArrivalUI.action_minutes("gather_material", {"site_id": "riverside"}), "confirmed gather enters the shared saved action boundary")
 	main.people_panel.set_view({"queue": [], "outside_queue": [{"arrival_id": "outside_fixture", "npc_id": "outside_npc", "name": "门外来客", "source": "burst_word_of_mouth", "patience_ratio": 0.5, "patience_minutes": 20}], "appointment_requests": [{"arrival_id": "request_fixture", "npc_id": "request_npc", "name": "预约来客", "source": "burst_group_referral"}]})

@@ -53,38 +53,17 @@ static func panel(role: String = "paper", variant: String = "") -> PanelContaine
 	Materials.apply_panel(node,role,variant)
 	return node
 
-static func paper_window(window: Window, role: String = "dialogue") -> void:
-	# This Window-local theme never changes the shared application theme.
-	window.transparent_bg = true
-	window.transparent = true
-	if not window.has_meta("responsive_design_size"):
-		window.set_meta("responsive_design_size",window.size)
-	var background := window.get_node_or_null("PaperWindowBackground") as Panel
-	if background == null:
-		background = Panel.new()
-		background.name = "PaperWindowBackground"
-		background.theme = load("res://themes/paper.tres")
-		background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		window.add_child(background)
-		window.move_child(background,0)
-		background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	background.set_meta("material_fixed_layout",true)
-	background.set_meta("material_window_content",true)
-	background.set_as_top_level(false)
-	Materials.apply_panel(background,role)
+static func paper_dialog_theme(source: Theme) -> Theme:
+	var base := Units.design_theme(source if source != null else load("res://themes/paper.tres") as Theme)
+	var local := base.duplicate() as Theme
 	var style := Style.load_config()
-	if style.is_empty() or window.get_meta("material_window_theme",false): return
-	var base: Theme = window.get_meta(Units.THEME_SOURCE,window.theme) if window.theme != null else load("res://themes/paper.tres") as Theme
-	base = Units.design_theme(base)
-	var local: Theme = base.duplicate() as Theme
-	for slot: String in ["background","embedded_border","embedded_unfocused_border"]:
-		local.set_stylebox(slot,"Window",StyleBoxEmpty.new())
-	for type: String in ["Panel","PanelContainer","ItemList","Tree","TabContainer","AcceptDialog","ConfirmationDialog"]:
+	for type: String in ["ItemList","Tree","TabContainer"]:
 		local.set_stylebox("panel",type,StyleBoxEmpty.new())
 	for type: String in ["LineEdit","TextEdit"]:
 		var previous: StyleBox = base.get_stylebox("normal",type)
 		var empty := StyleBoxEmpty.new()
-		for side: int in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]: empty.set_content_margin(side,previous.get_margin(side))
+		for side: int in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]:
+			empty.set_content_margin(side,previous.get_margin(side))
 		local.set_stylebox("normal",type,empty)
 		local.set_stylebox("read_only",type,empty)
 		local.set_stylebox("focus",type,_paper_focus(style))
@@ -94,16 +73,7 @@ static func paper_window(window: Window, role: String = "dialogue") -> void:
 		selected.bg_color = Color(style.colors.paper_hover)
 		local.set_stylebox("selected",type,selected)
 		local.set_stylebox("selected_focus",type,selected)
-	for slot: String in ["tab_unselected","tab_hovered","tab_disabled"]:
-		local.set_stylebox(slot,"TabBar",StyleBoxEmpty.new())
-	local.set_stylebox("tab_selected","TabBar",_paper_focus(style))
-	local.set_stylebox("tab_focus","TabBar",_paper_focus(style))
-	local.set_color("title_color","Window",Color(style.colors.ink))
-	var font_config := Fonts.load_config()
-	if not font_config.is_empty() and ResourceLoader.exists(font_config.regular):
-		local.set_font("title_font","Window",load(str(font_config.regular)) as Font)
-	window.theme = local
-	window.set_meta("material_window_theme",true)
+	return local
 
 static func _paper_focus(style: Dictionary) -> StyleBoxFlat:
 	var focus := StyleBoxFlat.new()

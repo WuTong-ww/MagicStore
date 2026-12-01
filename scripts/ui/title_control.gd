@@ -15,6 +15,7 @@ const ViewportMetrics = preload("res://scripts/ui/viewport_metrics.gd")
 const ResponsiveLayout = preload("res://scripts/ui/responsive_layout.gd")
 const CoverTypography = preload("res://scripts/ui/cover_typography.gd")
 const Credits = preload("res://scripts/ui/title_credits.gd")
+const ModalPanel = preload("res://scripts/ui/modal_panel.gd")
 const Units = preload("res://scripts/ui/ui_units.gd")
 const Readability = preload("res://scripts/ui/readability.gd")
 signal new_requested(name: String)
@@ -34,19 +35,19 @@ var sign_static_parent: Control
 var window_light_image: Image
 var window_mask_image: Image
 var window_glow_atlas: AtlasTexture
-var overlay_root: Control
 var safe_ui_root: Control
 var responsive_config: Dictionary = {}
 var window_glow: TextureRect
 var status: Label
 var buttons: Dictionary = {}
-var new_panel: PanelContainer
+var new_panel: ModalPanel
 var new_name: LineEdit
 var new_submit: Button
 var new_cancel: Button
 var new_next_name: Button
 var credits_panel: PanelContainer
-var notes_panel: PanelContainer
+var credits_modal: ModalPanel
+var notes_panel: ModalPanel
 var opening_notes: Control
 var _opening_notes_layout: VBoxContainer
 var title_visual: Control
@@ -234,18 +235,21 @@ func _build() -> void:
 	status = UI.label("",int(config.layout.notice_font),Color(config.layout.text_color))
 	safe_ui_root.add_child(status)
 	_place(status,config.layout.notice_rect)
-	overlay_root = Control.new()
-	overlay_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(overlay_root)
 	_build_new_panel()
+	var credits_rect: Array = config.layout.credits_rect
+	credits_modal = host.make_modal("CreditsModal","",Vector2(credits_rect[2],credits_rect[3]),"paper")
 	credits_panel = Credits.new()
 	credits_panel.configure(config)
-	overlay_root.add_child(credits_panel)
+	credits_modal.mount(credits_panel)
 	credits_panel.close_requested.connect(_close_credits)
+	credits_modal.close_requested.connect(_close_credits)
 	credits_panel.hide()
-	notes_panel = _panel(config.layout.notes_rect)
+	var notes_rect: Array = config.layout.notes_rect
+	notes_panel = host.make_modal("OpeningNotesModal","",Vector2(notes_rect[2],notes_rect[3]))
+	notes_panel.close_requested.connect(_close_opening)
 	opening_notes = Notes.new()
-	_opening_notes_layout = _box(notes_panel)
+	_opening_notes_layout = VBoxContainer.new()
+	notes_panel.mount(_opening_notes_layout)
 	var note_scroll := ScrollContainer.new()
 	note_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	note_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -297,32 +301,12 @@ func _build_cover_heading() -> void:
 	title_seal.add_child(title_seal_text)
 	title_seal_text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-func _panel(rect: Array) -> PanelContainer:
-	var panel := UI.panel()
-	overlay_root.add_child(panel)
-	_place(panel,rect)
-	return panel
-
-func _box(parent: Control) -> VBoxContainer:
-	var margin := UI.margin(int(config.layout.panel_margin))
-	parent.add_child(margin)
-	var box := VBoxContainer.new()
-	Units.constant(box,"separation",float(config.layout.gap))
-	margin.add_child(box)
-	return box
-
 func _build_new_panel() -> void:
-	new_panel = _panel(config.layout.new_panel_rect)
-	var box := _box(new_panel)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	box.add_child(scroll)
-	var form := VBoxContainer.new()
-	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	Units.constant(form,"separation",float(config.layout.gap))
-	scroll.add_child(form)
-	box = form
+	var bounds: Array = config.layout.new_panel_rect
+	new_panel = host.make_modal("NewStoreModal","",Vector2(bounds[2],bounds[3]))
+	new_panel.close_requested.connect(_cancel_new_store)
+	var box := new_panel.scroll_column("NewStoreScroll")
+	Units.constant(box,"separation",float(config.layout.gap))
 	var prompt := UI.label(str(config.copy.name_prompt),int(config.layout.body_font))
 	box.add_child(prompt)
 	Units.font(prompt,"font_size",float(config.layout.body_font))
@@ -343,13 +327,15 @@ func _build_new_panel() -> void:
 		if not request_pending: new_requested.emit(new_name.text))
 	new_submit.name = "TitleCreate"
 	box.add_child(new_submit)
-	new_cancel = UI.button(str(config.copy.cancel),func():
-		if request_pending: return
-		host.cancel_ui_new_game()
-		new_panel.hide()
-		refresh_continue())
+	new_cancel = UI.button(str(config.copy.cancel),_cancel_new_store)
 	box.add_child(new_cancel)
 	new_panel.hide()
+
+func _cancel_new_store() -> void:
+	if request_pending: return
+	host.cancel_ui_new_game()
+	new_panel.hide()
+	refresh_continue()
 
 func _activate(id: String) -> void:
 	if request_pending or entering or new_panel.visible or credits_panel.visible: return
@@ -360,18 +346,20 @@ func _activate(id: String) -> void:
 			new_name.text = str(pending.get("name",config.copy.default_name))
 			new_name.editable = pending.is_empty()
 			new_submit.text = str(config.copy.create if pending.is_empty() else config.copy.retry)
-			new_panel.show()
+			new_panel.present()
 			refresh_continue()
 			new_next_name.disabled = not pending.is_empty()
 			if not pending.is_empty() or ViewportMetrics.measure(self).get("compact",false): new_submit.grab_focus()
 			else: new_name.grab_focus()
 		"settings": settings_requested.emit()
 		"credits":
+			credits_modal.present()
 			credits_panel.open()
 			refresh_continue()
 
 func _close_credits() -> void:
 	credits_panel.hide()
+	credits_modal.hide()
 	refresh_continue()
 	buttons["credits"].grab_focus()
 
@@ -452,7 +440,6 @@ func _layout() -> void:
 	if not ViewportMetrics.valid(metrics): return
 	for button: Button in buttons.values():
 		Units.ensure_tree(button)
-	Units.ensure_tree(overlay_root)
 	var available: Rect2 = ResponsiveLayout.safe_box(metrics,Units.css(self,float(responsive_config.safe_margin)))
 	# The title's 1920x1080 canvas describes composition in the supplied art.
 	# Reproject each live control into a real local rectangle; no text root scales.
@@ -501,15 +488,6 @@ func _layout() -> void:
 	new_next_name.visible = compact
 	if is_instance_valid(title_seal): title_seal.visible = not compact
 	if compact: _layout_compact_menu(available,metrics)
-	var modal_area := Rect2(Vector2.ZERO,metrics.visible_css) if compact else available
-	for descriptor: Array in [[new_panel,config.layout.new_panel_rect],[notes_panel,config.layout.notes_rect]]:
-		var panel: PanelContainer = descriptor[0]
-		var rectangle: Array = descriptor[1]
-		var minimum := Units.css_vector(self,Vector2(rectangle[2],rectangle[3])).max(panel.get_combined_minimum_size()*metrics.css_per_local_unit)
-		ResponsiveLayout.apply(panel,ResponsiveLayout.fit_minimum(minimum,modal_area,metrics,Vector2(0.5,0.5),compact))
-	# Credits keep CSS body size; overflow belongs to their inner scroll view.
-	var credits_size := Units.css_vector(self,Vector2(config.layout.credits_rect[2],config.layout.credits_rect[3])).min(available.size)
-	ResponsiveLayout.apply(credits_panel,ResponsiveLayout.fit_minimum(credits_size,modal_area,metrics,Vector2(0.5,0.5),compact))
 
 func _layout_compact_menu(available: Rect2, metrics: Dictionary) -> void:
 	var compact: Dictionary = responsive_config.compact
@@ -559,6 +537,7 @@ func finish_entry(result: Dictionary, is_new: bool, command_id: String) -> void:
 	safe_ui_root.hide()
 	new_panel.hide()
 	credits_panel.hide()
+	credits_modal.hide()
 	for button: Button in buttons.values(): button.disabled = true
 	var had_title := visible and art_root.visible
 	show()
@@ -588,7 +567,7 @@ func finish_entry(result: Dictionary, is_new: bool, command_id: String) -> void:
 			opening_notes.set_view(public,str(GameState.player_snapshot().get("save_id","")))
 			opening_notes.select_page(str(first[0].id))
 			awaiting_note = true
-			notes_panel.show()
+			notes_panel.present()
 			opening_notes.body.grab_focus()
 			return
 		host.show_notice(str(config.copy.notes_unavailable))
@@ -605,6 +584,9 @@ func _close_opening() -> void:
 
 func dismiss_direct() -> void:
 	if transition != null and transition.is_running(): transition.kill()
+	for modal: ModalPanel in [new_panel,credits_modal,notes_panel]:
+		if is_instance_valid(modal): modal.hide()
+	if is_instance_valid(credits_panel): credits_panel.hide()
 	entering = false
 	awaiting_note = false
 	if is_instance_valid(motion_controller): motion_controller.set_active(false)
@@ -622,3 +604,5 @@ func shutdown_async() -> bool:
 func _exit_tree() -> void:
 	if transition != null and transition.is_running(): transition.kill()
 	if light_tween != null and light_tween.is_running(): light_tween.kill()
+	for modal: ModalPanel in [new_panel,credits_modal,notes_panel]:
+		if is_instance_valid(modal): modal.queue_free()

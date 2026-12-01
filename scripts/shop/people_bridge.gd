@@ -7,6 +7,7 @@ const Memory = preload("res://scripts/people/memory.gd")
 const Events = preload("res://scripts/divination/event_rules.gd")
 const GeneratedCases = preload("res://scripts/divination/generated_cases.gd")
 const DailyLoop = preload("res://scripts/core/daily_loop.gd")
+const CommissionFlow = preload("res://scripts/shop/commission_flow.gd")
 const CaseSchema = preload("res://scripts/divination/case_schema.gd")
 const Appearance = preload("res://scripts/people/appearance.gd")
 const Catalog = preload("res://scripts/divination/catalog.gd")
@@ -253,7 +254,8 @@ static func start(state: Dictionary, action: Dictionary, divination: Variant, co
 		"reading": {}, "started_at": int(state.clock_minutes), "ended_at": -1, "arrival_id": arrival_id, "intent": row.intent}
 	state.visits.append(visit)
 	state.active_visit_id = visit_id
-	if not divination.add_case(state, visit, case_id, true, context):
+	var schedule_event := CommissionFlow.daily_kind(state,visit).is_empty()
+	if not divination.add_case(state, visit, case_id, schedule_event, context):
 		return _fail("CASE_INVALID", "无法建立这位来客的案例。")
 	if prior and divination.data.cases.get(case_id,{}).get("generated",false):
 		visit.dialogue[0].text = divination.opening(npc_id,case_id,true,visit.clue_ids)

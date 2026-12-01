@@ -36,7 +36,7 @@ func run() -> void:
 		check(menus.size() == 4,"four real wooden-sign menu controls exist")
 		for id: String in ["continue","new","settings","credits"]:
 			check(title.find_child("TitleMenu_"+id,true,false) != null,"expected menu control / "+id)
-	var save_window: Window = main.get("save_window")
+	var save_window: Control = main.get("save_window")
 	check(not save_window.visible,"startup no longer auto-opens the save book")
 	check(game.snapshot() == before,"the TITLE presence probe changes no saved game state")
 	check(await main.prepare_close_async(),"existing Main releases its real presentation resources")

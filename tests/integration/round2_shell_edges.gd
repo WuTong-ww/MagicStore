@@ -1,4 +1,5 @@
 extends SceneTree
+const ModalMetrics = preload("res://scripts/ui/viewport_metrics.gd")
 const UITeardown = preload("res://tests/ui_teardown.gd")
 ## Local async fixture: no HTTP, user saves, or external account state.
 const Shell = preload("res://scripts/ui/shell_config.gd")
@@ -185,23 +186,23 @@ func check_header_transactions() -> void:
 
 func check_popups() -> void:
 	var before: Dictionary = game.snapshot()
-	var requested_people: Array[Vector2i] = []
-	main.people_window.about_to_popup.connect(func(): requested_people.append(main.people_window.size), CONNECT_ONE_SHOT)
+	var requested_people: Array[Rect2] = []
+	var metrics := ModalMetrics.measure(main)
+	var bounds := Rect2(Vector2.ZERO,metrics.visible_css).grow(1)
+	main.people_window.visibility_changed.connect(func(): requested_people.append(ModalMetrics.css_rect(main.people_window,metrics)),CONNECT_ONE_SHOT)
 	main.open_people()
 	await settle()
-	check(main.people_window.visible, "people popup opens at minimum window size")
-	check(main.people_window.size.x <= mini(root.size.x, 960) and main.people_window.size.y <= root.size.y, "people popup fits 800x600 and 960 width limit")
-	check(main.people_window.position.x >= 0 and main.people_window.position.y >= 0, "people popup never starts outside viewport")
-	check(requested_people.size() == 1 and requested_people[0].x <= mini(root.size.x, 960) and requested_people[0].y <= root.size.y, "requested people dimensions fit before headless OS normalization")
+	check(main.people_window.visible and main._top_modal() == main.people_window, "people modal opens at minimum canvas size")
+	check(bounds.encloses(ModalMetrics.css_rect(main.people_window,metrics)), "people modal fits the whole 800x600 canvas")
+	check(requested_people.size() == 1 and bounds.encloses(requested_people[0]), "people modal is already fitted when it appears")
 	main.people_window.hide()
-	var requested_history: Array[Vector2i] = []
-	main.history_window.about_to_popup.connect(func(): requested_history.append(main.history_window.size), CONNECT_ONE_SHOT)
+	var requested_history: Array[Rect2] = []
+	main.history_window.visibility_changed.connect(func(): requested_history.append(ModalMetrics.css_rect(main.history_window,metrics)),CONNECT_ONE_SHOT)
 	main.show_history()
 	await settle()
-	check(main.history_window.visible, "history popup opens at minimum window size")
-	check(main.history_window.size.x <= mini(root.size.x, 960) and main.history_window.size.y <= root.size.y, "history popup fits 800x600 and 960 width limit")
-	check(main.history_window.position.x >= 0 and main.history_window.position.y >= 0, "history popup never starts outside viewport")
-	check(requested_history.size() == 1 and requested_history[0].x <= mini(root.size.x, 960) and requested_history[0].y <= root.size.y, "requested history dimensions fit before headless OS normalization")
+	check(main.history_window.visible and main._top_modal() == main.history_window, "history modal opens at minimum canvas size")
+	check(bounds.encloses(ModalMetrics.css_rect(main.history_window,metrics)), "history modal fits the whole 800x600 canvas")
+	check(requested_history.size() == 1 and bounds.encloses(requested_history[0]), "history modal is already fitted when it appears")
 	main.history_window.hide()
 	check(game.snapshot() == before, "opening information popups preserves saved state")
 

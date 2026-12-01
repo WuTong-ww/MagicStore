@@ -30,16 +30,16 @@ func configure_from_settings(url: String, model: String, key: String) -> bool:
 	var before: Dictionary = game.snapshot()
 	main.open_network_settings()
 	await process_frame
-	var dialog: ConfirmationDialog
-	for child: Node in main.get_children():
-		if child is ConfirmationDialog and child.title == "设置" and not child.is_queued_for_deletion():
-			dialog = child
-	if dialog == null:
+	var dialog: Control = main._top_modal()
+	if dialog == null or dialog.name != "NetworkSettings":
+		return false
+	var actions := dialog.find_children("*","Button",true,false).filter(func(button: Button) -> bool: return button.text == "应用")
+	if actions.size() != 1:
 		return false
 	dialog.find_child("ApiUrl",true,false).text = url
 	dialog.find_child("ApiModel",true,false).text = model
 	dialog.find_child("ApiKey",true,false).text = key
-	dialog.confirmed.emit()
+	actions[0].pressed.emit()
 	await process_frame
 	return game.connection_settings().model == model and game.connection_settings().key_set and game.snapshot() == before
 

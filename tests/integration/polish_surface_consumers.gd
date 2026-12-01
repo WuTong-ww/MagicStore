@@ -1,5 +1,7 @@
 extends SceneTree
 const Teardown = preload("res://tests/ui_teardown.gd")
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
+const Materials = preload("res://scripts/ui/panel_materials.gd")
 var checks := 0
 var failures := 0
 var main: Control
@@ -36,20 +38,22 @@ func run() -> void:
 	var front_was_visible := front.visible
 	main.open_saves()
 	await settle()
-	check(main.save_window.get_node("PaperWindowBackground").get_meta("material_role","") == "notebook" and main.save_window.has_node("SaveNotebookPages"),"save book has one material and two live pages")
-	check(not front.visible and main.scene_holder.visible,"save book hides other UI panels while retaining actual scene art")
+	check(main.save_window.get_node("PaperWindowBackground").get_meta("material_role","") == "notebook" and main.save_window.content_root.has_node("SaveNotebookPages"),"save book has one material and two live pages")
+	check(front.visible == front_was_visible and main.scene_holder.visible,"opening the save book preserves the underlying scene and journal visibility")
 	var overlays: Array[Node] = main.find_children("*","ColorRect",true,false).filter(func(node: Node) -> bool: return node.get_meta("material_modal_backdrop",false) and node.is_visible_in_tree())
-	check(overlays.size() == 1 and is_equal_approx(overlays[0].color.a,0.15),"exactly one data-owned fifteen-percent modal dimmer is visible")
+	check(overlays.size() == 1 and overlays[0].color.is_equal_approx(Materials.backdrop_color()),"exactly one modal dimmer uses the configured tint")
+	if overlays.size() == 1:
+		var scrim: ColorRect = overlays[0]
+		var metrics := Metrics.measure(main)
+		check(scrim.mouse_filter == Control.MOUSE_FILTER_STOP and Metrics.css_rect(scrim,metrics).grow(1).encloses(Rect2(Vector2.ZERO,metrics.visible_css)) and main._top_modal() == main.save_window,"the canvas scrim blocks background input while the save book stays on top")
 	check(not main.people_window.visible and not main.history_window.visible and not main.workbench.visible,"save book hides every competing popup")
 	main.save_window.hide()
 	await settle()
 	check(front.visible == front_was_visible,"closing the book restores the prior panel presentation")
 	main.open_network_settings()
 	await settle()
-	var settings: Window
-	for node: Node in main.get_children():
-		if node is Window and node.title == "设置" and node.visible: settings = node
-	check(settings != null and settings.has_node("PaperWindowBackground") and settings.get_node("PaperWindowBackground").get_meta("material_role","") == "dialogue","settings are one actual letter sheet")
+	var settings: Control = main._top_modal()
+	check(settings != null and settings.name == "NetworkSettings" and settings.has_node("PaperWindowBackground") and settings.get_node("PaperWindowBackground").get_meta("material_role","") == "dialogue","settings are one actual letter sheet")
 	if settings != null:
 		check(settings.find_child("SettingsLetterScroll",true,false) is ScrollContainer,"settings preserve complete content with a real scroll container inside the letter margins")
 		settings.hide()

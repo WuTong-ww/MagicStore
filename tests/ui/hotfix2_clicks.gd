@@ -42,36 +42,6 @@ func layout_checks() -> void:
 		check(root.get_visible_rect().encloses(rect(board.flow.guide)),"first-case guide stays entirely inside viewport")
 	check(metrics.visible_css == Vector2(dimensions),"target CSS viewport remains exact / requested="+str(dimensions)+" CSS="+str(metrics.visible_css)+" root="+str(root.size)+" native="+str(DisplayServer.window_get_size()))
 
-func window_click(control: Control) -> bool:
-	var window := control.get_window()
-	check(window == main.echo_window and window.visible,"review target belongs to the active visible window")
-	check(control.is_visible_in_tree(),"review target is visible / "+str(control.name))
-	var window_point := control.get_global_transform_with_canvas()*(control.size*0.5)
-	# Embedded windows receive input through their parent window manager. Their
-	# viewport basis differs from the root's production basis after CSS fitting.
-	var point: Vector2 = root.get_screen_transform().affine_inverse()*window.get_screen_transform()*window_point
-	check(window.get_visible_rect().has_point(window_point) and root.get_visible_rect().has_point(point),"review pointer lies inside both visible viewports / window=%s / root=%s"%[window_point,point])
-	var motion := InputEventMouseMotion.new()
-	motion.position = point
-	motion.global_position = point
-	root.push_input(motion,true)
-	await process_frame
-	var hovered := window.gui_get_hovered_control()
-	var root_hover := root.gui_get_hovered_control()
-	check(hovered == control or (hovered != null and control.is_ancestor_of(hovered)),"review pointer hits actual visible target / target=%s / actual=%s / root_hover=%s / local=%s / root_point=%s / window_pos=%s / window_size=%s / window_visible=%s / window_final=%s / window_screen=%s / root_screen=%s / control_canvas=%s"%[control.name,hovered.name if hovered != null else "none",root_hover.name if root_hover != null else "none",window_point,point,window.position,window.size,window.get_visible_rect(),window.get_final_transform(),window.get_screen_transform(),root.get_screen_transform(),control.get_global_transform_with_canvas()])
-	if hovered != control and (hovered == null or not control.is_ancestor_of(hovered)): return false
-	var event := InputEventMouseButton.new()
-	event.button_index = MOUSE_BUTTON_LEFT
-	event.position = point
-	event.global_position = point
-	event.pressed = true
-	root.push_input(event,true)
-	event = event.duplicate()
-	event.pressed = false
-	root.push_input(event,true)
-	await settle()
-	return true
-
 func complete_day() -> void:
 	var drawer: Control = main.screen.get_node("FrontDrawer")
 	if drawer.expanded and not await click(drawer.bookmark): return
@@ -150,18 +120,21 @@ func complete_day() -> void:
 		return
 	check(main.echo_page.find_children("CaseEchoRow_*","VBoxContainer",true,false).size() == 3,"review reveals all three original judgments")
 	var lamps: Control = main.echo_page.find_child("CaseEchoLamps",true,false)
-	check(lamps != null and lamps.is_visible_in_tree() and main.echo_window.get_visible_rect().encloses(rect(lamps)),"review lamps stay visible in the paper footer")
-	check(lamps != null and rect(lamps).position.x > main.echo_window.get_visible_rect().get_center().x,"oil lamps sit at the lower right of the notebook")
+	var metrics := Metrics.measure(main)
+	var panel_bounds := Metrics.css_rect(main.echo_window,metrics)
+	var lamps_bounds := Metrics.css_rect(lamps,metrics)
+	check(lamps != null and lamps.is_visible_in_tree() and panel_bounds.grow(1).encloses(lamps_bounds),"review lamps stay visible in the paper footer")
+	check(lamps != null and lamps_bounds.position.x > panel_bounds.get_center().x,"oil lamps sit at the lower right of the notebook")
 	await capture("revealed")
-	var close: Control = main.echo_page.find_child("CloseCaseEcho",true,false)
-	if close == null or not await window_click(close): return
+	var close: Control = main.echo_window.paper_close
+	check(close != null and main._top_modal() == main.echo_window and main.echo_window.is_ancestor_of(close),"review target belongs to the active canvas modal")
+	if close == null or not await click(close): return
 	check(not main.echo_window.visible,"review closes using its visible paper button")
 	if not await click(main.screen.begin_button): return
 	check(main.current_screen == "consultation" and not game.active_visit().is_empty() and int(game.daily_loop_view().day) == 2,"day-two first guest enters by visible button")
 
 func run() -> void:
 	check(not JournalConfig.load_config().is_empty(),"front journal JSON validates")
-	root.gui_embed_subwindows = true
 	game = root.get_node("GameState")
 	game.configure_api("","","")
 	game.set_people_generation_options(false)

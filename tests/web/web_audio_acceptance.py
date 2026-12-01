@@ -57,10 +57,19 @@ def click(page, name, *, x_offset=0, y_offset=0):
     page.mouse.click(target["x"] + x_offset, target["y"] + y_offset)
 
 
+def enter_game(page):
+    # Godot starts in the same document. Its first frame dismisses the cover.
+    page.locator("#open-door").click(timeout=90_000, no_wait_after=True)
+    page.wait_for_function(
+        "() => Boolean(window.magicStoreWebQA) && !document.getElementById('loading')",
+        polling=450,
+        timeout=75_000,
+    )
+
+
 def open_door(page, url):
     page.goto(url, wait_until="commit", timeout=90_000)
-    page.locator("#open-door").click(timeout=90_000)
-    page.wait_for_function("Boolean(window.magicStoreWebQA)", timeout=30_000)
+    enter_game(page)
 
 
 def errors_for(page):
@@ -137,10 +146,23 @@ def audio_gameplay(page, result):
     wait_until(page, "q.case_phase === 'deduction'")
     materials = page.evaluate("() => {const q=window.magicStoreWebQA; q.sample(); return JSON.parse(q.case_materials);}")
     for index, slot in enumerate(materials["slots"]):
+        target = f"CaseSlot_{index}"
+        if index == len(materials["slots"]) - 1:
+            # The notebook keeps its scroll position when selecting evidence.
+            pane = snapshot(page, "CaseNotebookSlotsScroll")
+            prior = snapshot(page, target)
+            assert pane["x"] >= 0 and prior["x"] >= 0
+            page.mouse.move(pane["x"], pane["y"])
+            page.mouse.wheel(0, page.viewport_size["height"])
+            page.wait_for_function("""([name, oldY]) => {
+                const q = window.magicStoreWebQA;
+                q.sample(name);
+                return q.x >= 0 && q.y < oldY && q.y - 25 >= 0 && q.y - 25 < window.innerHeight;
+            }""", arg=[target, prior["y"]], polling=80, timeout=5000)
         evidence = next(i for i, slots in enumerate(materials["evidence"]) if slot in slots)
         click(page, f"CaseEvidence_{evidence}")
-        click(page, f"CaseSlot_{index}", y_offset=-25)
-        choose = lambda: click(page, f"CaseSlot_{index}/CaseAnswer_0")
+        click(page, target, y_offset=-25)
+        choose = lambda: click(page, f"{target}/CaseAnswer_0")
         if index == 0:
             result["steps"]["stamp_sfx_db"] = assert_sfx(page, choose)
         else:

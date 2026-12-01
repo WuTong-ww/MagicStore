@@ -3,6 +3,8 @@ extends SceneTree
 const Flow = preload("res://scripts/shop/commission_flow.gd")
 const CommissionPanel = preload("res://scripts/ui/commission_panel.gd")
 const Shop = preload("res://scripts/shop/shop.gd")
+const Events = preload("res://scripts/divination/event_rules.gd")
+const DailyLoop = preload("res://scripts/core/daily_loop.gd")
 var checks := 0
 var failures := 0
 var game: Node
@@ -124,13 +126,14 @@ func closing_projection(config: Dictionary) -> void:
 		invalid.sale_minutes = malformed
 		check(not Shop.config_valid(invalid),"sale duration is strictly validated / "+str(malformed))
 
-func late_shopping_fixture(label: String, minute: int) -> bool:
+func late_shopping_fixture(label: String, minute: int, product_id: String) -> bool:
 	check((await act("new_game",{"name":label})).success,"create isolated closing-time commission save")
 	for kind: String in ["read_morning_letters","next_customer","end_visit","next_customer"]:
 		var result := await act(kind)
 		check(result.success,"closing-time prerequisite / "+kind)
 		if not result.success: return false
 	var candidate: Dictionary = game.snapshot()
+	Shop._add(candidate,product_id,1,"legacy",candidate.save_id)
 	var day := floori(float(candidate.clock_minutes)/1440.0)
 	game._advance(candidate,day*1440+minute-int(candidate.clock_minutes))
 	check(saves.write_save(candidate).success,"isolated closing-time fixture validates and writes through SaveService")
@@ -142,15 +145,22 @@ func closing_transactions(config: Dictionary) -> void:
 	await process_frame
 	var minutes := int(game.shop_config.sale_minutes)
 	var closing := int(game.shop_config.rules.closing_minute)
-	if not await late_shopping_fixture("最后可售时刻",closing-minutes): return
+	var product_id := "restorative_draught"
+	if not await late_shopping_fixture("最后可售时刻",closing-minutes,product_id): return
 	var view: Dictionary = game.commission_view()
-	check(not view.items.is_empty(),"actual last valid sale minute still offers the stocked product")
-	if view.items.is_empty(): return
-	var offered: Dictionary = view.items.front()
+	var offers: Array = view.items.filter(func(item: Dictionary) -> bool: return item.item_id == product_id)
+	check(offers.size() == 1,"actual last valid minute offers another commissioned product")
+	if offers.is_empty(): return
+	var offered: Dictionary = offers.front()
 	var sold := await act("sell_product",{"item_id":offered.item_id},Flow.action_id(str(view.save_id),str(view.visit_id),"sale"))
 	check(sold.success and int(game.snapshot().clock_minutes)%1440 == closing and game.commission_view().completed,"real last-minute sale saves at the unchanged closing boundary")
 	check(game.shop_view().shop.ledger.back().cost.minutes == minutes,"real sale receipt retains the original configured duration")
-	if not await late_shopping_fixture("晚间婉拒送客",closing-minutes+1): return
+	check((await act("end_visit")).success,"send off the visitor with the alternate product")
+	await close_remaining_visits()
+	check((await act("next_day")).success,"advance to morning after the alternate product sale")
+	var letters := letters_for(str(view.visit_id))
+	check(letters.size() == 1 and str(letters[0].text).contains(offered.name),"a different real sale produces a letter naming its own product")
+	if not await late_shopping_fixture("晚间婉拒送客",closing-minutes+1,product_id): return
 	var before: Dictionary = game.snapshot()
 	var rejected := await act("sell_product",{"item_id":offered.item_id})
 	check(not rejected.success and rejected.error_code == "NOT_ENOUGH_TIME" and game.snapshot() == before,"real insufficient-time sale has no wallet, stock, clock or ledger effects")
@@ -186,6 +196,8 @@ func closing_transactions(config: Dictionary) -> void:
 	check(game.active_visit().is_empty() and game.daily_loop_view().completed == 2 and int(game.snapshot().clock_minutes)%1440 == closing,"late send-off completes reception without moving past closing")
 	panel.queue_free()
 	host.queue_free()
+	await close_remaining_visits()
+	check((await act("next_day")).success and letters_for(str(view.visit_id)).is_empty(),"a committed refusal receives no purchase or archive letter")
 
 func act(kind: String, fields: Dictionary = {}, command_id: String = "") -> Dictionary:
 	var command := fields.duplicate(true)
@@ -193,12 +205,69 @@ func act(kind: String, fields: Dictionary = {}, command_id: String = "") -> Dict
 	command["action_id"] = command_id if not command_id.is_empty() else game.make_id("commission_test")
 	return await game.execute_action_async(command)
 
+func letters_for(visit_id: String) -> Array:
+	return game.daily_loop_view().letters.filter(func(letter: Dictionary) -> bool: return letter.get("visit_id") == visit_id)
+
+func close_remaining_visits() -> void:
+	var flow: Dictionary = game.daily_loop_view()
+	for index: int in range(int(flow.completed),int(flow.total)):
+		check((await act("next_customer")).success,"start remaining commission / "+str(index))
+		check((await act("end_visit")).success,"end unfulfilled commission / "+str(index))
+	check((await act("close_shop")).success,"close the shop with committed reception and sale records")
+
+func morning_sale_letter(visit_id: String, guest_name: String, item_name: String, sale_id: String) -> void:
+	await close_remaining_visits()
+	var closed: Dictionary = game.snapshot()
+	var day_id: String = game.make_id("commission_next_day")
+	saves.fail_next_write = true
+	var failed := await act("next_day",{},day_id)
+	check(not failed.success and game.snapshot() == closed and letters_for(visit_id).is_empty(),"failed next-day save cannot publish a commission letter")
+	check((await act("next_day",{},day_id)).success,"next-day retry saves the commission's first morning")
+	var letters := letters_for(visit_id)
+	check(letters.size() == 1 and letters[0].name == guest_name and letters[0].get("kind") == "shopping" and str(letters[0].text).contains(item_name) and not letters[0].has("event_id"),"the buyer's only morning letter names the committed product and has no case event: "+str(letters))
+	var morning: Dictionary = game.snapshot()
+	check(morning.divination.cases[visit_id].event.is_empty(),"a new ordinary commission has no archive event")
+	check(game.daily_loop_view().letters.any(func(letter: Dictionary) -> bool: return letter.get("name") == "林照晚" and letter.has("event_id")),"the actual first investigation still delivers its own letter")
+	var day_replay := await act("next_day",{},day_id)
+	check(day_replay.success and day_replay.get("replayed",false) and game.snapshot() == morning and letters_for(visit_id) == letters,"the same next-day action cannot create duplicate mail")
+	var bare_ledger := morning.duplicate(true)
+	bare_ledger.processed_actions.erase(sale_id)
+	check(Flow.letters_view(bare_ledger,game.daily_loop_config.copy.shopping_letter).is_empty(),"a ledger row without its successful sale receipt cannot produce mail")
+	var epilogue := morning.duplicate(true)
+	var visit: Dictionary = epilogue.visits.filter(func(row: Dictionary) -> bool: return row.visit_id == visit_id).front()
+	epilogue.people.arrivals[visit.arrival_id].daily_kind = "epilogue"
+	check(Flow.letters_view(epilogue,game.daily_loop_config.copy.shopping_letter).is_empty(),"a story return cannot produce ordinary shopping mail")
+	check((await act("load_game",{"save_id":morning.save_id})).success and letters_for(visit_id) == letters,"reload at morning restores the same commission letter")
+	check((await act("read_morning_letters")).success and letters_for(visit_id) == letters,"reading the mail keeps one durable purchase letter")
+	await historical_sale_letter(visit_id,letters)
+
+func historical_sale_letter(visit_id: String, expected: Array) -> void:
+	var legacy: Dictionary = game.snapshot()
+	var visit: Dictionary = legacy.visits.filter(func(row: Dictionary) -> bool: return row.visit_id == visit_id).front()
+	var case: Dictionary = legacy.divination.cases[visit_id]
+	var data: Dictionary = game._divination.data
+	if case.event.is_empty():
+		case.event = Events.create(visit,data.cases[case.case_id].event)
+		Events.advance(legacy,data)
+		DailyLoop.deliver_letters(legacy,data)
+		check(case.event.feedback.report.is_empty(),"an undelivered legacy archive event is skipped before effects or memory recording")
+		var report := Events.disclose(legacy,case,visit,data.economy,data.cases[case.case_id].event)
+		legacy.daily_loop.letters.append({"name":legacy.people.profiles[visit.npc_id].name,"text":report.text,"event_id":report.event_id,"feedback_id":report.feedback_id})
+	check(saves.write_save(legacy).success,"an older save with a persisted archive report still validates")
+	var loaded := await act("load_game",{"save_id":legacy.save_id})
+	check(loaded.success and game.snapshot() == legacy,"historical world state reloads without rewriting its report")
+	var letters := letters_for(visit_id)
+	check(letters == expected and letters.size() == 1 and not letters[0].has("event_id"),"historical archive mail is replaced by the same receipt-backed purchase letter")
+
 func durable_button_flow() -> void:
 	game = root.get_node("GameState")
 	saves = root.get_node("SaveService")
-	saves.base_dir = "res://.tools/r4-commission-tests/"+game.make_id("run")
+	saves.base_dir = "res://.tools/commission-mail-verification/saves/"+game.make_id("run")
 	game.configure_api("","","")
 	game.set_people_generation_options(false)
+	var bad_copy: Dictionary = game.daily_loop_config.duplicate(true)
+	bad_copy.copy.shopping_letter = "谢谢你。"
+	check(not DailyLoop.config_valid(bad_copy),"commission letter copy must contain the purchased product placeholder")
 	# CASE tests own the first investigation; reach its actual ordered successor.
 	game._divination.board_config.enabled = false
 	check((await act("new_game",{"name":"小委托按钮测试"})).success,"real ordered save is created")
@@ -252,6 +321,7 @@ func durable_button_flow() -> void:
 	check(replay.success and replay.get("replayed",false) and game.snapshot() == committed,"dismiss replay cannot advance the counter again")
 	panel.queue_free()
 	host.queue_free()
+	await morning_sale_letter(visit_id,str(view.guest_name),str(offered.name),sale_id)
 
 func run() -> void:
 	var config := Flow.load_config()

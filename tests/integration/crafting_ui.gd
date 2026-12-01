@@ -2,12 +2,13 @@ extends SceneTree
 const Shop = preload("res://scripts/shop/shop.gd")
 const Rules = preload("res://scripts/shop/craft_rules.gd")
 const Teardown = preload("res://tests/ui_teardown.gd")
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 const SIZES: Array[Vector2i] = [Vector2i(1280,720),Vector2i(1920,1080)]
 var main: Control
 var game: Node
 var saves: Node
 var control: Control
-var window: Window
+var window: Control
 var output := ""
 var movie := false
 var checks := 0
@@ -25,17 +26,16 @@ func settle(count: int = 4) -> void:
 	for _index: int in range(count): await process_frame
 
 func mouse(point: Vector2, pressed: Variant = null) -> void:
-	var local_point: Vector2 = root.get_screen_transform().affine_inverse() * (window.get_screen_transform() * point)
 	if pressed != null: mouse_down = bool(pressed)
 	var motion := InputEventMouseMotion.new()
-	motion.position = local_point; motion.global_position = local_point
-	motion.relative = local_point-last_mouse
+	motion.position = point; motion.global_position = point
+	motion.relative = point-last_mouse
 	motion.button_mask = MOUSE_BUTTON_MASK_LEFT if mouse_down else 0
-	last_mouse = local_point
+	last_mouse = point
 	root.push_input(motion,true)
 	if pressed != null:
 		var button := InputEventMouseButton.new()
-		button.position = local_point; button.global_position = local_point
+		button.position = point; button.global_position = point
 		button.button_index = MOUSE_BUTTON_LEFT; button.pressed = bool(pressed)
 		root.push_input(button,true)
 
@@ -59,8 +59,8 @@ func capture(stage: String) -> void:
 		check(picture != null and picture.get_size() == dimensions and picture.save_png(path) == OK,"native stage capture / "+path)
 		frames.append({"stage":stage,"path":path,"width":dimensions.x,"height":dimensions.y,"sha256":FileAccess.get_sha256(path)})
 		var metrics: Dictionary = main.presentation_metrics()
-		var css_bounds := Rect2(Vector2(window.position)*metrics.css_per_local_unit,Vector2(window.size)*metrics.css_per_local_unit)
-		check(Rect2(Vector2(-1,-1),Vector2(root.size)+Vector2(2,2)).encloses(css_bounds),"complete modal fits actual CSS client / "+str(dimensions))
+		var css_bounds := Metrics.css_rect(window,metrics)
+		check(Rect2(Vector2.ZERO,metrics.visible_css).grow(1).encloses(css_bounds),"complete modal fits actual CSS client / "+str(dimensions))
 	root.size = SIZES[0]
 	await settle()
 	main._responsive_fit_visible()
@@ -75,7 +75,6 @@ func run() -> void:
 	output = "res://.tools/r3-craft/ui/"+game.make_id("movie" if movie else "run")
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output))
 	saves.base_dir = output.path_join("saves")
-	root.gui_embed_subwindows = true
 	root.size = SIZES[0]; root.content_scale_size = Vector2i(1920,1080)
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
@@ -95,7 +94,7 @@ func run() -> void:
 	await settle()
 	check(main.open_craft("calming_incense"),"normal workshop opens stable craft modal")
 	window = main.craft_window
-	control = window.get_node_or_null("CraftControl")
+	control = window.find_child("CraftControl",true,false)
 	if control == null: check(false,"actual craft control exists"); await finish(); return
 	await settle()
 	basis = game.snapshot()

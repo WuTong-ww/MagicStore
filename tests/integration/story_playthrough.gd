@@ -1,4 +1,5 @@
 extends SceneTree
+const ModalMetrics = preload("res://scripts/ui/viewport_metrics.gd")
 ## Three actual saved routes from a fresh game. No resources, clocks, characters,
 ## story completions or deductions are injected into the candidate.
 const Echo = preload("res://scripts/divination/case_echo.gd")
@@ -325,14 +326,16 @@ func verify_ending_ui() -> void:
 			await settle_ui()
 			main._present_revealed_ending(str(ending.source_visit_id))
 			await settle_ui()
-			var window: Window = main.ending_window
+			var window: Control = main.ending_window
 			var page: Control = window.find_child("EndingPage",true,false)
 			var closing := page.find_child("EndingClosing",true,false) as Label
 			var actions := page.find_child("EndingActions",true,false) as HBoxContainer
 			check(window.visible and page!=null and closing!=null and actions!=null,"real ending window is visible / "+str(dimensions))
-			check(window.size.x<=dimensions.x and window.size.y<=dimensions.y and window.position.x>=0 and window.position.y>=0,"ending window stays within physical viewport / "+str(dimensions))
-			check(closing.get_global_rect().end.y<=page.size.y and actions.get_global_rect().end.y<=page.size.y,"route, closing and actions fit the real page / "+str(dimensions))
-			check(page.scale==Vector2.ONE and closing.size.x>window.size.x*0.7,"ending narrative keeps full-width unscaled text / "+str(dimensions))
+			var metrics := ModalMetrics.measure(window)
+			check(Rect2(Vector2.ZERO,metrics.visible_css).grow(1).encloses(ModalMetrics.css_rect(window,metrics)),"ending modal stays within the canvas / "+str(dimensions))
+			var page_rect := ModalMetrics.css_rect(page,metrics).grow(1)
+			check(page_rect.encloses(ModalMetrics.css_rect(closing,metrics)) and page_rect.encloses(ModalMetrics.css_rect(actions,metrics)),"route, closing and actions fit the real page / "+str(dimensions))
+			check(page.scale==Vector2.ONE and closing.size.x>page.size.x*0.7,"ending narrative keeps full-width unscaled text / "+str(dimensions))
 			if DisplayServer.get_name()!="headless":
 				await RenderingServer.frame_post_draw
 				var frame: Image = root.get_texture().get_image()

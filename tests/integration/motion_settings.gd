@@ -128,7 +128,7 @@ func check_settings(main: Control, pref_path: String, directory: String) -> void
 	wind.settings_path = pref_path
 	stored.load(pref_path)
 	check(stored.get_value("motion","reduced_motion",false) == true and is_equal_approx(float(stored.get_value("audio","ui")),0.31),"failed preference edit leaves the previously committed file intact")
-	toggle.get_window().hide()
+	main._top_modal().paper_close.pressed.emit()
 
 func check_event_bridge(main: Control) -> void:
 	var snapshot: Dictionary = game.player_snapshot()

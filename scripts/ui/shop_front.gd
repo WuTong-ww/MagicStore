@@ -50,6 +50,8 @@ var primary_paper: Button
 var today_queue: VBoxContainer
 var today_notes: VBoxContainer
 var _journal_signature := ""
+var _journal_world_ready := false
+var _queue_avatars: Array[Portrait] = []
 var _notification_signature := ""
 
 func _ready() -> void:
@@ -397,15 +399,26 @@ func _refresh_daily_journal(daily: Dictionary, active: Dictionary) -> void:
 		drawer.set_notification(notification)
 
 func _refresh_journal(daily: Dictionary) -> void:
-	var signature := JSON.stringify([daily.get("queue",[]),daily.get("today",{})])
-	if signature == _journal_signature: return
+	var pack_loader := get_node_or_null("/root/WebResourcePacks")
+	var world_ready: bool = pack_loader == null or pack_loader.is_ready("world")
+	var world_mounted := world_ready and not _journal_world_ready
+	_journal_world_ready = world_ready
+	var queue: Array = daily.get("queue",[])
+	var signature := JSON.stringify([queue,daily.get("today",{})])
+	if signature == _journal_signature:
+		if world_mounted:
+			# The ready pack can supply missing art without a change to the queue.
+			for index: int in queue.size():
+				_queue_avatars[index].configure(queue[index].get("appearance",{}),"neutral")
+		return
 	_journal_signature = signature
+	_queue_avatars.clear()
 	for box: VBoxContainer in [today_queue,today_notes]:
 		for child: Node in box.get_children():
 			box.remove_child(child)
 			child.queue_free()
 	today_queue.add_child(UI.label(str(journal.copy.queue_heading),int(journal.layout.title_font)))
-	for row: Dictionary in daily.get("queue",[]):
+	for row: Dictionary in queue:
 		var panel := UI.panel("plain")
 		panel.name = "TodayGuest_"+str(today_queue.get_child_count())
 		panel.set_meta("current",bool(row.get("current",false)))
@@ -414,10 +427,18 @@ func _refresh_journal(daily: Dictionary) -> void:
 		var line := HBoxContainer.new()
 		panel.add_child(line)
 		var avatar := Portrait.new()
-		avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		avatar.custom_minimum_size = Vector2(journal.layout.avatar[0],journal.layout.avatar[1])
-		line.add_child(avatar)
+		var silhouette := Control.new()
+		silhouette.name = "PortraitSilhouette"
+		silhouette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		avatar.add_child(silhouette)
+		silhouette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		silhouette.draw.connect(_draw_queue_silhouette.bind(silhouette))
+		silhouette.resized.connect(silhouette.queue_redraw)
+		avatar.art_fallback = silhouette
 		avatar.configure(row.get("appearance",{}),"neutral")
+		line.add_child(avatar)
+		_queue_avatars.append(avatar)
 		var state_text := str(journal.copy.current if row.get("current",false) else (journal.copy.served if row.get("completed",false) else journal.copy.waiting))
 		var label := UI.label(str(row.get("name",""))+" · "+state_text+"\n"+str(row.get("opening",row.get("intent",""))),int(journal.layout.body_font))
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -427,6 +448,22 @@ func _refresh_journal(daily: Dictionary) -> void:
 	today_notes.add_child(UI.label(str(journal.copy.today_format).format(today),int(journal.layout.body_font)))
 	for message: Variant in today.get("messages",[]):
 		today_notes.add_child(UI.label(str(message),int(journal.layout.body_font),Color(journal.colors.muted)))
+
+func _draw_queue_silhouette(silhouette: Control) -> void:
+	var extent := minf(silhouette.size.x,silhouette.size.y)
+	if extent <= 0.0: return
+	var origin := (silhouette.size-Vector2.ONE*extent)*0.5
+	var shape: Dictionary = journal.layout.avatar_silhouette
+	var head: Array = shape.head
+	var shoulders: Array = shape.shoulders
+	var ink := Color(journal.colors.muted)
+	silhouette.draw_circle(origin+Vector2(head[0],head[1])*extent,float(head[2])*extent,ink,true,-1.0,true)
+	var coat := StyleBoxFlat.new()
+	coat.bg_color = ink
+	coat.corner_radius_top_left = roundi(float(shoulders[3])*extent)
+	coat.corner_radius_top_right = coat.corner_radius_top_left
+	var bounds := Rect2(origin+Vector2(shoulders[0],shoulders[1])*extent,Vector2(shoulders[2],shoulders[3])*extent)
+	silhouette.draw_style_box(coat,bounds)
 
 func _layout_primary() -> void:
 	if not is_instance_valid(primary_paper): return

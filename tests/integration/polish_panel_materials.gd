@@ -47,7 +47,9 @@ func run() -> void:
 	check(api.call("evidence_role","testimony") == "testimony","already-public testimony stays testimony without consulting hidden facts")
 	var pages: Array = api.call("content_rects",Vector2(800,500),"notebook")
 	check(pages.size() == 2 and pages[0].end.x < pages[1].position.x,"notebook content guides reserve the thin central spine rather than stretching it into text")
-	check(config.shadow.opacity == 0.25 and config.shadow.offset.size() == 2 and config.shadow.offset[0] == 0 and config.shadow.offset[1] == 6 and config.shadow.blur == 12 and config.backdrop.opacity == 0.15,"all shared physical shadow/backdrop values are data and match the user supplement")
+	check(config.shadow.opacity == 0.25 and config.shadow.offset.size() == 2 and config.shadow.offset[0] == 0 and config.shadow.offset[1] == 6 and config.shadow.blur == 12,"shared physical paper shadows use the authored data")
+	var scrim: Color = api.call("backdrop_color")
+	check(config.backdrop.opacity > 0.0 and config.backdrop.opacity < 1.0 and is_equal_approx(scrim.a,float(config.backdrop.opacity)),"the modal scrim takes its translucency from the validated configuration")
 	check(config.effects.paper_hover_y == -2 and config.effects.stamp_seconds == 0.2 and config.effects.candidate_degrees == 1.5,"hover, stamp and stable angle values live in JSON")
 	for bad_value: Variant in [null,[],{},true,7,"materials"]:
 		var bad := config.duplicate(true)

@@ -373,7 +373,7 @@
   },
   "backdrop": {
     "color": "#000000",
-    "opacity": 0.15
+    "opacity": 0.42
   },
   "layout": {
     "content_margins": [

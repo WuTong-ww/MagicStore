@@ -1,5 +1,5 @@
 extends SceneTree
-## First wheel after crossing into an embedded window must use current coordinates.
+## First wheel after crossing into a canvas modal must use current coordinates.
 const Pointer = preload("res://scripts/ui/web_wheel_pointer.gd")
 const Teardown = preload("res://tests/ui_teardown.gd")
 var checks := 0
@@ -17,9 +17,8 @@ func settle() -> void:
 	for frame: int in range(12): await process_frame
 func wheel_at(control: Control, down: bool) -> void:
 	var point := control.get_global_transform_with_canvas()*(control.size*0.5)
-	var local_point: Vector2 = root.get_screen_transform().affine_inverse()*(control.get_viewport().get_screen_transform()*point)
-	var native_point := root.get_final_transform()*local_point
-	# The old pointer is outside the scrolling window. No click primes it.
+	var native_point := root.get_final_transform()*point
+	# Leave a stale pointer outside the modal scroll area before crossing into it.
 	check(pointer.sync_pointer(Vector2.ZERO),"prime a stale pointer outside the content")
 	check(pointer.sync_pointer(native_point),"synchronously apply the wheel's current backing coordinates")
 	for pressed: bool in [true,false]:
@@ -37,7 +36,6 @@ func run() -> void:
 	game.configure_api("","","")
 	game.set_people_generation_options(false)
 	saves.base_dir = "res://.tools/r3-web/wheel-pointer-saves/"+game.make_id("run")
-	root.gui_embed_subwindows = true
 	root.size = Vector2i(1280,529)
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
@@ -55,7 +53,7 @@ func run() -> void:
 	if scroll != null:
 		var previous := scroll.scroll_vertical
 		await wheel_at(scroll,true)
-		check(scroll.scroll_vertical > previous,"first down wheel routes from the root into the embedded window without a click")
+		check(scroll.scroll_vertical > previous,"first down wheel reaches the modal scroll area without a click")
 		await wheel_at(scroll,false)
 		check(scroll.scroll_vertical == previous,"first up wheel returns to the original position")
 	check(not pointer.sync_pointer(Vector2(NAN,0)),"reject non-finite coordinates")

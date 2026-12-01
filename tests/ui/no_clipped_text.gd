@@ -1,6 +1,7 @@
 extends SceneTree
 const Teardown = preload("res://tests/ui_teardown.gd")
 const Readability = preload("res://scripts/ui/readability.gd")
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 var checks := 0
 var failures := 0
 var main: Control
@@ -193,7 +194,7 @@ func run() -> void:
 		main.open_story_notes()
 		await settle()
 		var metrics: Dictionary = main.presentation_metrics()
-		var notes_bounds := Rect2(Vector2(main.people_window.position)*metrics.css_per_local_unit,Vector2(main.people_window.size)*metrics.css_per_local_unit)
+		var notes_bounds := Metrics.css_rect(main.people_window,metrics)
 		check(notes_bounds.position.y >= preload("res://scripts/ui/viewport_metrics.gd").css_rect(main.shell_header,metrics).end.y,"notes reserve the visible resource header / "+str(dimensions))
 		var notes: Control = main.people_panel.story_notes
 		check(notes.body.get_theme_font_size("normal_font_size")*Readability.css_scale(notes.body).y >= float(settings.button_font)-1,"notes retain body CSS font size / "+str(dimensions))
@@ -204,8 +205,8 @@ func run() -> void:
 		await settle()
 		audit(main,"settings / "+str(dimensions))
 		await capture("settings",dimensions)
-		for window: Node in main.get_children():
-			if window is Window and window.visible: window.hide()
+		var settings: Control = main._top_modal()
+		if settings != null and settings.name == "NetworkSettings": settings.paper_close.pressed.emit()
 		main.open_saves()
 		await settle()
 		audit(main,"save book / "+str(dimensions))

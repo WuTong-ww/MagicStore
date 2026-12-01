@@ -44,6 +44,59 @@ static func load_config() -> Dictionary:
 static func action_id(save_id: String, visit_id: String, kind: String) -> String:
 	return "r4_commission_"+(save_id+"|"+visit_id+"|"+kind).sha256_text().substr(0,40)
 
+static func daily_kind(state: Dictionary, visit: Dictionary) -> String:
+	if visit.get("intent") != "shopping": return ""
+	var arrival: Dictionary = state.get("people",{}).get("arrivals",{}).get(visit.get("arrival_id",""),{})
+	if arrival.get("visit_id") != visit.get("visit_id") or arrival.get("npc_id") != visit.get("npc_id") or arrival.get("intent") != "shopping": return ""
+	var kind := str(arrival.get("daily_kind",""))
+	return kind if kind in ["commission","epilogue"] else ""
+
+static func daily_visit_kinds(state: Dictionary) -> Dictionary:
+	var visits := {}
+	for visit: Dictionary in state.get("visits",[]):
+		var kind := daily_kind(state,visit)
+		if not kind.is_empty(): visits[visit.visit_id] = kind
+	return visits
+
+static func _committed_item(state: Dictionary, entry: Dictionary, visit: Dictionary) -> String:
+	var sale: Dictionary = entry.result
+	var receipt: Dictionary = state.get("processed_actions",{}).get(entry.action_id,{})
+	if receipt.get("success") != true or receipt.get("action_type") != "sell_product" or sale.get("npc_id") != visit.npc_id:
+		return ""
+	if int(entry.at) < int(visit.started_at) or int(entry.at) > int(visit.ended_at) or sale.get("transaction_id") != "sale_"+str(entry.action_id):
+		return ""
+	var saved_sale: Dictionary = receipt.get("result",{})
+	for field: String in ["transaction_id","visit_id","npc_id","item_id"]:
+		if sale.get(field) != saved_sale.get(field): return ""
+	return str(sale.get("item_id",""))
+
+static func letters_view(state: Dictionary, template: String) -> Array:
+	var letters: Array = []
+	if template.is_empty(): return letters
+	var day_start := int(state.get("daily_loop",{}).get("day",0))*1440
+	var past_commissions := {}
+	for visit: Dictionary in state.get("visits",[]):
+		if visit.get("phase") == "ended" and int(visit.ended_at) < day_start and daily_kind(state,visit) == "commission":
+			past_commissions[visit.visit_id] = visit
+	if past_commissions.is_empty(): return letters
+	# The first saved handover completes this visit in the commission panel.
+	var items: Dictionary = {}
+	for entry: Dictionary in state.get("shop",{}).get("ledger",[]):
+		if entry.get("category") != "product": continue
+		var visit: Dictionary = past_commissions.get(entry.result.get("visit_id",""),{})
+		if visit.is_empty(): continue
+		var item_id := _committed_item(state,entry,visit)
+		if item_id.is_empty(): continue
+		if items.is_empty():
+			items = Shop.load_config().get("items",{})
+			if items.is_empty(): break
+		var item: Dictionary = items.get(item_id,{})
+		var name := str(state.people.profiles.get(visit.npc_id,{}).get("name",""))
+		if name.is_empty() or item.get("kind") != "product" or str(item.get("name","")).is_empty(): continue
+		letters.append({"kind":"shopping","name":name,"text":template.format({"item_name":item.name}),"visit_id":str(visit.visit_id)})
+		past_commissions.erase(visit.visit_id)
+	return letters
+
 static func _visit(state: Dictionary) -> Dictionary:
 	var active: String = str(state.get("active_visit_id",""))
 	for row: Dictionary in state.get("visits",[]):

@@ -209,14 +209,12 @@ func capture_sizes(label: String) -> void:
 	for dimensions: Vector2i in [Vector2i(1280,720),Vector2i(1920,1080)]:
 		root.size = dimensions
 		root.content_scale_size = dimensions
-		if main.people_window.visible:
-			main._fit_window(main.people_window,Vector2i(main.shell_config.dialogs.people[0],main.shell_config.dialogs.people[1]))
-			main.people_window.popup_centered()
+		if main.people_window.visible: main.people_window.fit()
 		await settle()
 		var bounds := Rect2(Vector2.ZERO,Vector2(dimensions)).grow(1)
 		if main.people_window.visible:
 			var reader: Control = main.people_panel.story_notes
-			var inner := Rect2(Vector2.ZERO,Vector2(main.people_window.size)).grow(1)
+			var inner: Rect2 = main.people_window.get_global_rect().grow(1)
 			if DisplayServer.get_name() != "headless":
 				for control: Control in [reader.page_buttons,reader.body,reader.close_button]:
 					check(inner.encloses(control.get_global_rect()),"notebook control fits its real window / "+label+" / "+str(dimensions))
@@ -260,9 +258,6 @@ func click(control: Control) -> void:
 	var pressed_callback := func(): acknowledgement.pressed = true
 	control.pressed.connect(pressed_callback,CONNECT_ONE_SHOT)
 	var point := control.get_global_rect().get_center()
-	var window := control.get_window()
-	if window != root:
-		point += Vector2(window.position)
 	var motion := InputEventMouseMotion.new()
 	motion.position = point
 	motion.global_position = point

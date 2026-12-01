@@ -50,6 +50,7 @@
     "next_started": "下一位来客已经进店。",
     "basic_energy": "精力不足，先用基础提问慢慢聊。",
     "case_preview": "今天会有一位带着心事的来客，另有几件简短的小委托。",
+    "shopping_letter": "谢谢你帮我挑了{item_name}。这趟在店里买到了想带走的东西。",
     "preview_name": "今日纸签"
   }
 }

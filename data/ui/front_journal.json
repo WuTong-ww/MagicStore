@@ -5,6 +5,7 @@
     "title_font": 22,
     "gap": 8,
     "avatar": [38, 48],
+    "avatar_silhouette": {"head": [0.5, 0.29, 0.16], "shoulders": [0.17, 0.55, 0.66, 0.31]},
     "primary_width": 300,
     "primary_height": 54,
     "primary_center": [0.61, 0.80],

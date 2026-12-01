@@ -15,6 +15,8 @@ var motion_settings: Dictionary = {}
 var _motion_seen_events: Dictionary = {}
 
 const UI = preload("res://scripts/ui/ui_kit.gd")
+const ModalPanel = preload("res://scripts/ui/modal_panel.gd")
+const ModalConfirmation = preload("res://scripts/ui/modal_confirmation.gd")
 const NotebookPages = preload("res://scripts/ui/notebook_pages.gd")
 const ScreenDrawer = preload("res://scripts/ui/paper_drawer.gd")
 const MobileTouch = preload("res://scripts/ui/mobile_touch.gd")
@@ -85,12 +87,12 @@ const Readability = preload("res://scripts/ui/readability.gd")
 var readability_config: Dictionary = {}
 var _note_reads_pending: Dictionary = {}
 var _drawer_mornings: Dictionary = {}
-var echo_window: Window
+var echo_window: ModalPanel
 var echo_page: Control
 var _echo_opening := false
 var _echo_follow_ending := false
 var _echo_visit_id := ""
-var ending_window: Window
+var ending_window: ModalPanel
 var history_reviews: VBoxContainer
 const Perf = preload("res://scripts/ui/r4_performance.gd")
 var performance_probe: Node
@@ -100,7 +102,7 @@ var _page_cache_empty_origin := false
 var web_ui_enabled := OS.has_feature("web")
 var _performance_ui: Dictionary = {}
 const PAGES := {"exterior": "店外", "front": "前台", "consultation": "咨询区", "inventory": "储物柜", "workshop": "工坊", "market": "原料商店", "gathering": "采集"}
-var people_window: Window
+var people_window: ModalPanel
 var people_panel: Control
 var _people_story_only := false
 var _opening_story_notes := false
@@ -119,18 +121,18 @@ var _scene_holder_input_index := 0
 var resources: Label
 var notice: Label
 var location: Label
-var save_window: Window
+var save_window: ModalPanel
 var save_list: ItemList
 var save_name: LineEdit
 var save_note: Label
 var save_entries: Array = []
-var backup_confirm: ConfirmationDialog
-var delete_confirm: ConfirmationDialog
+var backup_confirm: ModalConfirmation
+var delete_confirm: ModalConfirmation
 var delete_button: Button
 var _delete_target := ""
-var history_window: Window
+var history_window: ModalPanel
+var _modal_layer: CanvasLayer
 var _material_backdrop: ColorRect
-var _material_hidden_panels: Dictionary = {}
 var history_text: RichTextLabel
 var history_details: CheckButton
 var _history_visit_id: String = ""
@@ -138,11 +140,11 @@ var _history_action_id: String = ""
 var _history_save_id: String = ""
 var open_button: Button
 var workbench: DivinationWorkbench
-var craft_window: Window
-var learning_window: Window
+var craft_window: ModalPanel
+var learning_window: ModalPanel
 var learning_panel: Control
 var practice_room: Control
-var practice_panel_window: Window
+var practice_panel_window: ModalPanel
 var _learning_commands: Dictionary = {}
 
 func _process(_delta: float) -> void:
@@ -186,7 +188,7 @@ func _ready() -> void:
 	var responsive: Dictionary = ResponsiveConfig.load_config()
 	var native_minimum: Array = responsive.get("native_minimum",shell_config.screen_minimum)
 	DisplayServer.window_set_min_size(Vector2i(native_minimum[0],native_minimum[1]))
-	_prepare_responsive_windows()
+	_prepare_modal_layer()
 	_build_shell()
 	_prepare_presentation_chrome()
 	if ResourceLoader.exists("res://scripts/audio/shop_audio.gd"):
@@ -203,8 +205,7 @@ func _ready() -> void:
 	_build_history_window()
 	workbench = DivinationWorkbench.new()
 	workbench.host = self
-	workbench.theme = theme
-	add_child(workbench)
+	_register_modal(workbench,"Workbench")
 	GameState.state_changed.connect(_refresh)
 	GameState.presentation_events_committed.connect(_on_presentation_events)
 	GameState.action_failed.connect(show_notice)
@@ -670,7 +671,7 @@ func run_action(action_type: String, extra: Dictionary = {}, command_id: String 
 		if is_instance_valid(presentation_audio) and not action_type.begins_with("case_") and action_type != "story_choice" and not (_entry_ui and action_type in ["new_game","load_game"]):
 			presentation_audio.play_ui("coin" if action_type in ["procure_item","sell_product","sell_material"] else "confirm")
 		if action_type in ["new_game", "load_game"]:
-			for paper: Window in [echo_window,ending_window]:
+			for paper: ModalPanel in [echo_window,ending_window]:
 				if is_instance_valid(paper): paper.hide()
 			_echo_follow_ending = false
 			_echo_visit_id = ""
@@ -916,20 +917,13 @@ func play_title_entry_cue(command_id: String) -> bool:
 	return true
 
 func _build_people_window() -> void:
-	people_window = Window.new()
-	people_window.visible = false
-	people_window.title = AppearanceEditorConfig.load_config().copy.window_title
-	people_window.size = Vector2i(shell_config.dialogs.people[0],shell_config.dialogs.people[1])
-	people_window.transient = true
-	people_window.theme = theme
+	var design := Vector2(shell_config.dialogs.people[0],shell_config.dialogs.people[1])
+	people_window = make_modal("PeopleModal",AppearanceEditorConfig.load_config().copy.window_title,design)
 	people_window.close_requested.connect(people_window.hide)
 	people_window.visibility_changed.connect(_music_story_visibility_changed)
-	add_child(people_window)
-	UI.paper_window(people_window)
 	var people_scroll := ScrollContainer.new()
-	people_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	people_window.add_child(people_scroll)
-	people_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	people_scroll.follow_focus = true
+	people_window.mount(people_scroll)
 	people_panel = PEOPLE_PANEL.instantiate()
 	people_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	people_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -949,16 +943,12 @@ func _save_player_appearance(appearance: Dictionary) -> Dictionary:
 	return result
 
 func _confirm_booking(arrival_id: String, minutes: int) -> void:
-	var dialog := ConfirmationDialog.new()
-	dialog.dialog_text = "与来客协商预约到明日同一时间？确认后将保留预约记录。"
-	dialog.ok_button_text = "确认预约"
-	dialog.get_cancel_button().text = "再想想"
+	var dialog := make_confirmation("BookingConfirmation","确认预约","与来客协商预约到明日同一时间？确认后将保留预约记录。","确认预约","再想想")
 	dialog.confirmed.connect(func():
 		await run_action("book_arrival", {"arrival_id": arrival_id, "at": int(GameState.player_snapshot().get("clock_minutes", 0)) + minutes, "guest_agreed": true})
 		dialog.queue_free())
 	dialog.canceled.connect(dialog.queue_free)
-	people_window.add_child(dialog)
-	dialog.popup_centered()
+	dialog.present()
 
 func open_people() -> void:
 	if _web_packs != null and not _web_packs.is_ready("world"):
@@ -972,8 +962,7 @@ func open_people() -> void:
 	people_panel.set_view(GameState.people_view(),str(GameState.player_snapshot().get("save_id","")))
 	_sync_story_archive()
 	if not people_window.visible:
-		_fit_window(people_window,Vector2i(shell_config.dialogs.people[0],shell_config.dialogs.people[1]))
-		people_window.popup_centered()
+		people_window.present()
 
 func _sync_story_archive() -> void:
 	if not is_instance_valid(people_panel) or not people_panel.has_method("set_story_view"):
@@ -1047,127 +1036,72 @@ func _open_web_story_notes(started: int, input_started: int, save_id: String) ->
 	Perf.section("notes.data",prepared)
 	if is_instance_valid(people_panel) and people_panel.has_method("open_story_notes") and people_panel.open_story_notes():
 		if not people_window.visible:
-			_fit_window(people_window,Vector2i(shell_config.dialogs.people[0],shell_config.dialogs.people[1]))
-			people_window.popup_centered()
+			people_window.present()
 		if is_instance_valid(performance_probe): performance_probe.presented("panel","story_notes",started,true,input_started)
 	_opening_story_notes = false
 
-func _fit_window(window: Window, desired: Vector2i) -> void:
-	if not is_instance_valid(window) or not window.is_inside_tree(): return
-	var metrics: Dictionary = presentation_metrics()
-	var parent_window: Window = window.get_parent().get_window()
-	var compact: bool = metrics.get("compact",false) and parent_window.gui_embed_subwindows and not window.force_native
-	if parent_window != get_tree().root:
-		if not compact and not window.has_meta("responsive_borderless"): return
-		metrics = ViewportMetrics.measure(parent_window)
-	var close := _compact_window_close(window,compact)
-	var settings_scroll := window.find_child("SettingsLetterScroll",true,false) as ScrollContainer
-	if settings_scroll != null:
-		if not settings_scroll.has_meta("desktop_minimum"):
-			settings_scroll.set_meta("desktop_minimum",settings_scroll.get_meta(Units.MINIMUM_SOURCE,settings_scroll.custom_minimum_size))
-		Units.minimum(settings_scroll,Vector2.ZERO if compact else Vector2(settings_scroll.get_meta("desktop_minimum")))
-	var responsive: Dictionary = ResponsiveConfig.load_config()
-	var design: Vector2i = desired
-	if design == Vector2i.ZERO:
-		design = window.get_meta("responsive_design_size",window.size)
-	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+Units.css(self,float(shell_config.layout.gap)) if window in [people_window,echo_window,ending_window] and is_instance_valid(shell_header) else 0.0
-	if not responsive.is_empty() and ResponsiveLayout.fit_window(window,Units.css_vector(self,Vector2(design)),metrics,Units.css(self,float(responsive.safe_margin)),top,compact):
-		window.set_meta("responsive_design_size",design)
-		window.set_meta("responsive_last_size",window.size)
-		Units.ensure_tree(window)
-		if compact and close != null:
-			close.reset_size()
-			var gap := Units.vector(close,Vector2.ONE*float(_compact_config.gap))
-			close.position = Vector2(window.content_scale_size.x-close.size.x-gap.x,gap.y)
-		return
-	var inset := int(shell_config.layout.margin)*2
-	window.size = design.min(Vector2i(size)-Vector2i(inset,inset))
+func make_modal(node_name: String, heading: String, design: Vector2, role: String = "dialogue") -> ModalPanel:
+	var modal := ModalPanel.new()
+	modal.title = heading
+	modal.design_size = design
+	modal.paper_role = role
+	_register_modal(modal,node_name)
+	return modal
 
-func _compact_window_close(window: Window, compact: bool) -> Button:
-	var close := window.get_node_or_null("CompactWindowClose") as Button
-	if compact and close == null:
-		close = UI.button(str(_compact_config.copy.close),func():
-			if window is AcceptDialog:
-				window.hide()
-				window.canceled.emit()
-			else:
-				window.close_requested.emit())
-		close.name = "CompactWindowClose"
-		close.set_meta("compact_window_close",true)
-		close.set_as_top_level(true)
-		window.add_child(close)
-	if close != null: close.visible = compact
-	return close
+func make_confirmation(node_name: String, heading: String, message: String, confirm_text: String, cancel_text: String, design: Vector2 = Vector2.ZERO) -> ModalConfirmation:
+	var dialog := ModalConfirmation.new()
+	dialog.title = heading
+	dialog.dialog_text = message
+	dialog.ok_button_text = confirm_text
+	dialog.cancel_button_text = cancel_text
+	if design == Vector2.ZERO:
+		var dimensions: Array = preload("res://scripts/ui/arrival_ui.gd").load_config().dialog_size
+		design = Vector2(dimensions[0],dimensions[1])
+	dialog.design_size = design
+	_register_modal(dialog,node_name)
+	return dialog
+
+func _register_modal(modal: ModalPanel, node_name: String) -> void:
+	modal.name = node_name
+	modal.hide()
+	modal.theme = UI.paper_dialog_theme(theme)
+	_modal_layer.add_child(modal)
+	modal.visibility_changed.connect(_sync_material_backdrop)
+	modal.tree_exited.connect(_sync_material_backdrop,CONNECT_DEFERRED)
 
 func confirm_return_visit() -> void:
 	var at := GameState.next_return_time()
 	if at <= 0:
 		show_notice("先聊一会儿，再商量下次见面的时间。")
 		return
-	var dialog := ConfirmationDialog.new()
-	dialog.dialog_text = "和来客约在第 %d 天 %02d:%02d 再聊？\n对方同意后，记下时间并结束这次接待。" % [floori(float(at)/1440.0)+1,(at%1440)/60,at%60]
-	dialog.ok_button_text = "对方同意，记下来"
-	dialog.get_cancel_button().text = "再聊一会儿"
+	var message := "和来客约在第 %d 天 %02d:%02d 再聊？\n对方同意后，记下时间并结束这次接待。" % [floori(float(at)/1440.0)+1,(at%1440)/60,at%60]
+	var dialog := make_confirmation("ReturnVisitConfirmation","",message,"对方同意，记下来","再聊一会儿",Vector2(620,200))
 	dialog.confirmed.connect(func():
 		await run_action("end_visit",{"return_at":at,"guest_agreed":true})
 		dialog.queue_free())
 	dialog.canceled.connect(dialog.queue_free)
-	add_child(dialog)
-	dialog.popup_centered(Vector2i(620,200))
+	dialog.present()
 
 func confirm_contact_invitation() -> void:
 	var invitation := GameState.contact_invitation()
-	if invitation.is_empty():
-		return
-	var dialog := ConfirmationDialog.new()
-	dialog.dialog_text = "请来客帮忙问问，%s是否愿意找个合适的时间来坐坐？" % invitation.name
-	dialog.ok_button_text = "来客同意帮忙介绍"
-	dialog.get_cancel_button().text = "暂时不打扰"
+	if invitation.is_empty(): return
+	var message := "请来客帮忙问问，%s是否愿意找个合适的时间来坐坐？" % invitation.name
+	var dialog := make_confirmation("ContactInvitationConfirmation","",message,"来客同意帮忙介绍","暂时不打扰",Vector2(620,200))
 	dialog.confirmed.connect(func():
 		await run_action("invite_contact",{"target_npc_id":invitation.npc_id,"guest_agreed":true})
 		dialog.queue_free())
 	dialog.canceled.connect(dialog.queue_free)
-	add_child(dialog)
-	dialog.popup_centered(Vector2i(620,200))
+	dialog.present()
 
 func open_network_settings() -> void:
 	if preload("res://scripts/core/public_web.gd").active():
 		_open_public_settings()
 		return
-	var dialog := ConfirmationDialog.new()
-	dialog.title = "设置"
-	dialog.dialog_hide_on_ok = false
-	dialog.size = Vector2i(660,445)
-	dialog.ok_button_text = "应用"
-	dialog.get_cancel_button().text = "取消"
-	var settings_root := MarginContainer.new()
-	settings_root.name = "SettingsLetterContents"
-	settings_root.set_meta("material_window_content",true)
-	settings_root.set_as_top_level(true)
-	dialog.add_child(settings_root)
-	var letter_layout: Dictionary = PanelMaterials.load_config().layout
-	for side: String in ["left","top","right","bottom"]:
-		var side_index: int = ["left","top","right","bottom"].find(side)
-		Units.constant(settings_root,"margin_"+side,maxi(int(letter_layout.content_margins[side_index]),int(readability_config.get("window_padding",0))))
-	var settings_box := VBoxContainer.new()
-	settings_root.add_child(settings_box)
-	var settings_scroll := ScrollContainer.new()
-	settings_scroll.name = "SettingsLetterScroll"
-	settings_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	settings_scroll.follow_focus = true
-	settings_scroll.custom_minimum_size = Vector2(600,340)
-	settings_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	settings_box.add_child(settings_scroll)
-	var box := VBoxContainer.new()
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	settings_scroll.add_child(box)
-	box.add_child(UI.paper_heading(dialog.title))
-	var description := UI.label(str(motion_settings.get("labels",{}).get("settings_description","填写 AI 接口信息。设置只在本次游戏中有效。")),18)
-	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(description)
-	var address_label := UI.label("URL",18)
-	address_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	box.add_child(address_label)
+	var dialog := make_modal("NetworkSettings","设置",Vector2(660,445))
+	dialog.close_requested.connect(dialog.queue_free)
+	var box := dialog.scroll_column("SettingsLetterScroll")
+	box.add_child(UI.label(str(motion_settings.get("labels",{}).get("settings_description","填写 AI 接口信息。设置只在本次游戏中有效。")),18))
+	box.add_child(UI.label("URL",18))
 	var url := LineEdit.new()
 	url.name = "ApiUrl"
 	url.placeholder_text = "http(s)://地址[:端口]/v1"
@@ -1176,7 +1110,6 @@ func open_network_settings() -> void:
 	box.add_child(url)
 	var url_note := UI.label("离开输入框时会自动检查并补全接口地址。",14,UI.MUTED)
 	url_note.name = "ApiUrlNote"
-	url_note.custom_minimum_size = Vector2(600,22)
 	box.add_child(url_note)
 	var check_url := func() -> bool:
 		var checked: Dictionary = GameState.preview_api_url(url.text)
@@ -1189,89 +1122,55 @@ func open_network_settings() -> void:
 		return true
 	url.text_changed.connect(func(_text: String): url_note.text = "离开输入框时会自动检查并补全接口地址。")
 	url.focus_exited.connect(check_url)
-	var model_label := UI.label("模型名称",18)
-	model_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	box.add_child(model_label)
+	box.add_child(UI.label("模型名称",18))
 	var model := LineEdit.new()
 	model.name = "ApiModel"
 	model.text = settings.model
 	box.add_child(model)
-	var token_label := UI.label("API Key",18)
-	token_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	box.add_child(token_label)
+	box.add_child(UI.label("API Key",18))
 	var token := LineEdit.new()
 	token.name = "ApiKey"
 	token.secret = true
 	token.placeholder_text = "已设置，留空可保留" if settings.key_set else ""
 	box.add_child(token)
-	if is_instance_valid(presentation_audio):
-		presentation_audio.add_settings_controls(box)
+	if is_instance_valid(presentation_audio): presentation_audio.add_settings_controls(box)
 	_add_motion_settings(box)
 	_add_iphone_audio_note(box)
 	_add_free_question_setting(box)
-	dialog.confirmed.connect(func():
-		if not check_url.call():
-			return
+	var actions := HBoxContainer.new()
+	box.add_child(actions)
+	var apply := UI.button("应用",func():
+		if not check_url.call(): return
 		var result: Dictionary = GameState.configure_api(url.text,model.text,token.text)
 		show_notice(result.message)
 		if result.success:
 			token.text = ""
 			dialog.queue_free()
 		else:
-			url_note.text = result.message
-			dialog.popup_centered())
-	dialog.add_button("使用本地对话",true,"offline")
-	dialog.custom_action.connect(func(action: StringName):
-		if action == "offline":
-			GameState.configure_api("","","")
-			dialog.queue_free())
-	dialog.canceled.connect(dialog.queue_free)
-	# Keep the dialog's confirmation API/signals for existing callers, while its
-	# paper layout uses the design viewport instead of the native window size.
-	dialog.get_label().hide()
-	dialog.get_ok_button().get_parent().hide()
-	var settings_actions := HBoxContainer.new()
-	settings_box.add_child(settings_actions)
-	for definition: Array in [[dialog.ok_button_text,"apply"],[dialog.get_cancel_button().text,"cancel"],["使用本地对话","offline"]]:
-		var key: String = definition[1]
-		var action := UI.button(str(definition[0]),func():
-			if key == "apply": dialog.confirmed.emit()
-			elif key == "cancel": dialog.canceled.emit()
-			else: dialog.custom_action.emit("offline"))
-		action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		settings_actions.add_child(action)
-	add_child(dialog)
-	UI.paper_window(dialog)
-	dialog.popup_centered()
+			url_note.text = result.message)
+	var offline := UI.button("使用本地对话",func():
+		GameState.configure_api("","","")
+		dialog.queue_free())
+	for button: Button in [apply,offline,UI.button("取消",dialog.queue_free)]:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		actions.add_child(button)
+	dialog.present()
 
 func _open_public_settings() -> void:
 	var config := preload("res://scripts/core/public_web.gd").load_config()
 	if config.is_empty(): return
-	var dialog := Window.new()
-	dialog.name = "PublicSettings"
-	dialog.visible = false
-	dialog.title = config.copy.title
-	dialog.transient = true
-	dialog.exclusive = true
-	add_child(dialog)
-	UI.paper_window(dialog,"dialogue")
+	var dialog := make_modal("PublicSettings",config.copy.title,Vector2(config.window_size[0],config.window_size[1]))
 	dialog.close_requested.connect(dialog.queue_free)
-	var margin := UI.margin(int(PanelMaterials.load_config().layout.content_margins[0]))
-	dialog.add_child(margin); margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var scroll := ScrollContainer.new(); scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; margin.add_child(scroll)
-	var box := VBoxContainer.new(); box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; scroll.add_child(box)
-	box.add_child(UI.paper_heading(config.copy.title))
-	box.add_child(UI.label(config.copy.offline))
+	var box := dialog.scroll_column("SettingsLetterScroll")
 	if is_instance_valid(presentation_audio): presentation_audio.add_settings_controls(box)
 	if _web_packs != null: _web_packs.add_music_status(box)
 	_add_motion_settings(box)
 	_add_iphone_audio_note(box)
-	_add_free_question_setting(box)
 	var close := UI.button(config.copy.close,dialog.queue_free)
 	close.name = "ClosePublicSettings"
 	box.add_child(close)
-	_fit_window(dialog,Vector2i(config.window_size[0],config.window_size[1]))
-	dialog.popup_centered(dialog.size)
+	dialog.present()
 
 func _add_iphone_audio_note(box: VBoxContainer) -> void:
 	var hint := UI.label(str(_compact_config.copy.ios_mute),int(ResponsiveConfig.load_config().ui_scale.minimum_text_css),UI.MUTED)
@@ -1393,25 +1292,29 @@ func open_craft(target_id: String = "") -> bool:
 	var config := preload("res://scripts/shop/craft_config.gd").load_config(GameState.shop_view().get("catalog",{}))
 	if config.is_empty() or not GameState.active_visit().is_empty(): return false
 	if not is_instance_valid(craft_window):
-		craft_window = Window.new()
-		craft_window.name = "CraftWindow"
-		craft_window.title = config.ui.copy.title
-		craft_window.transient = true
-		craft_window.exclusive = true
-		add_child(craft_window)
+		var design := Vector2(config.ui.layout.design_width,config.ui.layout.design_height)
+		craft_window = make_modal("CraftWindow",str(config.ui.copy.title),design)
 		craft_window.close_requested.connect(func():
-			var control := craft_window.get_node_or_null("CraftControl")
+			var control := craft_window.find_child("CraftControl",true,false)
 			if control != null: control.close())
-		preload("res://scripts/ui/ui_kit.gd").paper_window(craft_window,"dialogue")
-	var old := craft_window.get_node_or_null("CraftControl")
-	if old != null: craft_window.remove_child(old); old.queue_free()
+	var old := craft_window.content_root.get_node_or_null("CraftScroll")
+	if old != null:
+		craft_window.content_root.remove_child(old)
+		old.queue_free()
+	var scroll := ScrollContainer.new()
+	scroll.name = "CraftScroll"
+	scroll.follow_focus = true
+	craft_window.mount(scroll)
 	var control := preload("res://scripts/shop/craft_control.gd").new()
 	control.name = "CraftControl"
-	craft_window.add_child(control)
-	control.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	if not control.begin(self,target_id): control.queue_free(); return false
-	_fit_window(craft_window,Vector2i(config.ui.layout.design_width,config.ui.layout.design_height))
-	craft_window.popup_centered(craft_window.size)
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	control.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(control)
+	control.closed.connect(craft_window.hide)
+	if not control.begin(self,target_id):
+		scroll.queue_free()
+		return false
+	craft_window.present()
 	return true
 
 func open_divination(which: String) -> void:
@@ -1429,24 +1332,17 @@ func open_learning() -> bool:
 	var view: Dictionary = GameState.learning_view()
 	if busy or view.is_empty(): return false
 	if not is_instance_valid(learning_window):
-		learning_window = Window.new()
-		learning_window.visible = false
-		learning_window.name = "LearningWindow"
-		learning_window.transient = true
-		learning_window.exclusive = true
-		add_child(learning_window)
-		UI.paper_window(learning_window,"dialogue")
+		var design := Vector2(view.config.layout.width,view.config.layout.height)
+		learning_window = make_modal("LearningWindow",str(view.copy.title),design)
 		learning_window.close_requested.connect(learning_window.hide)
 		learning_panel = preload("res://scripts/learning/learning_panel.gd").new()
 		learning_panel.name = "LearningList"
-		learning_window.add_child(learning_panel)
-		learning_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		learning_window.mount(learning_panel)
 		if not learning_panel.setup(self): return false
 	learning_window.title = view.copy.title
 	learning_panel.refresh()
 	if not learning_window.visible:
-		_fit_window(learning_window,Vector2i(view.config.layout.width,view.config.layout.height))
-		learning_window.popup_centered(learning_window.size)
+		learning_window.present()
 	return true
 
 func run_learning_action(kind: String, values: Dictionary) -> Dictionary:
@@ -1503,48 +1399,31 @@ func open_practice_panel() -> bool:
 	var result: Dictionary = view.get("practice",{}).get("panel_result",{})
 	if result.is_empty(): return false
 	if not is_instance_valid(practice_panel_window):
-		practice_panel_window = Window.new()
-		practice_panel_window.visible = false
-		practice_panel_window.name = "PracticePanelWindow"
-		practice_panel_window.transient = true
-		practice_panel_window.exclusive = true
-		add_child(practice_panel_window)
-		UI.paper_window(practice_panel_window,"dialogue")
+		var design := Vector2(view.config.layout.width,view.config.layout.height)
+		practice_panel_window = make_modal("PracticePanelWindow",str(view.copy.fiction_notice),design)
 		practice_panel_window.close_requested.connect(practice_panel_window.hide)
-	for child: Node in practice_panel_window.get_children(): practice_panel_window.remove_child(child); child.queue_free()
-	var margin := UI.margin(int(view.config.layout.padding))
-	practice_panel_window.add_child(margin); margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var scroll := ScrollContainer.new(); margin.add_child(scroll)
-	var box := VBoxContainer.new(); box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; scroll.add_child(box)
-	box.add_child(UI.paper_heading(view.copy.fiction_notice))
+	for child: Node in practice_panel_window.content_root.get_children():
+		practice_panel_window.content_root.remove_child(child)
+		child.queue_free()
+	var box := practice_panel_window.scroll_column("PracticePanelScroll")
 	preload("res://scripts/divination/oracle_panels.gd").show_medium(box,result.get("medium",{}))
 	box.add_child(UI.label(str(result.get("text","")),int(view.config.layout.font)))
 	box.add_child(UI.button(view.copy.panel_close,practice_panel_window.hide))
 	if not practice_panel_window.visible:
-		_fit_window(practice_panel_window,Vector2i(view.config.layout.width,view.config.layout.height))
-		practice_panel_window.popup_centered(practice_panel_window.size)
+		practice_panel_window.present()
 	return true
 
 func _build_save_window() -> void:
-	save_window = Window.new()
-	save_window.visible = false
-	save_window.title = "存档簿 · 每家店都有自己的故事"
-	save_window.size = Vector2i(NotebookPages.preferred_book_size())
-	save_window.min_size = Vector2i(NotebookPages.minimum_book_size())
-	save_window.transient = true
-	save_window.exclusive = true
-	save_window.theme = theme
+	save_window = make_modal("SaveModal","存档簿 · 每家店都有自己的故事",NotebookPages.preferred_book_size(),"notebook")
 	save_window.close_requested.connect(func():
 		if busy: return
 		cancel_ui_new_game()
 		_load_intent.clear()
 		save_window.hide())
-	add_child(save_window)
-	UI.paper_window(save_window,"notebook")
 	var pages := NotebookPages.new()
 	pages.name = "SaveNotebookPages"
-	save_window.add_child(pages)
-	pages.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	Units.minimum(pages,Vector2.ZERO)
+	save_window.mount(pages)
 	var layout: VBoxContainer = pages.left
 	var details: VBoxContainer = pages.right
 	layout.add_child(UI.paper_heading("打开你的零点"))
@@ -1587,33 +1466,21 @@ func _build_save_window() -> void:
 	save_create_button.name = "SaveCreate"
 	save_create_button.disabled = title_data.is_empty()
 	create_row.add_child(save_create_button)
-	backup_confirm = ConfirmationDialog.new()
-	backup_confirm.title = "确认恢复较早的备份"
-	backup_confirm.dialog_text = "备份可能比主档早一个或多个动作。\n恢复后资源、对话和牌面会回到备份时刻；最近行动可能丢失。\n确认恢复所选存档？"
-	backup_confirm.ok_button_text = "恢复备份"
-	backup_confirm.cancel_button_text = "取消"
+	var backup_message := "备份可能比主档早一个或多个动作。\n恢复后资源、对话和牌面会回到备份时刻；最近行动可能丢失。\n确认恢复所选存档？"
+	backup_confirm = make_confirmation("BackupConfirmation","确认恢复较早的备份",backup_message,"恢复备份","取消")
 	backup_confirm.confirmed.connect(func(): await _load_selected(true))
-	save_window.add_child(backup_confirm)
-	UI.paper_window(backup_confirm)
-	delete_confirm = ConfirmationDialog.new()
-	delete_confirm.visible = false
-	delete_confirm.title = "删除存档"
-	delete_confirm.ok_button_text = "删除存档"
-	delete_confirm.cancel_button_text = "取消"
+	delete_confirm = make_confirmation("DeleteSaveConfirmation","删除存档","","删除存档","取消",Vector2(600,220))
 	delete_confirm.confirmed.connect(_delete_selected)
 	delete_confirm.canceled.connect(func(): _delete_target = "")
-	save_window.add_child(delete_confirm)
-	UI.paper_window(delete_confirm)
 
 func open_saves() -> void:
 	if busy:
 		return
-	for other: Node in get_children():
-		if other is Window and other != save_window and other.visible:
+	for other: Node in _modal_layer.get_children():
+		if other is ModalPanel and other != save_window and other.visible:
 			other.hide()
 	_refresh_saves()
-	_fit_window(save_window,Vector2i.ZERO)
-	save_window.popup_centered()
+	save_window.present()
 
 func _refresh_saves() -> void:
 	save_entries = SaveService.list_saves()
@@ -1665,7 +1532,8 @@ func _confirm_backup() -> void:
 	if not save_entries[selected[0]].get("backup_available", false):
 		save_note.text = "此存档没有可用备份，可新建独立存档继续。"
 		return
-	backup_confirm.popup_centered()
+	backup_confirm.present()
+	backup_confirm.get_cancel_button().grab_focus()
 
 func _confirm_delete_save() -> void:
 	var selected := save_list.get_selected_items()
@@ -1675,7 +1543,7 @@ func _confirm_delete_save() -> void:
 	var entry: Dictionary = save_entries[selected[0]]
 	_delete_target = entry.save_id
 	delete_confirm.dialog_text = "删除“%s”？\n这家店的进度、备份和损坏副本都会删除，无法恢复。%s" % [str(entry.get("name","所选存档")).left(32),"\n当前正在使用这个存档。删除后将返回存档簿。" if GameState.player_snapshot().get("save_id","") == _delete_target else ""]
-	delete_confirm.popup_centered(Vector2i(600,220))
+	delete_confirm.present()
 	delete_confirm.get_cancel_button().grab_focus()
 
 func _delete_selected() -> void:
@@ -1685,20 +1553,13 @@ func _delete_selected() -> void:
 		await run_action("delete_game", {"save_id":save_id})
 
 func _build_history_window() -> void:
-	history_window = Window.new()
-	history_window.visible = false
-	history_window.title = "来客手记"
-	history_window.size = Vector2i(shell_config.dialogs.history[0],shell_config.dialogs.history[1])
-	history_window.theme = theme
-	history_window.transient = true
-	history_window.exclusive = true
+	var design := Vector2(shell_config.dialogs.history[0],shell_config.dialogs.history[1])
+	history_window = make_modal("HistoryModal","来客手记",design,"notebook")
 	history_window.close_requested.connect(func(): history_window.hide())
-	add_child(history_window)
-	UI.paper_window(history_window,"notebook")
 	var pages := NotebookPages.new()
 	pages.name = "HistoryNotebookPages"
-	history_window.add_child(pages)
-	pages.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	Units.minimum(pages,Vector2.ZERO)
+	history_window.mount(pages)
 	var box: VBoxContainer = pages.left
 	box.add_child(UI.paper_heading("来客手记 / 接待经历"))
 	var lights := UI.label("",int(preload("res://scripts/story/ending_summary.gd").load_config().layout.small_font),UI.MUTED)
@@ -1726,8 +1587,7 @@ func show_history(visit_id: String = "", action_id: String = "") -> bool:
 	_history_save_id = str(GameState.player_snapshot().get("save_id",""))
 	history_details.set_pressed_no_signal(false)
 	_refresh_history(false)
-	_fit_window(history_window,Vector2i(shell_config.dialogs.history[0],shell_config.dialogs.history[1]))
-	history_window.popup_centered()
+	history_window.present()
 	return true
 
 func _history_basis(visit_id: String, action_id: String) -> Dictionary:
@@ -1903,9 +1763,16 @@ func _units_node_added(node: Node) -> void:
 
 func _input(event: InputEvent) -> void:
 	_show_busy_feedback(event)
+	var modal := _top_modal()
+	if is_instance_valid(modal):
+		if event.is_action_pressed("ui_cancel"):
+			get_viewport().set_input_as_handled()
+			modal.close_requested.emit()
+		elif event.is_action_pressed("ui_focus_next") or event.is_action_pressed("ui_focus_prev"):
+			get_viewport().set_input_as_handled()
+			modal.cycle_focus(event.is_action_pressed("ui_focus_prev"))
+		return
 	if _title_blocking or busy or not is_instance_valid(screen): return
-	for child: Node in get_children():
-		if child is Window and child.visible: return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE and not _menu_kind.is_empty():
 			_close_compact_menu()
@@ -1929,56 +1796,37 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 
-func _prepare_responsive_windows() -> void:
+func _prepare_modal_layer() -> void:
 	add_child(MobileTouch.new())
-	var layer := CanvasLayer.new()
-	layer.name = "PanelMaterialBackdropLayer"
-	add_child(layer)
+	_modal_layer = CanvasLayer.new()
+	_modal_layer.name = "ModalLayer"
+	add_child(_modal_layer)
 	_material_backdrop = ColorRect.new()
 	_material_backdrop.name = "PanelMaterialBackdrop"
 	_material_backdrop.set_meta("material_modal_backdrop",true)
 	_material_backdrop.color = PanelMaterials.backdrop_color()
 	_material_backdrop.visible = false
 	_material_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	layer.add_child(_material_backdrop)
+	_modal_layer.add_child(_material_backdrop)
 	_material_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	child_entered_tree.connect(_responsive_child_entered)
-	get_tree().root.size_changed.connect(_responsive_client_resized)
-	for child: Node in get_children(): _responsive_child_entered(child)
+	_material_backdrop.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			_material_backdrop.accept_event()
+			var modal := _top_modal()
+			if is_instance_valid(modal): modal.close_requested.emit())
+	get_tree().root.size_changed.connect(_responsive_fit_visible)
 
-func _responsive_child_entered(child: Node) -> void:
-	if not child is Window: return
-	_attach_window_touch.call_deferred(child)
-	child.child_entered_tree.connect(_responsive_child_entered)
-	for nested: Node in child.get_children(): _responsive_child_entered(nested)
-	var callback: Callable = _responsive_window_shown.bind(child)
-	if not child.visibility_changed.is_connected(callback): child.visibility_changed.connect(callback)
-	if not child.tree_exited.is_connected(_sync_material_backdrop): child.tree_exited.connect(_sync_material_backdrop,CONNECT_DEFERRED)
-	_responsive_window_shown.call_deferred(child)
-
-func _attach_window_touch(window: Window) -> void:
-	if is_instance_valid(window): window.add_child(MobileTouch.new())
-
-func _responsive_window_shown(window: Window) -> void:
-	_sync_material_backdrop()
-	if not is_instance_valid(window) or not window.visible: return
-	var design: Vector2i = window.get_meta("responsive_design_size",window.size)
-	_fit_window(window,design)
-	# popup_centered sets its position after visibility_changed. Fit synchronously
-	# for valid child transforms, then restore the reserved header space afterward.
-	_fit_window.call_deferred(window,design)
-
-func _responsive_client_resized() -> void:
-	_responsive_fit_visible.call_deferred()
+func _top_modal() -> ModalPanel:
+	if not is_instance_valid(_modal_layer): return null
+	var children := _modal_layer.get_children()
+	for index: int in range(children.size()-1,-1,-1):
+		var modal := children[index] as ModalPanel
+		if is_instance_valid(modal) and not modal.is_queued_for_deletion() and modal.visible: return modal
+	return null
 
 func _responsive_fit_visible() -> void:
-	_fit_visible_children(self)
-
-func _fit_visible_children(parent: Node) -> void:
-	for child: Node in parent.get_children():
-		if child is Window and child.visible:
-			_fit_window(child,child.get_meta("responsive_design_size",child.size))
-			_fit_visible_children(child)
+	for child: Node in _modal_layer.get_children():
+		if child is ModalPanel and child.visible: child.fit()
 
 func _prepare_presentation_chrome() -> void:
 	get_tree().root.size_changed.connect(_queue_presentation_chrome)
@@ -2095,27 +1943,14 @@ func _layout_compact_chrome(metrics: Dictionary) -> void:
 
 func _sync_material_backdrop() -> void:
 	if not is_instance_valid(_material_backdrop): return
-	_material_backdrop.visible = get_children().any(func(node: Node) -> bool: return node is Window and node.visible)
+	var modal := _top_modal()
+	_material_backdrop.visible = is_instance_valid(modal)
+	if is_instance_valid(modal):
+		_modal_layer.move_child(_material_backdrop,-1)
+		_modal_layer.move_child(modal,-1)
 	if _web_ui("pause_modal_motion"):
 		var motion := _current_motion()
 		if is_instance_valid(motion): motion.set_active(not _material_backdrop.visible and not _title_blocking)
-	# Preserve the scene artwork under the dimmer, but hide competing paper UI.
-	if _material_backdrop.visible and is_instance_valid(screen):
-		for panel_name: String in ["FrontDrawer","FrontPrimaryPaper","SceneControls","CaseBoard","CommissionPanel","PaperConversation","ConsultationDrawer","ConsultationBookmark"]:
-			var panel := screen.find_child(panel_name,true,false) as Control
-			if panel == null: continue
-			var id := panel.get_instance_id()
-			if not _material_hidden_panels.has(id):
-				_material_hidden_panels[id] = {"node":weakref(panel),"visible":panel.visible}
-			panel.hide()
-	elif not _material_hidden_panels.is_empty():
-		for record: Dictionary in _material_hidden_panels.values():
-			var panel: Control = record.node.get_ref()
-			if is_instance_valid(panel): panel.visible = bool(record.visible)
-		_material_hidden_panels.clear()
-		# Settings may commit a new editor mode while the scene is covered.
-		# Rebuild presentation from that saved public state after the last modal closes.
-		if is_instance_valid(screen) and screen.has_method("refresh"): screen.refresh()
 	_sync_drawer_input_order()
 
 func _bind_drawer_input_order() -> void:
@@ -2184,26 +2019,15 @@ func open_case_echo(visit_id: String) -> bool:
 		animate = not bool(result.get("replayed",false))
 		view = GameState.case_echo_view(visit_id)
 	if not is_instance_valid(echo_window):
-		echo_window = Window.new()
-		echo_window.name = "CaseEchoWindow"
-		echo_window.transient = true
-		echo_window.theme = theme
+		var design := Vector2(shell_config.dialogs.history[0],shell_config.dialogs.history[1])
+		echo_window = make_modal("CaseEchoWindow","",design)
 		echo_window.close_requested.connect(_close_case_echo)
-		add_child(echo_window)
-		UI.paper_window(echo_window,"notebook")
-		var margin := UI.margin(int(preload("res://scripts/divination/case_echo.gd").load_config().layout.padding)*2)
-		echo_window.add_child(margin)
-		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		echo_page = EchoPage.new()
-		margin.add_child(echo_page)
-		echo_page.close_requested.connect(_close_case_echo)
-		echo_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		echo_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	echo_window.title = str(view.get("title",""))
+		echo_window.mount(echo_page)
+	echo_window.title = str(view.copy.title).format({"guest_name":view.get("guest_name",""),"case_title":view.get("title","")})
 	view["story_lights"] = str(GameState.story_view().get("lights",{}).get("text",""))
-	echo_page.setup(self,view,animate)
-	_fit_window(echo_window,Vector2i(shell_config.dialogs.history[0],shell_config.dialogs.history[1]))
-	echo_window.popup_centered()
+	echo_page.setup(self,view,animate,true)
+	echo_window.present()
 	_echo_opening = false
 	return true
 
@@ -2217,26 +2041,18 @@ func _present_revealed_ending(visit_id: String) -> void:
 	var ending: Dictionary = GameState.story_view().get("ending",{})
 	if ending.get("status") != "complete" or not ending.get("has_ending",false): return
 	if is_instance_valid(ending_window):
-		remove_child(ending_window)
+		ending_window.hide()
 		ending_window.queue_free()
-	ending_window = Window.new()
-	ending_window.name = "RevealedEndingWindow"
-	ending_window.transient = true
-	ending_window.theme = theme
-	ending_window.title = str(ending.get("title",""))
+	var page := preload("res://scripts/ui/ending_page.gd").new()
+	ending_window = make_modal("RevealedEndingWindow","",Vector2.ZERO,"letter")
 	ending_window.close_requested.connect(ending_window.hide)
 	ending_window.visibility_changed.connect(_music_story_visibility_changed)
-	add_child(ending_window)
-	UI.paper_window(ending_window,"letter")
-	var page := preload("res://scripts/ui/ending_page.gd").new()
-	ending_window.add_child(page)
-	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ending_window.mount(page)
 	page.setup(ending)
+	ending_window.design_size = Vector2(page.config.layout.window_width,page.config.layout.window_height)
 	page.new_game_requested.connect(_ending_to_title.bind(true))
 	page.return_title_requested.connect(_ending_to_title.bind(false))
-	var layout: Dictionary = page.config.layout
-	_fit_window(ending_window,Vector2i(layout.window_width,layout.window_height))
-	ending_window.popup_centered()
+	ending_window.present()
 
 func _ending_to_title(create_new: bool) -> void:
 	if busy or not _title_available(): return

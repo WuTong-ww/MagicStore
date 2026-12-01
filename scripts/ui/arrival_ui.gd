@@ -118,16 +118,12 @@ static func run_action(host: Node, parent: Node, kind: String, extra: Dictionary
 		return {"success": false, "error_code": "CONFIRMATION_UNAVAILABLE", "message": ""}
 	parent.set_meta("arrival_confirmation_pending", true)
 	var gate := ConfirmationGate.new()
-	var dialog := ConfirmationDialog.new()
-	dialog.name = "ArrivalActionConfirmation"
-	dialog.title = config.confirmation_title
-	dialog.dialog_text = str(config.confirmation_format) % [minutes, int(game.call("departure_risk", minutes))]
-	dialog.ok_button_text = config.confirm
-	dialog.cancel_button_text = config.cancel
+	var message := str(config.confirmation_format) % [minutes,int(game.call("departure_risk",minutes))]
+	var design := Vector2(config.dialog_size[0],config.dialog_size[1])
+	var dialog: Control = host.make_confirmation("ArrivalActionConfirmation",config.confirmation_title,message,config.confirm,config.cancel,design)
 	dialog.confirmed.connect(func(): gate.resolved.emit(true))
 	dialog.canceled.connect(func(): gate.resolved.emit(false))
-	parent.add_child(dialog)
-	dialog.popup_centered(Vector2i(int(config.dialog_size[0]), int(config.dialog_size[1])))
+	dialog.present()
 	dialog.get_cancel_button().grab_focus()
 	var agreed: bool = await gate.resolved
 	parent.set_meta("arrival_confirmation_pending", false)

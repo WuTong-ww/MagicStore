@@ -743,10 +743,10 @@ func _refresh_evidence() -> void:
 		token.pressed.connect(func():
 			_selected_evidence = str(row.id)
 			_refresh_evidence()
-			if is_instance_valid(flow): flow.refresh()
+			# Refreshing the whole flow can briefly resize the notebook and clamp its scroll.
+			if is_instance_valid(flow): flow.guide_arrow.queue_redraw()
 			if ViewportMetrics.measure(self).get("compact",false):
-				_show_materials(false)
-			_scroll_to_eligible_slot.call_deferred())
+				_show_materials(false))
 		evidence_box.add_child(token)
 	_queue_material_pages()
 
@@ -815,8 +815,10 @@ func _submit(action: String, values: Dictionary) -> void:
 		_method_open = false
 		if action == "case_extra_question":
 			_extra_open = false
+		var previous_scroll := 0
 		if action == "case_attach_evidence":
 			_selected_evidence = ""
+			if is_instance_valid(book_slot_scroll): previous_scroll = book_slot_scroll.scroll_vertical
 		if action == "case_flip_card":
 			_feedback(config.committed_sounds.case_flip_card,target,true)
 			await _animate_saved_flip(target)
@@ -824,7 +826,7 @@ func _submit(action: String, values: Dictionary) -> void:
 		if action == "story_choice":
 			story_choice_saved.emit()
 		if action == "case_attach_evidence":
-			_fly_material(source_position,target,flying_text)
+			_present_attached_material(source_position,target,flying_text,previous_scroll)
 		elif action in ["case_question","case_extra_question"]:
 			var reply_origin: Vector2 = canvas.get_global_transform().affine_inverse()*speech_panel.get_global_rect().get_center()
 			for token: Node in evidence_box.get_children():
@@ -873,6 +875,30 @@ func _animate_saved_flip(target: Control) -> void:
 	var origin := strip.position
 	strip.position.y -= Units.local(self,float(config.card_view.strip_slide))
 	create_tween().tween_property(strip,"position",origin,float(config.card_view.strip_seconds))
+
+func _present_attached_material(origin: Vector2, slot: Control, text: String, previous_scroll: int) -> void:
+	if is_instance_valid(book_slot_scroll):
+		# The saved answer grid and the scroll range settle after refresh().
+		await get_tree().process_frame
+		if not is_instance_valid(slot) or not slot.is_visible_in_tree(): return
+		var scroll := book_slot_scroll
+		var local_top := (scroll.get_global_transform().affine_inverse()*slot.global_position).y
+		var top := local_top+scroll.scroll_vertical
+		var bottom := top+slot.size.y
+		var height := scroll.size.y
+		var offset := float(previous_scroll)
+		if slot.size.y <= height:
+			offset = clampf(offset,bottom-height,top)
+		elif offset+height <= top:
+			offset = top
+		elif offset >= bottom:
+			offset = bottom-height
+		var desired := roundi(offset)
+		if desired != scroll.scroll_vertical:
+			scroll.scroll_vertical = desired
+			await get_tree().process_frame
+			if not is_instance_valid(slot) or not slot.is_visible_in_tree(): return
+	_fly_material(origin,slot,text)
 
 func _fly_material(origin: Vector2, target: Control, text: String) -> void:
 	var reduced := get_node_or_null("/root/WindField")
@@ -1222,16 +1248,6 @@ func _eligible_slots() -> Array:
 	for row: Dictionary in public_view.get("evidence",[]):
 		if str(row.id) == _selected_evidence: return row.slot_ids
 	return []
-
-func _scroll_to_eligible_slot() -> void:
-	var eligible := _eligible_slots()
-	if eligible.is_empty(): return
-	for id: String in eligible:
-		var visible_slot: Control = slot_nodes.get(id)
-		if is_instance_valid(visible_slot) and book_slot_scroll.get_global_rect().encloses(visible_slot.get_global_rect()):
-			return
-	var slot: Control = slot_nodes.get(eligible[0])
-	if is_instance_valid(slot): book_slot_scroll.ensure_control_visible(slot)
 
 func _highlight_eligible_slots(eligible: Array) -> void:
 	for slot: Control in slot_area.get_children():

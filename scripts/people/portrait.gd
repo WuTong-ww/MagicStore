@@ -1,5 +1,5 @@
 extends Control
-## Table-only portrait layers. Missing art remains explicitly pending.
+## Table-only portrait layers with optional presentation for missing art.
 const Appearance = preload("res://scripts/people/appearance.gd")
 const EditorConfig = preload("res://scripts/people/appearance_editor_config.gd")
 const GradientShader = preload("res://shaders/gradient_map.gdshader")
@@ -15,6 +15,7 @@ var records: Array = []
 var render_plan_data: Dictionary = {}
 var layer_canvas: Control
 var missing_label: Label
+var art_fallback: Control
 var _signature := ""
 
 func _ready() -> void:
@@ -145,6 +146,7 @@ func _rebuild() -> void:
 	if is_instance_valid(missing_label):
 		remove_child(missing_label)
 		missing_label.queue_free()
+		missing_label = null
 	layer_canvas = Control.new()
 	layer_canvas.name = "PortraitLayers"
 	layer_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -198,6 +200,12 @@ func _rebuild() -> void:
 				paint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		if layer.texture == null and record.status != "not_required":
 			missing += 1
+	var art_missing := records.is_empty() or missing > 0
+	if is_instance_valid(art_fallback):
+		layer_canvas.visible = not art_missing
+		art_fallback.visible = art_missing
+		_layout()
+		return
 	missing_label = Label.new()
 	missing_label.name = "PortraitArtStatus"
 	missing_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -208,7 +216,7 @@ func _rebuild() -> void:
 	if not ui.is_empty():
 		missing_label.text = ui.copy.no_public_appearance if records.is_empty() else ui.copy.pending_art if available == 0 else ui.copy.partial_art
 		preload("res://scripts/ui/ui_units.gd").font(missing_label,"font_size",int(ui.layout.small_font_size))
-	missing_label.visible = records.is_empty() or missing > 0
+	missing_label.visible = art_missing
 	add_child(missing_label)
 	missing_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_layout()

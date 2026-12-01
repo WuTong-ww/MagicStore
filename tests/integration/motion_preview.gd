@@ -304,11 +304,10 @@ func _preview_size(size: Array) -> void:
 		check(wind.reduced_motion,"actual settings toggle enables reduced motion")
 	await _capture("settings-reduced",size,{"note":settings.notes.reduced,"reduced_motion":true})
 	if toggle != null:
-		var dialog: Window = toggle.get_window()
-		check(dialog != root,"motion toggle belongs to the actual settings dialog")
-		if dialog != root:
-			dialog.hide()
-			dialog.queue_free()
+		var dialog: Control = main._top_modal()
+		check(dialog != null and dialog.name == "NetworkSettings" and dialog.is_ancestor_of(toggle),"motion toggle belongs to the actual settings dialog")
+		if dialog != null:
+			dialog.paper_close.pressed.emit()
 			await _settle()
 	await _open("gathering")
 	_period("day")

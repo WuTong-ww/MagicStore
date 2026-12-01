@@ -5,8 +5,20 @@ const SceneArt = preload("res://scripts/shop/scene_visual.gd")
 const Shelf = preload("res://scripts/shop/shelf_view.gd")
 const Teardown = preload("res://tests/ui_teardown.gd")
 const Units = preload("res://scripts/ui/ui_units.gd")
+const ModalPanel = preload("res://scripts/ui/modal_panel.gd")
 var checks := 0
 var failures := 0
+
+class TitleHost extends Control:
+	func make_modal(node_name: String, heading: String, design: Vector2, role: String = "dialogue") -> ModalPanel:
+		var modal := ModalPanel.new()
+		modal.name = node_name
+		modal.title = heading
+		modal.design_size = design
+		modal.paper_role = role
+		modal.hide()
+		add_child(modal)
+		return modal
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -39,7 +51,7 @@ func run() -> void:
 	var before: Dictionary = root.get_node("GameState").snapshot()
 	root.size = Vector2i(1280,720)
 	root.content_scale_size = root.size
-	var host := Control.new()
+	var host := TitleHost.new()
 	root.add_child(host)
 	host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var title = load(TITLE_PATH).new()
@@ -68,13 +80,13 @@ func run() -> void:
 		check(second.position.x > heading.position.x and second.position.y > heading.position.y and second.position.y < heading.end.y,"two title lines retain the staggered composition / "+str(dimensions))
 		for button: Button in title.buttons.values():
 			check(not heading.intersects(button.get_global_rect()) and not second.intersects(button.get_global_rect()) and not caption.intersects(button.get_global_rect()),"live heading avoids menu / "+button.text+" / "+str(dimensions))
-		title.credits_panel.open()
+		title.buttons["credits"].pressed.emit()
 		await settle()
 		var credits = title.credits_panel
-		check(bounds.encloses(credits.get_global_rect()) and bounds.encloses(credits.back_button.get_global_rect()),"credits paper and fixed return fit / "+str(dimensions))
+		check(title.credits_modal.is_visible_in_tree() and bounds.encloses(title.credits_modal.get_global_rect()) and bounds.encloses(credits.back_button.get_global_rect()),"credits paper and fixed return fit / "+str(dimensions))
 		check(not credits.scroll.get_global_rect().intersects(credits.back_button.get_global_rect()),"credits return stays outside internal scroll / "+str(dimensions))
 		check(credits.scroll.get_v_scroll_bar().max_value > credits.scroll.get_v_scroll_bar().page,"credits overflow uses the internal scroll / "+str(dimensions))
-		title.credits_panel.hide()
+		credits.back_button.pressed.emit()
 	# Recreate at 1.5 UI scale: already-converted style sources would multiply twice.
 	var fresh_shelf := Shelf.new()
 	stage.add_child(fresh_shelf)

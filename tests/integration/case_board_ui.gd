@@ -219,7 +219,7 @@ func exercise_board(board: Control) -> void:
 		toggle.button_pressed = true
 		await settle()
 		check(game.free_question_enabled(),"the saved opt-in preference commits while its settings dialog is still open")
-		toggle.get_window().hide()
+		main._top_modal().paper_close.pressed.emit()
 		await settle()
 		check(game.free_question_enabled() and main.screen.input.is_visible_in_tree(),"saved preference exposes the old editor alongside the board")
 		check(board.visible,"enabling free questions keeps the deduction board available")
@@ -229,7 +229,6 @@ func exercise_board(board: Control) -> void:
 		board = main.screen.case_board
 		check(game.free_question_enabled() and main.screen.input.is_visible_in_tree(),"free-question preference survives a real reload")
 		check(game.case_board_view().cards == saved_cards,"UI reload preserves the same saved card projection")
-		toggle.get_window().hide()
 		board.flow.navigate(2)
 		board.set_drawer_expanded(false,false)
 		await settle()

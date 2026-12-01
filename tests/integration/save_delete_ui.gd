@@ -1,5 +1,7 @@
 extends SceneTree
 const UITeardown = preload("res://tests/ui_teardown.gd")
+const ModalConfirmation = preload("res://scripts/ui/modal_confirmation.gd")
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 ## Exercises delete confirmation against isolated saves only. Player saves are never opened.
 
 const CAPTURE_DIR := "res://.tools/c-ui-captures"
@@ -54,10 +56,12 @@ func run() -> void:
 		main.open_saves()
 		await settle()
 		if DisplayServer.get_name() != "headless":
-			check(main.save_window.size.x <= dimensions.x and main.save_window.size.y <= dimensions.y, "save picker fits target resolution")
+			var metrics := Metrics.measure(main.save_window)
+			var picker := Metrics.css_rect(main.save_window,metrics)
+			check(Rect2(Vector2.ZERO,metrics.visible_css).grow(1).encloses(picker), "save picker fits target resolution")
 			for caption: String in ["继续所选存档", "从备份恢复…", "刷新", "删除所选存档…"]:
 				var button := find_control(main.save_window, func(node: Node) -> bool: return node is Button and node.text == caption) as Button
-				check(button != null and Rect2(Vector2.ZERO,Vector2(main.save_window.size)).encloses(button.get_global_rect()), "save action row fits picker / " + caption)
+				check(button != null and picker.grow(1).encloses(Metrics.css_rect(button,metrics)), "save action row fits picker / " + caption)
 		check(select_save(first_id), "select noncurrent save by stable ID")
 		var dialog := await request_delete()
 		if dialog == null:
@@ -67,7 +71,8 @@ func run() -> void:
 		check(dialog.dialog_text.contains("不可") or dialog.dialog_text.contains("无法恢复"), "confirmation explains irreversible result")
 		check(dialog.get_ok_button().text.contains("删除") and dialog.get_cancel_button().text == "取消", "destructive and cancel buttons are explicit")
 		if DisplayServer.get_name() != "headless":
-			check(dialog.size.x <= dimensions.x and dialog.size.y <= dimensions.y, "delete confirmation fits window")
+			var metrics := Metrics.measure(dialog)
+			check(Rect2(Vector2.ZERO,metrics.visible_css).grow(1).encloses(Metrics.css_rect(dialog,metrics)), "delete confirmation fits the canvas")
 		await capture("save-delete-confirm-" + str(dimensions.x))
 		dialog.get_cancel_button().pressed.emit()
 		await settle()
@@ -116,15 +121,15 @@ func select_save(save_id: String) -> bool:
 func find_delete_button() -> Button:
 	return find_control(main.save_window, func(node: Node) -> bool: return node is Button and node.is_visible_in_tree() and node.text.contains("删除")) as Button
 
-func request_delete() -> ConfirmationDialog:
+func request_delete() -> ModalConfirmation:
 	var button := find_delete_button()
 	check(button != null and not button.disabled, "selected store exposes deletion control")
 	if button == null or button.disabled:
 		return null
 	button.pressed.emit()
 	await settle()
-	var dialog := find_control(main.save_window, func(node: Node) -> bool: return node is ConfirmationDialog and node.title == "删除存档") as ConfirmationDialog
-	check(dialog != null and dialog.visible, "delete requires explicit confirmation")
+	var dialog := main._top_modal() as ModalConfirmation
+	check(dialog != null and dialog.name == "DeleteSaveConfirmation" and dialog.visible, "delete requires explicit confirmation")
 	return dialog
 
 func find_control(scope: Node, matches: Callable) -> Node:

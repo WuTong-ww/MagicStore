@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
-from web_audio_acceptance import QuietHandler, click, errors_for, open_door, snapshot, wait_until
+from web_audio_acceptance import QuietHandler, click, enter_game, errors_for, snapshot, wait_until
 
 
 class WorkerFixture(QuietHandler):
@@ -62,14 +62,13 @@ def main():
             errors = errors_for(page)
             url = f"http://127.0.0.1:{server.server_port}/"
             page.goto(url, wait_until="commit")
-            door = page.locator("#open-door")
             page.wait_for_function("!document.getElementById('open-door').disabled")
             chrome = context.new_cdp_session(page)
             chrome.send("Network.enable")
             chrome.send("Network.setCacheDisabled", {"cacheDisabled":True})
             chrome.send("Network.emulateNetworkConditions", {
                 "offline":False,"latency":0,"downloadThroughput":625000,"uploadThroughput":625000})
-            door.click()
+            enter_game(page)
             click(page,"TitleMenu_new")
             click(page,"TitleCreate")
             click(page,"CloseStoryNotes")
@@ -104,7 +103,7 @@ def main():
                 !!(await cache.match('/elsewhere/keep.txt')) &&
                 !(await navigator.serviceWorker.getRegistrations()).length;
             }""",timeout=45_000)
-            page.locator("#open-door").click(timeout=90_000)
+            enter_game(page)
             page.wait_for_function("""() => {
               const q = window.magicStoreWebQA;
               if (!q) return false;

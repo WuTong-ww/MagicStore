@@ -1,6 +1,8 @@
 extends SceneTree
 ## Real Main modal geometry and repeated-open scaling regression.
 const Teardown = preload("res://tests/ui_teardown.gd")
+const ModalPanel = preload("res://scripts/ui/modal_panel.gd")
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 const SIZES: Array[Vector2i] = [Vector2i(1280,529),Vector2i(1280,720),Vector2i(1366,768),Vector2i(1920,1080),Vector2i(2560,1440)]
 var checks := 0
 var failures := 0
@@ -20,23 +22,17 @@ func check(ok: bool, label: String) -> void:
 func settle() -> void:
 	for index: int in range(14): await process_frame
 
-func inspect(window: Window, label: String) -> void:
-	check(window != null and window.visible,"real modal opens / "+label)
-	if window == null or not window.visible: return
-	var logical: Vector2 = root.get_visible_rect().size
-	var css_per_unit := Vector2(root.size)/logical
-	var bounds := Rect2(Vector2(window.position)*css_per_unit,Vector2(window.size)*css_per_unit)
-	check(Rect2(Vector2(-1,-1),Vector2(root.size)+Vector2(2,2)).encloses(bounds),"complete modal fits actual client / "+label)
-	var css_basis := Vector2i(bounds.size.round()).max(Vector2i.ONE)
-	check(window.content_scale_mode == Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
-		and is_equal_approx(window.content_scale_factor,1.0)
-		and window.content_scale_size == css_basis,
-		"modal lays out its controls in its own measured CSS basis / "+label)
-	var inner: Vector2 = window.get_visible_rect().size
-	var minimum: Vector2 = window.get_contents_minimum_size().max(Vector2(window.min_size))
-	check(inner.x+1 >= minimum.x and inner.y+1 >= minimum.y,"content is uniformly fitted without squeezing its combined minimum / "+label)
+func inspect(panel: ModalPanel, label: String) -> void:
+	check(panel != null and panel.visible,"real modal opens / "+label)
+	if panel == null or not panel.visible: return
+	var metrics := Metrics.measure(panel)
+	var bounds := Metrics.css_rect(panel,metrics)
+	check(Rect2(Vector2.ZERO,metrics.visible_css).grow(1).encloses(bounds),"complete modal fits actual client / "+label)
+	check(panel.get_viewport() == root and main._top_modal() == panel,"modal uses the main canvas and receives input on top / "+label)
+	var content := Metrics.css_rect(panel.content_root,metrics)
+	check(content.has_area() and bounds.grow(1).encloses(content),"content viewport fits within the modal / "+label)
 	check(root.content_scale_size == Vector2i(1920,1080),"modal fitting never overwrites production root stretch / "+label)
-	window.hide()
+	panel.hide()
 
 func run() -> void:
 	game = root.get_node("GameState")
@@ -44,7 +40,6 @@ func run() -> void:
 	game.configure_api("","","")
 	game.set_people_generation_options(false)
 	saves.base_dir = "res://.tools/r3-polish/modal-saves/"+game.make_id("run")
-	root.gui_embed_subwindows = true
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	main.set_process(false)
@@ -64,11 +59,12 @@ func run() -> void:
 		await settle()
 		main.open_saves()
 		await settle()
-		var save_basis: Vector2i = main.save_window.content_scale_size
+		var metrics := Metrics.measure(main.save_window)
+		var save_basis := Metrics.css_rect(main.save_window,metrics)
 		inspect(main.save_window,"save / "+str(dimensions))
 		main.open_saves()
 		await settle()
-		check(main.save_window.content_scale_size == save_basis,"reopening the fitted book never turns its display size into a new design size / "+str(dimensions))
+		check(Metrics.css_rect(main.save_window,metrics).is_equal_approx(save_basis),"reopening the fitted book retains its canvas geometry / "+str(dimensions))
 		main.save_window.hide()
 		main.open_people()
 		await settle()
@@ -81,9 +77,7 @@ func run() -> void:
 		inspect(main.workbench,"workbench / "+str(dimensions))
 		main.open_network_settings()
 		await settle()
-		var shown: Array[Window] = []
-		for child: Node in main.get_children():
-			if child is Window and child.visible: shown.append(child)
+		var shown: Array[Node] = main._modal_layer.get_children().filter(func(child: Node) -> bool: return child is ModalPanel and child.visible)
 		check(shown.size() == 1,"exactly the real settings modal is visible / "+str(dimensions))
 		if shown.size() == 1: inspect(shown[0],"settings / "+str(dimensions))
 	check(game.snapshot() == before and FileAccess.get_sha256(save_path) == disk_hash,"opening and fitting all modals changes no world/disk fact")
@@ -91,8 +85,8 @@ func run() -> void:
 
 func finish() -> void:
 	if is_instance_valid(main):
-		for child: Node in main.get_children():
-			if child is Window: child.hide()
+		for child: Node in main._modal_layer.get_children():
+			if child is ModalPanel: child.hide()
 		check(await main.prepare_close_async(),"close actual TITLE/MUSIC resources")
 		main.queue_free()
 	await Teardown.drain(self)

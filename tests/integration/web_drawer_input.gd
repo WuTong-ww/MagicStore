@@ -15,32 +15,30 @@ func settle() -> void:
 	for frame: int in range(12): await process_frame
 func pointer(control: Control, button: int = MOUSE_BUTTON_LEFT) -> void:
 	var point: Vector2 = control.get_global_transform_with_canvas()*(control.size*0.5)
-	var viewport: Viewport = control.get_viewport()
 	var motion := InputEventMouseMotion.new()
 	motion.position = point
 	motion.global_position = point
-	viewport.push_input(motion,true)
+	root.push_input(motion,true)
 	var event := InputEventMouseButton.new()
 	event.button_index = button
 	event.position = point
 	event.global_position = point
 	event.pressed = true
-	viewport.push_input(event,true)
+	root.push_input(event,true)
 	if button == MOUSE_BUTTON_LEFT:
 		event = event.duplicate()
 		event.pressed = false
-		viewport.push_input(event,true)
+		root.push_input(event,true)
 	await settle()
 func settings_open() -> bool:
-	return main.get_children().any(func(node: Node) -> bool:
-		return node is Window and node.visible and node.title == "设置")
+	var panel: Control = main._top_modal()
+	return panel != null and panel.name == "NetworkSettings"
 func run() -> void:
 	var game: Node = root.get_node("GameState")
 	var saves: Node = root.get_node("SaveService")
 	game.configure_api("","","")
 	game.set_people_generation_options(false)
 	saves.base_dir = "res://.tools/r3-web/drawer-input-saves/"+game.make_id("run")
-	root.gui_embed_subwindows = true
 	root.size = Vector2i(1280,529)
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
@@ -76,8 +74,7 @@ func run() -> void:
 	if settings.size()==1:
 		await pointer(settings[0])
 		check(settings_open(),"closing the notebook restores normal header hit testing")
-	for child: Node in main.get_children():
-		if child is Window and child.visible: child.hide()
+	if settings_open(): main._top_modal().paper_close.pressed.emit()
 	check(game.snapshot()==before and FileAccess.get_sha256(path)==disk_sha,"presentation clicks and wheel leave the complete world and saved bytes unchanged")
 	check(await main.prepare_close_async(),"release real presentation resources")
 	main.queue_free()

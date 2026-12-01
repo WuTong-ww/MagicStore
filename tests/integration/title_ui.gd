@@ -32,7 +32,6 @@ func setup() -> bool:
 	if DisplayServer.get_name()=="headless":
 		root.size = Vector2i(config.qa.sizes[0][0],config.qa.sizes[0][1])
 		root.content_scale_size = root.size
-	root.gui_embed_subwindows = true
 	game = root.get_node("GameState")
 	game.configure_api("","","")
 	game.set_people_generation_options(false)
@@ -100,18 +99,16 @@ func run() -> void:
 	if input_failed or failures:
 		await finish()
 		return
-	var api: Node = main.find_child("ApiUrl",true,false)
-	var dialog: ConfirmationDialog = api.get_window() as ConfirmationDialog if api != null else null
-	check(dialog != null and dialog.visible,"existing settings works before a save exists")
+	var dialog: Control = main._top_modal()
+	check(dialog != null and dialog.name == "NetworkSettings","existing settings works before a save exists")
 	if dialog == null:
 		await finish()
 		return
-	var cancel_choices: Array[Node] = dialog.find_children("*","Button",true,false).filter(func(node: Node) -> bool: return node.is_visible_in_tree() and str(node.text) == str(dialog.get_cancel_button().text))
-	check(cancel_choices.size() == 1,"settings exposes one visible cancel action")
-	if cancel_choices.size() != 1:
+	var cancel := await settings_cancel(dialog)
+	if cancel == null:
 		await finish()
 		return
-	await click(cancel_choices[0])
+	await click(cancel)
 	check(title.visible,"closing settings retains title without creating a game")
 	await click(title.buttons["new"])
 	check(title.new_panel.visible,"new day opens the dynamic store-name form")
@@ -270,7 +267,9 @@ func ignored_gameplay_pointer(control: Button) -> void:
 	# A valid modal button at that same pixel may legitimately close a dialog.
 	# Do not misreport that allowed overlay action as an underlying input leak.
 	if is_instance_valid(main.title_control) and main.title_control.visible:
-		for overlay: Button in main.title_control.find_children("*","Button",true,false):
+		var modal: Control = main._top_modal()
+		var title_surface: Control = modal if modal != null else main.title_control
+		for overlay: Button in title_surface.find_children("*","Button",true,false):
 			if overlay.is_visible_in_tree() and not overlay.disabled and overlay.get_global_rect().has_point(point):
 				check(control.mouse_filter == Control.MOUSE_FILTER_IGNORE,"modal covers target pixel while underlying control remains noninteractive")
 				control.pressed.disconnect(callback)
@@ -351,6 +350,16 @@ func clear_highlights() -> void:
 	Input.flush_buffered_events()
 	await settle()
 	await create_timer(float(config.motion.light_seconds)).timeout
+
+func settings_cancel(dialog: Control) -> Button:
+	var scroll := dialog.find_child("SettingsLetterScroll",true,false) as ScrollContainer
+	var choices := dialog.find_children("*","Button",true,false).filter(func(button: Button) -> bool: return button.is_visible_in_tree() and button.text == "取消")
+	check(scroll != null and choices.size() == 1,"settings exposes one cancel action in its scrollable content")
+	if scroll == null or choices.size() != 1: return null
+	var cancel: Button = choices[0]
+	scroll.ensure_control_visible(cancel)
+	await settle()
+	return cancel
 
 func click(control: Button) -> void:
 	if input_failed: return

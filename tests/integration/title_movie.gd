@@ -32,14 +32,17 @@ func run() -> void:
 	if input_failed or failures:
 		await finish()
 		return
-	var api: Node = main.find_child("ApiUrl",true,false)
-	var dialog := api.get_window() as ConfirmationDialog if api != null else null
-	check(dialog != null and dialog.visible,"true click opens the existing settings window")
+	var dialog: Control = main._top_modal()
+	check(dialog != null and dialog.name == "NetworkSettings","true click opens the existing settings modal")
 	if dialog == null:
 		await finish()
 		return
 	await hold()
-	await click(dialog.get_cancel_button())
+	var cancel := await settings_cancel(dialog)
+	if cancel == null:
+		await finish()
+		return
+	await click(cancel)
 	await click(title.buttons["new"])
 	check(title.new_panel.visible,"true click opens a new independent game form")
 	await hold()

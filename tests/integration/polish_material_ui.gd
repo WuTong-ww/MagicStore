@@ -1,4 +1,5 @@
 extends SceneTree
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 ## Separate material acceptance media. This does not replace polish_ui.gd.
 ## Primary PNGs are actual root GPU pixels. Side-by-side PNGs are explicitly
 ## derived, unscaled byte-preserving joins of two recorded primary PNGs.
@@ -42,7 +43,7 @@ var sources: Dictionary = {}
 var assets: Array = []
 var frames: Array = []
 var comparisons: Array = []
-var settings_window: Window
+var settings_window: Control
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -141,16 +142,7 @@ func materials_ready() -> bool:
 	return complete
 
 func css_rect(control: Control) -> Rect2:
-	if not is_instance_valid(control): return Rect2()
-	var viewport: Viewport = control.get_viewport()
-	var window: Window = viewport as Window
-	var physical: Vector2 = Vector2(window.size) if window != null else Vector2(root.size)
-	var ratio: Vector2 = physical/viewport.get_visible_rect().size
-	var origin: Vector2 = Vector2(window.position) if window != null and window != root else Vector2.ZERO
-	var transform: Transform2D = control.get_global_transform_with_canvas()
-	var rectangle := Rect2(origin+(transform*Vector2.ZERO)*ratio,Vector2.ZERO)
-	for point: Vector2 in [Vector2(control.size.x,0),control.size,Vector2(0,control.size.y)]: rectangle = rectangle.expand(origin+(transform*point)*ratio)
-	return rectangle
+	return Metrics.css_rect(control,Metrics.measure(main))
 
 func inside(control: Control) -> bool:
 	return is_instance_valid(control) and Rect2(Vector2(-1,-1),Vector2(root.size)+Vector2(2,2)).encloses(css_rect(control))
@@ -202,25 +194,22 @@ func close_modals() -> void:
 	settings_window = null
 	await settle()
 
-func open_settings() -> Window:
-	var previous: Array[Node] = main.get_children()
+func open_settings() -> Control:
+	var previous: Array[Node] = main._modal_layer.get_children()
 	main.open_network_settings()
 	await settle()
-	var created: Array[Window] = []
-	for child: Node in main.get_children():
-		if child is Window and child not in previous and child.visible: created.append(child)
-	check(created.size() == 1,"settings is the actual new production Window")
-	return created[0] if created.size() == 1 else null
+	var panel: Control = main._top_modal()
+	check(panel != null and panel not in previous and panel.name == "NetworkSettings","settings is the new production modal")
+	return panel
 
-func check_window(window: Window, label: String) -> Dictionary:
+func check_window(window: Control, label: String) -> Dictionary:
 	if not is_instance_valid(window):
 		check(false,"real modal exists / "+label)
 		return {}
-	# Embedded Window positions use root logical units, not physical CSS pixels.
-	var css_per_unit: Vector2 = Vector2(root.size)/root.get_visible_rect().size
-	var rectangle := Rect2(Vector2(window.position)*css_per_unit,Vector2(window.size)*css_per_unit)
-	check(window.visible and Rect2(Vector2(-1,-1),Vector2(root.size)+Vector2(2,2)).encloses(rectangle),"actual embedded modal is inside client / "+label)
-	return {"name":str(window.name),"client_css":safe(rectangle),"visible":window.visible,"embedded":root.gui_embed_subwindows}
+	var metrics := Metrics.measure(main)
+	var rectangle := Metrics.css_rect(window,metrics)
+	check(window.visible and window.get_viewport() == root and Rect2(Vector2.ZERO,metrics.visible_css).grow(1).encloses(rectangle),"actual canvas modal is inside client / "+label)
+	return {"name":str(window.name),"client_css":safe(rectangle),"visible":window.visible,"root_canvas":window.get_viewport() == root}
 
 func check_modal_backdrop() -> Dictionary:
 	var found: Array[ColorRect] = []
@@ -231,7 +220,7 @@ func check_modal_backdrop() -> Dictionary:
 	if found.size() != 1: return {}
 	var backdrop: ColorRect = found[0]
 	var config: Dictionary = Materials.load_config()
-	check(not config.is_empty() and is_equal_approx(backdrop.color.a,float(config.backdrop.opacity)),"modal uses the configured 15 percent scene dimming")
+	check(not config.is_empty() and is_equal_approx(backdrop.color.a,float(config.backdrop.opacity)),"modal uses the configured scene dimming")
 	check(css_rect(backdrop).encloses(Rect2(Vector2.ONE,Vector2(root.size)-Vector2(2,2))),"modal dimming covers the actual client rather than an old design rectangle")
 	return {"path":str(backdrop.get_path()),"alpha":backdrop.color.a,"css_rect":safe(css_rect(backdrop)),"meta_key":"material_modal_backdrop"}
 

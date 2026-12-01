@@ -1,4 +1,4 @@
-extends Window
+extends "res://scripts/ui/modal_panel.gd"
 const Units = preload("res://scripts/ui/ui_units.gd")
 
 const UI = preload("res://scripts/ui/ui_kit.gd")
@@ -35,7 +35,6 @@ var history_visit_id := ""
 var view: Dictionary = {}
 var frame_config: Dictionary = {}
 var close_button: Button
-var modal_mask: ColorRect
 
 static func _frame_integer(value: Variant, low: int, high: int) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and value == floor(float(value)) and value >= low and value <= high
@@ -67,65 +66,26 @@ static func load_frame_config() -> Dictionary:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(FRAME_PATH))
 	return parsed if parsed is Dictionary and frame_config_valid(parsed) else {}
 
-func _sync_modal_mask() -> void:
-	if is_instance_valid(modal_mask):
-		modal_mask.visible = visible
-
-func _exit_tree() -> void:
-	if is_instance_valid(modal_mask):
-		modal_mask.queue_free()
-
 func _ready() -> void:
-	visible = false
 	frame_config = load_frame_config()
-	if frame_config.is_empty():
-		return
-	UI.paper_window(self,"notebook")
-	borderless = true
-	size = Vector2i(frame_config.initial_size[0],frame_config.initial_size[1])
-	min_size = Vector2i(NotebookPages.minimum_book_size())
-	transient = true
-	exclusive = true
+	if frame_config.is_empty(): return
+	paper_role = "notebook"
+	design_size = Vector2(frame_config.maximum_open_size[0],frame_config.maximum_open_size[1])
+	super._ready()
 	close_requested.connect(hide)
-	# The Window owns a separate viewport. Its backdrop belongs to the host
-	# canvas so it covers the parent header as well as the scene behind it.
-	modal_mask = ColorRect.new()
-	modal_mask.name = "WorkbenchModalMask"
-	modal_mask.color = Color.TRANSPARENT if is_instance_valid(host) and host.has_method("_sync_material_backdrop") else UI.Materials.backdrop_color()
-	modal_mask.z_index = int(frame_config.backdrop_z_index)
-	modal_mask.mouse_filter = Control.MOUSE_FILTER_STOP
-	modal_mask.visible = false
-	var mask_parent: Node = host if is_instance_valid(host) else get_parent()
-	mask_parent.add_child(modal_mask)
-	modal_mask.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	visibility_changed.connect(_sync_modal_mask)
 	var pages := NotebookPages.new()
 	pages.name = "WorkbenchNotebookPages"
-	add_child(pages)
-	pages.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	Units.minimum(pages,Vector2.ZERO)
+	mount(pages)
 	var layout: VBoxContainer = pages.left
-	var header := HBoxContainer.new()
-	header.name = "NotebookHeader"
-	Units.constant(header,"separation",int(frame_config.layout_gap))
-	layout.add_child(header)
-	heading = UI.label("",int(frame_config.heading_font_size),UI.GOLD)
-	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	header.add_child(heading)
-	close_button = UI.button("",hide)
-	close_button.icon = Icons.texture(frame_config.close_symbol)
+	heading = _title_label
+	close_button = paper_close
 	close_button.name = "NotebookClose"
-	close_button.tooltip_text = frame_config.close_tooltip
-	close_button.custom_minimum_size = Vector2(frame_config.close_minimum_size[0],frame_config.close_minimum_size[1])
-	Units.font(close_button,"font_size",int(frame_config.close_font_size))
-	close_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	header.add_child(close_button)
-	layout.add_child(UI.Materials.make_divider())
 	scroll = pages.right_scroll
 	body = pages.right
 	Units.constant(body,"separation",int(frame_config.body_gap))
 	notice = UI.label("",int(frame_config.notice_font_size),UI.GOLD)
-	notice.custom_minimum_size.y = frame_config.notice_minimum_height
+	Units.minimum(notice,Vector2(0,float(frame_config.notice_minimum_height)))
 	layout.add_child(notice)
 	layout.add_child(UI.button(frame_config.back_label,hide))
 
@@ -146,11 +106,9 @@ func open(which: String) -> void:
 		if not records.is_empty():
 			history_visit_id = records.back().visit_id
 	notice.text = ""
-	var viewport := get_tree().root.size
-	size = Vector2i(clampi(viewport.x-int(frame_config.viewport_inset[0]),int(frame_config.minimum_open_size[0]),int(frame_config.maximum_open_size[0])),clampi(viewport.y-int(frame_config.viewport_inset[1]),int(frame_config.minimum_open_size[1]),int(frame_config.maximum_open_size[1])))
 	_render()
 	scroll.scroll_vertical = 0
-	popup_centered()
+	present()
 
 func _render() -> void:
 	for node in body.get_children():

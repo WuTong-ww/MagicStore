@@ -7,7 +7,6 @@ var stages := 0
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() >= 2: dimensions = Vector2i(int(args[0]),int(args[1]))
-	root.gui_embed_subwindows = true
 	game = root.get_node("GameState")
 	root.get_node("SaveService").base_dir = "res://.tools/r4-mobile-test-saves/"+game.make_id("run")
 	game.configure_api("","","")
@@ -103,7 +102,16 @@ func _expose_for_touch(control: Control, fraction: Vector2) -> void:
 
 func click(control: Control, fraction := Vector2(0.5,0.5)) -> bool:
 	if not is_instance_valid(control) or not control.is_visible_in_tree():
-		check(false,"tap target visible")
+		var missing := "missing control"
+		if is_instance_valid(control):
+			missing = str(control.get_path())
+			var ancestor: Node = control
+			while ancestor is Control:
+				if not ancestor.visible:
+					missing += " / hidden by " + str(ancestor.name)
+					break
+				ancestor = ancestor.get_parent()
+		check(false,"tap target visible / "+missing)
 		return false
 	await _expose_for_touch(control,fraction)
 	var area := clipped(control)
@@ -165,7 +173,7 @@ func play() -> void:
 	await _await_opening()
 	if not await click(title.opening_notes.close_button): return
 	var drawer: Control = main.screen.get_node("FrontDrawer")
-	check(drawer.expanded,"morning ledger is open")
+	check(drawer.expanded and drawer.is_visible_in_tree(),"morning ledger is open and visible after the title note closes")
 	await capture("front")
 	if not await click(main.screen.daily_read_button): return
 	if drawer.expanded and not await click(drawer.compact_close): return
@@ -248,9 +256,10 @@ func _verify_menu_and_rating() -> void:
 	check(options.size() == 3,"compact header contains saves, settings and notes")
 	if options.size() != 3 or not await click(options[1]): return
 	var note := main.find_child("IPhoneMuteHint",true,false) as Label
-	var settings := note.get_window() if is_instance_valid(note) else null
-	check(settings != null and settings.visible and settings.borderless and settings.position == Vector2i.ZERO,"settings is a full-screen window with mute-key hint")
-	if settings == null or not await click(settings.get_node_or_null("CompactWindowClose")): return
+	var settings: Control = main._top_modal()
+	var metrics := Metrics.measure(main)
+	check(settings != null and settings.name == "NetworkSettings" and is_instance_valid(note) and settings.is_ancestor_of(note) and Rect2(Vector2.ZERO,metrics.visible_css).grow(1).encloses(Metrics.css_rect(settings,metrics)),"settings fit the compact canvas and contain the mute-key hint")
+	if settings == null or not await click(settings.paper_close): return
 	check(not is_instance_valid(settings) or not settings.visible,"settings closes by its onscreen button")
 	var visit_id: String = str(board.public_view.visit_id)
 	if not await click(board.flow.primary): return
@@ -278,4 +287,4 @@ func _verify_menu_and_rating() -> void:
 	var echo: Dictionary = game.case_echo_view(visit_id)
 	check(echo.get("revealed",false) and is_instance_valid(lamps) and lamps.is_visible_in_tree() and int(lamps.get_meta("lit_lamps",-1)) == int(echo.get("lamps",-2)),"next-day reply reveals the original rating on the mobile sheet")
 	if is_instance_valid(main.echo_window) and main.echo_window.visible:
-		await click(main.echo_window.get_node_or_null("CompactWindowClose"))
+		await click(main.echo_window.paper_close)

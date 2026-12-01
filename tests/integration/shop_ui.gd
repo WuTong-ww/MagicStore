@@ -2,6 +2,8 @@ extends SceneTree
 const UITeardown = preload("res://tests/ui_teardown.gd")
 const ItemArt = preload("res://scripts/shop/item_visual.gd")
 const ContentUI = preload("res://scripts/shop/content_ui.gd")
+const ModalPanel = preload("res://scripts/ui/modal_panel.gd")
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 ## Seven destinations and the integrated A panel. Real rendering is optional;
 ## headless layout results are never described as visual acceptance.
 
@@ -37,12 +39,11 @@ func open_scene_notebook() -> void:
 			return
 
 func resize_viewport(dimensions: Vector2i) -> void:
-	if DisplayServer.get_name() != "headless":
+	var graphical := DisplayServer.get_name() != "headless"
+	if graphical:
 		root.mode = Window.MODE_WINDOWED
-		# Automated signals exercise the real controls. Physical desktop input must
-		# not drag this renderer's window or navigate it while a capture is pending.
 		root.borderless = true
-		root.unresizable = true
+		root.unresizable = false
 		root.unfocusable = true
 		root.mouse_passthrough = true
 		root.position = Vector2i.ZERO
@@ -51,13 +52,22 @@ func resize_viewport(dimensions: Vector2i) -> void:
 	capture_dimensions = dimensions
 	root.size = dimensions
 	root.content_scale_size = dimensions
+	if graphical:
+		var deadline := Time.get_ticks_msec()+3000
+		var window_id := root.get_window_id()
+		while (root.size != dimensions or DisplayServer.window_get_size(window_id) != dimensions) and Time.get_ticks_msec() < deadline:
+			DisplayServer.window_set_size(dimensions,window_id)
+			await process_frame
+		# Freeze desktop resizing after Windows acknowledges the capture extent.
+		root.unresizable = true
+		await process_frame
 
 func run() -> void:
 	game = root.get_node("GameState")
 	# This fixture retains the pre-loop reception and transaction contract.
 	game.daily_loop_config.enabled = false
 	root.get_node("SaveService").base_dir = "res://.tools/c-ui-test-saves/" + game.make_id("run")
-	resize_viewport(Vector2i(1280,720))
+	await resize_viewport(Vector2i(1280,720))
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	await settle()
@@ -70,7 +80,7 @@ func run() -> void:
 	var visuals := check_visual_manifest()
 	var clock_before := int(game.state.clock_minutes)
 	for dimensions: Vector2i in [Vector2i(1280, 720), Vector2i(1920, 1080)]:
-		resize_viewport(dimensions)
+		await resize_viewport(dimensions)
 		await settle()
 		for page: String in DESTINATIONS:
 			main.show_screen(page)
@@ -86,7 +96,9 @@ func run() -> void:
 		main.open_people()
 		await settle()
 		check(main.people_window.visible and main.people_panel.queue.item_count > 0, "integrated A queue is available")
-		check(main.people_window.size.x <= root.size.x and main.people_window.size.y <= root.size.y, "A window fits target resolution")
+		var metrics := Metrics.measure(main)
+		var canvas := Rect2(Vector2.ZERO,metrics.visible_css).grow(1)
+		check(canvas.encloses(Metrics.css_rect(main.people_window,metrics)), "people modal fits target resolution")
 		check_public_labels(main.people_panel, "people")
 		await capture("people-" + str(dimensions.x))
 		main.people_window.hide()
@@ -97,38 +109,42 @@ func run() -> void:
 		if settings_button != null:
 			settings_button.pressed.emit()
 		await settle()
-		var settings := find_control(main, func(node: Node) -> bool: return node is ConfirmationDialog and node.title == "设置") as ConfirmationDialog
-		check(settings != null and settings.visible, "generic API settings open at target resolution")
+		var settings: Control = main._top_modal()
+		check(settings != null and settings.name == "NetworkSettings" and settings.visible, "generic API settings open at target resolution")
 		if settings != null:
-			check(settings.size.x <= dimensions.x and settings.size.y <= dimensions.y, "network settings fit window")
+			check(canvas.encloses(Metrics.css_rect(settings,metrics)), "network settings fit the canvas")
 			var url := find_control(settings, func(node: Node) -> bool: return node is LineEdit and node.name == "ApiUrl") as LineEdit
 			var model := find_control(settings, func(node: Node) -> bool: return node is LineEdit and node.name == "ApiModel") as LineEdit
 			var key := find_control(settings, func(node: Node) -> bool: return node is LineEdit and node.name == "ApiKey") as LineEdit
+			var apply := find_control(settings, func(node: Node) -> bool: return node is Button and node.text == "应用") as Button
+			var offline := find_control(settings, func(node: Node) -> bool: return node is Button and node.text == "使用本地对话") as Button
 			check(url != null and url.editable and url.placeholder_text == "http(s)://地址[:端口]/v1", "API URL is editable with a base-version endpoint placeholder")
 			check(model != null and model.editable and model.text.is_empty(), "model name is an initially empty editable field")
 			check(key != null and key.editable and key.secret and key.text.is_empty(), "API key starts empty and uses masked input")
+			check(apply != null and offline != null, "settings expose apply and local dialogue actions")
 			await capture("network-" + str(dimensions.x))
-			if url != null and model != null and key != null:
+			if url != null and model != null and key != null and apply != null and offline != null:
 				var before_settings: Dictionary = game.snapshot()
 				var old_connection: Dictionary = game.connection_settings()
 				url.text = "ftp://example.invalid/v1/chat/completions"
 				model.text = "test-model"
 				key.text = "test-only-key"
-				settings.confirmed.emit()
+				apply.pressed.emit()
 				await settle()
 				check(settings.visible and game.connection_settings() == old_connection and game.snapshot() == before_settings, "invalid API protocol is rejected without changing settings or game time")
 				url.text = "https://example.invalid/v1/chat/completions"
 				model.text = ""
-				settings.confirmed.emit()
+				apply.pressed.emit()
 				await settle()
 				check(settings.visible and game.connection_settings() == old_connection and game.snapshot() == before_settings, "missing model is rejected without dispatching a request")
-				settings.custom_action.emit(&"offline")
+				offline.pressed.emit()
 				await settle()
 				check(game.provider_status().mode == "offline" and game.connection_settings() == {"url":"", "model":"", "key_set":false} and game.snapshot() == before_settings, "local dialogue switch clears process credentials without advancing time")
 			else:
-				settings.canceled.emit()
+				settings.paper_close.pressed.emit()
 			await settle()
 		await capture_icon_gallery(visuals)
+		await check_zero_guest_front(dimensions)
 	check(int(game.state.clock_minutes) == clock_before, "navigation, information and rendering never advance game time")
 	# Actual A signal -> shared command -> consultation -> return navigation.
 	main.open_people()
@@ -183,7 +199,6 @@ func run() -> void:
 	check_gathering_points()
 	await capture("gathering-after-trade-1920")
 	await check_front_reception()
-	await check_zero_guest_front()
 	print("C UI RESULT: %d checks, %d failures, %d graphical captures; renderer=%s" % [checks, failures, captures, DisplayServer.get_name()])
 	await UITeardown.release_audio(main)
 	main.queue_free()
@@ -227,7 +242,7 @@ func check_gathering_points() -> void:
 			return node is Button and node.get_meta("action_kind","") == "gather_material" and node.get_meta("action_params",{}).get("site_id","") == site_id) as Button
 		check(gather != null and gather.text == expected, "gathering page exposes " + site_id + " point with its actual shared-action target")
 
-func check_zero_guest_front() -> void:
+func check_zero_guest_front(dimensions: Vector2i) -> void:
 	# A render-only fixture leaves the real saved state untouched.
 	var original: Dictionary = game.snapshot()
 	var day := floori(float(game.state.clock_minutes) / 1440.0) + 1
@@ -237,17 +252,15 @@ func check_zero_guest_front() -> void:
 	for row: Dictionary in game.state.people.arrivals.values():
 		if row.state in ["queued", "outside", "appointment_requested"]:
 			row.state = "left"
-	for dimensions: Vector2i in [Vector2i(1280, 720), Vector2i(1920, 1080)]:
-		resize_viewport(dimensions)
-		main.show_screen("front")
-		await settle()
-		await open_scene_notebook()
-		check(main.screen.guest_name.text == "今日零客日", "zero-customer day has a dedicated title")
-		check(main.screen.case_label.text.contains("采集") and main.screen.case_label.text.contains("研习") and main.screen.case_label.text.contains("制作"), "zero-customer day gives useful suggestions")
-		check(main.screen.quiet_suggestions.visible and main.screen.quiet_suggestions.get_child_count() == 3, "zero-customer suggestions have three destinations")
-		check(not main.screen.guest_picker.visible, "zero-customer day hides empty guest dropdown")
-		check_layout("zero-guest-front" + str(dimensions.x))
-		await capture("zero-guest-front-" + str(dimensions.x))
+	main.show_screen("front")
+	await settle()
+	await open_scene_notebook()
+	check(main.screen.guest_name.text == "今日零客日", "zero-customer day has a dedicated title")
+	check(main.screen.case_label.text.contains("采集") and main.screen.case_label.text.contains("研习") and main.screen.case_label.text.contains("制作"), "zero-customer day gives useful suggestions")
+	check(main.screen.quiet_suggestions.visible and main.screen.quiet_suggestions.get_child_count() == 3, "zero-customer suggestions have three destinations")
+	check(not main.screen.guest_picker.visible, "zero-customer day hides empty guest dropdown")
+	check_layout("zero-guest-front" + str(dimensions.x))
+	await capture("zero-guest-front-" + str(dimensions.x))
 	game.state = original
 	main.show_screen("front")
 	await settle()
@@ -313,7 +326,9 @@ func capture(label: String) -> void:
 	RenderingServer.force_draw()
 	DirAccess.make_dir_recursive_absolute(CAPTURE_DIR)
 	var picture: Image = root.get_texture().get_image()
-	check(root.size == capture_dimensions and picture.get_size() == capture_dimensions,"capture uses the requested physical viewport / "+label+" requested="+str(capture_dimensions)+" root="+str(root.size)+" actual="+str(picture.get_size()))
+	var expected := root.size == capture_dimensions and picture.get_size() == capture_dimensions
+	check(expected,"capture uses the requested physical viewport / "+label+" requested="+str(capture_dimensions)+" root="+str(root.size)+" actual="+str(picture.get_size()))
+	if not expected: return
 	check(picture.save_png(CAPTURE_DIR + "/" + label + ".png") == OK, "save capture " + label)
 	captures += 1
 
@@ -385,22 +400,22 @@ func capture_icon_gallery(manifest: Dictionary) -> void:
 	check(covered == ids,"C7 every inventory image is shown exactly once across gallery pages")
 
 func capture_icon_gallery_page(manifest: Dictionary, ids: Array, page_number: int, pages: int) -> void:
-	var window := Window.new()
+	var panel := ModalPanel.new()
 	var presentation := ItemArt.load_settings()
 	var gallery: Dictionary = presentation.gallery
-	window.visible = false
-	window.title = gallery.title + " · " + (gallery.comparison_page_title % [page_number,pages])
-	window.size = Vector2i(gallery.size[0],gallery.size[1])
-	# This is a native-pixel artwork fixture. Keep it outside Main's production
-	# design-CSS replay and popup fitting so 64px originals stay 64 physical pixels.
-	window.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
-	window.content_scale_size = window.size
-	window.theme = load("res://themes/paper.tres")
-	root.add_child(window)
-	MidnightUI.paper_window(window)
+	panel.title = gallery.title + " · " + (gallery.comparison_page_title % [page_number,pages])
+	panel.theme = load("res://themes/paper.tres")
+	root.add_child(panel)
+	# Keep the art fixture in unscaled root units so every 64px texture is
+	# compared at its native size. Reserve header space outside the gallery.
+	var available_size := Vector2(gallery.size[0],gallery.size[1])
+	panel.size = available_size
+	await process_frame
+	await process_frame
+	panel.size += available_size-panel.content_root.size
+	panel.position = (root.get_visible_rect().size-panel.size)*0.5
 	var margin := MidnightUI.margin(int(gallery.padding))
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	window.add_child(margin)
+	panel.mount(margin)
 	var grid := GridContainer.new()
 	grid.columns = int(gallery.columns)
 	grid.add_theme_constant_override("h_separation",int(gallery.column_gap))
@@ -418,25 +433,9 @@ func capture_icon_gallery_page(manifest: Dictionary, ids: Array, page_number: in
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(label)
-	window.popup_centered()
 	await settle()
-	var fixture: Control
-	var available_size := Vector2(window.size)
-	if DisplayServer.get_name() == "headless":
-		# The headless native display reports every popup as 1x1. Measure the same
-		# content in an explicit viewport-sized fixture instead of that OS sentinel.
-		fixture = Control.new()
-		fixture.size = Vector2(gallery.size[0],gallery.size[1])
-		fixture.theme = window.theme
-		root.add_child(fixture)
-		window.remove_child(margin)
-		fixture.add_child(margin)
-		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		available_size = fixture.size
-		await settle()
-	else:
-		check(window.is_embedded(), "C7 gallery is embedded in the captured root viewport")
-		check(window.size == Vector2i(gallery.size[0],gallery.size[1]) and window.get_visible_rect().size.is_equal_approx(available_size), "C7 artwork fixture retains its exact pixel viewport")
+	check(panel.get_viewport() == root, "C7 gallery renders on the captured root canvas")
+	check(panel.content_root.size.is_equal_approx(available_size), "C7 artwork fixture retains its exact pixel viewport / actual="+str(panel.content_root.size)+" expected="+str(available_size))
 	check(grid.get_combined_minimum_size().y <= available_size.y - float(gallery.padding)*2 and grid.get_combined_minimum_size().x <= available_size.x - float(gallery.padding)*2, "C7 each gallery page shows every 64px icon without cropping")
 	var icon_size := Vector2(presentation.small_size[0],presentation.small_size[1])
 	for row: Node in grid.get_children():
@@ -444,9 +443,7 @@ func capture_icon_gallery_page(manifest: Dictionary, ids: Array, page_number: in
 		check(picture != null and picture.texture != null and picture.texture.get_size().is_equal_approx(icon_size), "C7 gallery displays the complete original 64px texture")
 		if picture != null:
 			check(picture.get_global_rect().size.is_equal_approx(icon_size) and picture.get_global_transform_with_canvas().get_scale().is_equal_approx(Vector2.ONE), "C7 gallery draws every icon at exactly 64px")
-			check(Rect2(Vector2.ZERO,available_size).encloses(picture.get_global_rect()), "C7 complete icon stays inside its gallery viewport")
+			check(panel.content_root.get_global_rect().encloses(picture.get_global_rect()), "C7 complete icon stays inside its gallery viewport")
 	await capture("catalog-icons-64px-page-%d-%d" % [page_number,root.size.x])
-	window.queue_free()
-	if fixture != null:
-		fixture.queue_free()
+	panel.queue_free()
 	await settle()

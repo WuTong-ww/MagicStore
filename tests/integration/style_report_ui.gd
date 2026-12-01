@@ -5,6 +5,7 @@ extends SceneTree
 const PANEL_PATH := "res://scripts/people/style_report_panel.gd"
 const RULES_PATH := "res://scripts/people/style_report.gd"
 const FIXTURE_PATH := "res://tests/people/fixtures/style_report_facts.gd"
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 var checks: int = 0
 var failures: int = 0
 var finished: bool = false
@@ -224,8 +225,7 @@ func test_real_history(authored_report: Dictionary) -> void:
 	if not check(main_script != null and main_script.can_instantiate(),"real Main consumer can instantiate"):
 		return
 	var packed: PackedScene = load("res://scenes/main.tscn") as PackedScene
-	# Match the real capture's embedded, unscaled viewport environment.
-	root.gui_embed_subwindows = true
+	# Match the real capture's unscaled root viewport environment.
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
 	root.content_scale_size = root.size
 	main = packed.instantiate() as Control
@@ -263,35 +263,28 @@ func test_real_history(authored_report: Dictionary) -> void:
 		root.size = dimensions
 		root.content_scale_size = dimensions
 		await settle()
-		main._fit_window(main.people_window,Vector2i(main.shell_config.dialogs.people[0],main.shell_config.dialogs.people[1]))
-		var fitted: Vector2i = main.people_window.size
-		var desired := Vector2i(main.shell_config.dialogs.people[0],main.shell_config.dialogs.people[1])
-		var metrics: Dictionary = main.presentation_metrics()
-		var expected_size := Vector2i((Vector2(desired)*float(metrics.ui_scale)/metrics.css_per_local_unit).round())
-		check(fitted == expected_size and Vector2(main.size).x >= fitted.x and Vector2(main.size).y >= fitted.y,"real Main fit keeps the scaled configured window inside this viewport / "+str(dimensions))
-		print("STYLE LAYOUT BEFORE POPUP: Main=%s fit_window=%s root_visible=%s" % [main.size,main.people_window.size,root.get_visible_rect()])
 		main.open_people()
-		if DisplayServer.get_name() == "headless":
-			# The virtual display reports a 1x1 usable popup area, despite the
-			# correct parent viewport and Main fit. Check container geometry at
-			# that measured fit, never claim a native popup or GPU acceptance.
-			print("HEADLESS STYLE WINDOW: popup=%s; restoring measured fit=%s for virtual container geometry only" % [main.people_window.size,fitted])
-			main.people_window.size = fitted
 		var public: Dictionary = game.people_view().duplicate(true)
 		public["style_report"] = authored_report
 		host.set_view(public,"authored-bounds-only")
 		host.open_style_report()
 		await settle()
 		var real_report: Control = host.find_child("StyleReportPanel",true,false) as Control
-		var bounds := Rect2(Vector2.ZERO,Vector2(main.people_window.size))
-		print("STYLE LAYOUT DIAGNOSTIC: requested=%s root=%s scale_size=%s embed=%s Main=%s window_size=%s window_pos=%s host=%s report=%s report_window=%s" % [dimensions,root.size,root.content_scale_size,root.gui_embed_subwindows,main.size,main.people_window.size,main.people_window.position,host.size,real_report.get_global_rect(),real_report.get_window().name])
+		var metrics := Metrics.measure(main)
+		var bounds := Metrics.css_rect(main.people_window,metrics).grow(1)
+		var scroll := real_report.get_parent() as ScrollContainer
+		check(Rect2(Vector2.ZERO,metrics.visible_css).grow(1).encloses(bounds),"people modal stays inside this canvas / "+str(dimensions))
 		for row: Dictionary in authored_report.dimensions:
 			var card: Control = real_report.find_child("StyleDimension_"+row.id,true,false) as Control
-			print("STYLE LAYOUT CARD: %s actual=%s bounds=%s" % [row.id,card.get_global_rect() if card != null else Rect2(),bounds])
-			check(card != null and bounds.encloses(card.get_global_rect()),"all six real cards fit the actual people window / "+str(dimensions)+" / "+row.id)
+			if card != null and scroll != null:
+				scroll.ensure_control_visible(card)
+				await settle()
+			check(card != null and bounds.encloses(Metrics.css_rect(card,metrics)),"all six real cards fit within the people modal when exposed / "+str(dimensions)+" / "+row.id)
 		var notice: Control = real_report.find_child("StyleReportNotice",true,false) as Control
-		print("STYLE LAYOUT NOTICE: actual=%s bounds=%s" % [notice.get_global_rect() if notice != null else Rect2(),bounds])
-		check(notice != null and bounds.encloses(notice.get_global_rect()),"required fixed notice fits the real people window / "+str(dimensions))
+		if notice != null and scroll != null:
+			scroll.ensure_control_visible(notice)
+			await settle()
+		check(notice != null and bounds.encloses(Metrics.css_rect(notice,metrics)),"required fixed notice fits the people modal / "+str(dimensions))
 	check(game.snapshot() == committed,"authored layout probes never overwrite the real committed report sources")
 
 func used_bases(report: Dictionary) -> Array:

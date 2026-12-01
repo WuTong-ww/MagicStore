@@ -17,6 +17,15 @@ static func config_valid(value: Variant) -> bool:
 		if not row is Array or row.size() != (4 if key == "ledger_rect" else 2) or not row.all(func(n: Variant) -> bool: return (n is int or n is float) and is_finite(float(n)) and n > 0): return false
 	for n: Variant in value.layout.primary_center:
 		if n >= 1: return false
+	var silhouette: Variant = value.layout.get("avatar_silhouette")
+	if not silhouette is Dictionary: return false
+	for key: String in ["head","shoulders"]:
+		var shape: Variant = silhouette.get(key)
+		if not shape is Array or shape.size() != (3 if key == "head" else 4) or not shape.all(func(n: Variant) -> bool: return (n is int or n is float) and n > 0 and n < 1): return false
+	var head: Array = silhouette.head
+	var shoulders: Array = silhouette.shoulders
+	if head[0]-head[2] < 0 or head[0]+head[2] > 1 or head[1]-head[2] < 0 or head[1]+head[2] > shoulders[1]: return false
+	if shoulders[0]+shoulders[2] > 1 or shoulders[1]+shoulders[3] > 1: return false
 	for key: String in ["current","ink","muted"]:
 		if not value.colors.get(key) is String or not Color.html_is_valid(value.colors[key]): return false
 	for key: String in ["queue_heading","notes_heading","today_format","summary_pending","ledger_name","ledger_target","review","new_letter","all_served","waiting","current","served"]:

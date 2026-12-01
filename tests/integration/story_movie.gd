@@ -189,7 +189,7 @@ func run() -> void:
 	await settle()
 	var reader: Control = main.people_panel.story_notes
 	var tabs: TabBar = main.people_panel._people_pages.get_tab_bar()
-	await click_point(Vector2(main.people_window.position)+tabs.get_global_rect().position+tabs.get_tab_rect(reader.get_index()).get_center())
+	await click_point(tabs.get_global_transform_with_canvas()*tabs.get_tab_rect(reader.get_index()).get_center())
 	await settle()
 	check(main.people_panel._people_pages.current_tab == reader.get_index(),"real tab click opens the notebook reader")
 	for index: int in range(reader.page_buttons.get_child_count()):
@@ -211,9 +211,7 @@ func click(control: Control) -> void:
 		var acknowledgement := {"pressed":false}
 		var pressed_callback := func(): acknowledgement.pressed = true
 		control.pressed.connect(pressed_callback,CONNECT_ONE_SHOT)
-		var point := control.get_global_rect().get_center()
-		if control.get_window() != root:
-			point += Vector2(control.get_window().position)
+		var point := control.get_global_transform_with_canvas()*(control.size*0.5)
 		await click_point(point)
 		var deadline := Time.get_ticks_msec()+2500
 		while not acknowledgement.pressed and Time.get_ticks_msec() < deadline:

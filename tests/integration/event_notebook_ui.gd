@@ -1,6 +1,7 @@
 extends SceneTree
 const CardChoice = preload("res://scripts/ui/card_choice.gd")
 const UITeardown = preload("res://tests/ui_teardown.gd")
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 var main: Control
 var game: Node
 const SIZES := [Vector2i(1280,720),Vector2i(1920,1080)]
@@ -30,7 +31,6 @@ func run() -> void:
 	root.get_node("SaveService").base_dir = "res://.tools/event-notebook-saves/"+game.make_id("run")
 	game.configure_api("","","")
 	game.set_people_generation_options(false)
-	root.gui_embed_subwindows = true
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	await settle()
@@ -84,7 +84,7 @@ func has_text_banner(node: Node) -> bool:
 	return false
 
 func check_modal_frame() -> void:
-	var notebook: Window = main.workbench
+	var notebook: Control = main.workbench
 	check(notebook.has_method("load_frame_config"),"workbench frame has a validated JSON contract")
 	if notebook.has_method("load_frame_config"):
 		var config: Dictionary = notebook.load_frame_config()
@@ -101,52 +101,50 @@ func check_modal_frame() -> void:
 		main.open_divination("casebook")
 		await settle()
 		var close := notebook.find_child("NotebookClose",true,false) as Button
-		var mask := main.get_node_or_null("WorkbenchModalMask") as ColorRect
+		var dimmer: ColorRect = main._material_backdrop
 		check(close != null,"paper notebook exposes its own close control / "+str(dimensions))
-		check(mask != null,"notebook owns a full-window backdrop / "+str(dimensions))
-		if close == null or mask == null:
+		check(dimmer != null,"notebook has the shared canvas backdrop / "+str(dimensions))
+		if close == null or dimmer == null:
 			notebook.hide()
 			return
-		check(notebook.borderless,"native titlebar cannot draw a second central notebook title")
-		check(mask.visible and mask.get_global_rect().is_equal_approx(Rect2(Vector2.ZERO,Vector2(dimensions))),"visible backdrop covers the whole parent viewport / "+str(dimensions))
-		var dimmer: ColorRect = main.get_node("PanelMaterialBackdropLayer/PanelMaterialBackdrop") if main.has_node("PanelMaterialBackdropLayer/PanelMaterialBackdrop") else mask
+		check(notebook.get_viewport() == root and main._top_modal() == notebook,"the notebook is the active panel on the root canvas")
+		var metrics := Metrics.measure(main)
+		var viewport := Rect2(Vector2.ZERO,metrics.visible_css)
+		var dimmer_bounds := Metrics.css_rect(dimmer,metrics)
+		check(dimmer.visible and dimmer_bounds.is_equal_approx(viewport),"visible backdrop covers the whole root canvas / "+str(dimensions))
 		var dimmer_layer := canvas_layer_number(dimmer)
 		var header_layer := canvas_layer_number(main.shell_header)
 		var above_header: bool = dimmer_layer > header_layer or (dimmer_layer == header_layer and dimmer.z_index > main.shell_header.z_index)
-		var visible_header: Rect2 = main.shell_header.get_global_rect().intersection(Rect2(Vector2.ZERO,Vector2(dimensions)))
-		check(visible_header.has_area() and mask.get_global_rect().encloses(visible_header)
-			and dimmer.get_global_rect().encloses(visible_header) and above_header,
+		var visible_header := Metrics.css_rect(main.shell_header,metrics).intersection(viewport)
+		check(visible_header.has_area() and dimmer_bounds.encloses(visible_header) and above_header,
 			"actual shared dimmer covers and draws above the visible parent top bar")
-		check(mask.mouse_filter == Control.MOUSE_FILTER_STOP and dimmer.mouse_filter == Control.MOUSE_FILTER_STOP and dimmer.visible and dimmer.color.a > 0.0 and dimmer.color.a < 1.0,"backdrop blocks parent clicks and its shared dimmer retains the scene through translucency")
-		check(close.get_parent() is HBoxContainer and close.get_parent().get_global_rect().encloses(close.get_global_rect()),"close control belongs inside the paper header")
+		check(dimmer.mouse_filter == Control.MOUSE_FILTER_STOP and dimmer.visible and dimmer.color.a > 0.0 and dimmer.color.a < 1.0,"backdrop blocks parent clicks and its shared dimmer retains the scene through translucency")
+		var header := close.get_parent() as HBoxContainer
+		var close_bounds := Metrics.css_rect(close,metrics)
+		var settled := close_bounds
+		var motion_style := close.get_node_or_null("PanelMaterialMotion")
+		if motion_style != null: settled.position -= Vector2(motion_style.applied_shift)*metrics.css_per_local_unit
+		check(header != null and Metrics.css_rect(header,metrics).grow(1).encloses(settled),"close control is allocated inside the paper header")
+		check(Metrics.css_rect(notebook,metrics).grow(1).encloses(close_bounds),"the focused close button stays inside the notebook viewport")
 		if DisplayServer.get_name() != "headless":
-			check(Rect2(Vector2.ZERO,Vector2(notebook.size)).encloses(close.get_global_rect()),"close glyph fits inside the actual notebook viewport")
 			await capture("frame-open-"+str(dimensions.x)+"x"+str(dimensions.y))
 		var before: Dictionary = game.snapshot()
-		if DisplayServer.get_name() == "headless":
-			# Native headless subwindows report a 1px OS sentinel; graphical runs
-			# below exercise the real pointer route in the Window viewport.
-			close.pressed.emit()
-		else:
-			# Embedded Windows receive pointer routing through their parent viewport.
-			# Pushing directly into the child bypasses its hover state, preventing
-			# a genuine button release even when gui_input receives both events.
-			var point := Vector2(notebook.position)+close.get_global_rect().get_center()
-			var motion := InputEventMouseMotion.new()
-			motion.position = point
-			motion.global_position = point
-			root.push_input(motion,true)
+		var point := close.get_global_transform_with_canvas()*(close.size*0.5)
+		var motion := InputEventMouseMotion.new()
+		motion.position = point
+		motion.global_position = point
+		root.push_input(motion,true)
+		await process_frame
+		for pressed: bool in [true,false]:
+			var event := InputEventMouseButton.new()
+			event.position = point
+			event.global_position = point
+			event.button_index = MOUSE_BUTTON_LEFT
+			event.pressed = pressed
+			root.push_input(event,true)
 			await process_frame
-			for pressed: bool in [true,false]:
-				var event := InputEventMouseButton.new()
-				event.position = point
-				event.global_position = point
-				event.button_index = MOUSE_BUTTON_LEFT
-				event.pressed = pressed
-				root.push_input(event,true)
-				await process_frame
 		await settle()
-		check(not notebook.visible and not mask.visible,"paper close hides the notebook and its backdrop / "+str(dimensions))
+		check(not notebook.visible and not dimmer.visible,"paper close hides the notebook and its backdrop / "+str(dimensions))
 		check(game.snapshot() == before,"closing the notebook never changes the committed game")
 		if DisplayServer.get_name() != "headless":
 			await process_frame
@@ -157,7 +155,7 @@ func check_modal_frame() -> void:
 		await settle()
 		notebook.close_requested.emit()
 		await settle()
-		check(not notebook.visible and not mask.visible,"native close request also releases the backdrop")
+		check(not notebook.visible and not dimmer.visible,"modal close request also releases the backdrop")
 
 func canvas_layer_number(node: Node) -> int:
 	while node != null:
@@ -191,7 +189,7 @@ func inspect_notebook(origin: String, dimensions: Vector2i, verified: bool) -> v
 	await settle()
 	if not found:
 		return
-	var notebook: Window = main.workbench
+	var notebook: Control = main.workbench
 	check(notebook.view.visit_id == origin and not notebook.view.active,"historical notebook uses the selected read-only public projection")
 	var event: Dictionary = notebook.view.event
 	var text := all_text(notebook.body)
@@ -210,7 +208,8 @@ func inspect_notebook(origin: String, dimensions: Vector2i, verified: bool) -> v
 	notebook.scroll.scroll_vertical = 0
 	await settle()
 	check_buttons(notebook)
-	check(notebook.size.x <= dimensions.x and notebook.size.y <= dimensions.y,"paper notebook fits the actual window")
+	var metrics := Metrics.measure(notebook)
+	check(Rect2(Vector2.ZERO,metrics.visible_css).grow(1).encloses(Metrics.css_rect(notebook,metrics)),"paper notebook fits the actual canvas")
 	check(game.snapshot() == before,"viewing historical prediction and feedback does not settle another action")
 	await capture(("verified" if verified else "pending")+"-"+str(dimensions.x)+"x"+str(dimensions.y))
 
@@ -241,9 +240,10 @@ func capture(label: String) -> void:
 	RenderingServer.force_draw()
 	DirAccess.make_dir_recursive_absolute(CAPTURE_DIR)
 	var picture := root.get_texture().get_image()
-	var notebook: Window = main.workbench
-	var sample := notebook.position + Vector2i(10,100)
+	var notebook: Control = main.workbench
+	var bounds := Metrics.css_rect(notebook,Metrics.measure(notebook))
+	var sample := Vector2i(bounds.position + Vector2(10,100))
 	var paper := picture.get_pixel(sample.x,sample.y)
-	check(paper.r > 0.8 and paper.g > 0.75 and paper.b > 0.65,"long-reading Window actually paints its ancient-paper background / "+label)
+	check(paper.r > 0.8 and paper.g > 0.75 and paper.b > 0.65,"long-reading modal paints its paper background / "+label)
 	check(picture.save_png(CAPTURE_DIR+"/"+label+".png") == OK,"save native Compatibility capture / "+label)
 	captures += 1

@@ -1,5 +1,6 @@
 extends SceneTree
 const CardChoice = preload("res://scripts/ui/card_choice.gd")
+const ModalConfirmation = preload("res://scripts/ui/modal_confirmation.gd")
 ## G4 public consumer/UI target. No screenshots or GPU acceptance in this target.
 var checks := 0
 var failures := 0
@@ -13,6 +14,18 @@ class TestHost extends Node:
 	var pending := false
 	var commands: Array = []
 	var reply: Dictionary = {}
+	func make_confirmation(node_name: String, heading: String, message: String, confirm: String, cancel: String, design: Vector2) -> ModalConfirmation:
+		var modal := ModalConfirmation.new()
+		modal.name = node_name
+		modal.title = heading
+		modal.dialog_text = message
+		modal.ok_button_text = confirm
+		modal.cancel_button_text = cancel
+		modal.design_size = design
+		modal.hide()
+		add_child(modal)
+		return modal
+
 	func run_action(kind: String, extra: Dictionary = {}) -> Dictionary:
 		var action := {"type":kind,"action_id":game.make_id("content_ui"),"expected_version":game.state.get("state_version",0)}
 		action.merge(extra,true)
@@ -263,9 +276,9 @@ func activate(control: Button, expected_success: bool) -> void:
 	var before := host.commands.size()
 	control.pressed.emit()
 	for attempt: int in range(90):
-		var dialog: ConfirmationDialog = screen.find_child("ArrivalActionConfirmation",true,false) as ConfirmationDialog
+		var dialog := host.get_node_or_null("ArrivalActionConfirmation") as ModalConfirmation
 		if dialog != null and dialog.visible:
-			dialog.confirmed.emit()
+			dialog.get_ok_button().pressed.emit()
 		if host.commands.size() > before and not host.pending:
 			await settle()
 			check(host.reply.get("success",false) == expected_success,"UI action retains the real async save result")

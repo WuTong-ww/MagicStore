@@ -1,6 +1,8 @@
 extends SceneTree
 const CardChoice = preload("res://scripts/ui/card_choice.gd")
 const UITeardown = preload("res://tests/ui_teardown.gd")
+const ModalConfirmation = preload("res://scripts/ui/modal_confirmation.gd")
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 ## Real UI actions with authored isolated fixtures; never calls an upstream API.
 const Person = preload("res://scripts/people/generated_person.gd")
 const Cases = preload("res://scripts/divination/generated_cases.gd")
@@ -66,15 +68,16 @@ func run() -> void:
 		main.show_screen("front")
 		main.open_network_settings()
 		await settle()
-		var settings := find_node(main,func(node: Node) -> bool: return node is ConfirmationDialog and node.title == "设置") as ConfirmationDialog
-		check(settings != null and settings.size.y <= dimensions.y and settings.size.x <= dimensions.x,"settings fit " + str(dimensions) + "; actual=" + (str(settings.size) if settings != null else "missing"))
+		var settings: Control = main._top_modal()
+		var metrics := Metrics.measure(main)
+		check(settings != null and settings.name == "NetworkSettings" and Rect2(Vector2.ZERO,metrics.visible_css).grow(1).encloses(Metrics.css_rect(settings,metrics)),"settings fit " + str(dimensions))
 		if settings != null:
 			var toggle := settings.find_child("BackgroundPeople",true,false) as CheckButton
 			var parallel := settings.find_child("PeopleConcurrency",true,false) as SpinBox
 			check(toggle == null and parallel == null,"background policy is absent from game settings")
 			check(not JSON.stringify(game.people_view()).contains("generated_bundle"),"public status never contains a draft")
 			await capture("settings-"+str(dimensions.x))
-			settings.canceled.emit()
+			settings.paper_close.pressed.emit()
 			await settle()
 	for fixture: Dictionary in generated:
 		root.size = Vector2i(1280,720) if generated.find(fixture) == 0 else Vector2i(1920,1080)
@@ -100,10 +103,10 @@ func run() -> void:
 		var before: Dictionary = game.snapshot()
 		main.confirm_return_visit()
 		await settle()
-		var confirm := find_node(main,func(node: Node) -> bool: return node is ConfirmationDialog and node.ok_button_text == "对方同意，记下来") as ConfirmationDialog
-		check(confirm != null and confirm.visible,"return agreement opens before ending visit")
+		var confirm := main._top_modal() as ModalConfirmation
+		check(confirm != null and confirm.name == "ReturnVisitConfirmation" and confirm.get_ok_button().text == "对方同意，记下来","return agreement opens before ending visit")
 		if confirm != null:
-			confirm.canceled.emit()
+			confirm.get_cancel_button().pressed.emit()
 			await settle()
 		check(game.snapshot() == before,"cancel return agreement preserves state")
 		main.open_people()
@@ -125,15 +128,6 @@ func run() -> void:
 	await settle()
 	await UITeardown.drain(self)
 	quit(1 if failures else 0)
-
-func find_node(node: Node, predicate: Callable) -> Node:
-	if predicate.call(node):
-		return node
-	for child: Node in node.get_children():
-		var found := find_node(child,predicate)
-		if found != null:
-			return found
-	return null
 
 func capture(name: String) -> void:
 	if DisplayServer.get_name() == "headless":

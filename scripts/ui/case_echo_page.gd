@@ -13,6 +13,7 @@ var _stats: HBoxContainer
 var _content: VBoxContainer
 var _scroll: ScrollContainer
 var _generation := 0
+var _modal_header := false
 
 func _init() -> void:
 	name = "CaseEchoPage"
@@ -20,8 +21,9 @@ func _init() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	custom_minimum_size.x = 0
 
-func setup(owner: Node, view: Dictionary, animate: bool = false) -> void:
+func setup(owner: Node, view: Dictionary, animate: bool = false, modal_header: bool = false) -> void:
 	host = owner
+	_modal_header = modal_header
 	refresh(view,animate)
 
 func refresh(view: Dictionary, animate: bool = false) -> void:
@@ -49,10 +51,11 @@ func refresh(view: Dictionary, animate: bool = false) -> void:
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	Units.constant(_content,"separation",int(config.layout.gap))
 	scroll.add_child(_content)
-	var title := str(view.copy.title).format({"guest_name":view.get("guest_name",""),"case_title":view.get("title","")})
-	var heading := _label(title,int(config.layout.title_font),Color(config.colors.ink))
-	heading.name = "CaseEchoHeading"
-	_content.add_child(heading)
+	if not _modal_header:
+		var title := str(view.copy.title).format({"guest_name":view.get("guest_name",""),"case_title":view.get("title","")})
+		var heading := _label(title,int(config.layout.title_font),Color(config.colors.ink))
+		heading.name = "CaseEchoHeading"
+		_content.add_child(heading)
 	var revealed := bool(view.get("revealed",false))
 	var motion := animate and revealed and not _reduced_motion()
 	for index: int in range(view.get("rows",[]).size()):
@@ -64,14 +67,15 @@ func refresh(view: Dictionary, animate: bool = false) -> void:
 		var footer := _label(str(view.copy.pending_footer),int(config.layout.small_font),Color(config.colors.muted))
 		footer.name = "CaseEchoPendingFooter"
 		_content.add_child(footer)
-	var close := Button.new()
-	close.name = "CloseCaseEcho"
-	close.text = str(view.copy.close)
-	close.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	close.custom_minimum_size.y = float(config.layout.close_height)
-	Units.font(close,"font_size",int(config.layout.body_font))
-	close.pressed.connect(func(): close_requested.emit())
-	add_child(close)
+	if not _modal_header:
+		var close := Button.new()
+		close.name = "CloseCaseEcho"
+		close.text = str(view.copy.close)
+		close.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		Units.minimum(close,Vector2(0,float(config.layout.close_height)))
+		Units.font(close,"font_size",int(config.layout.body_font))
+		close.pressed.connect(func(): close_requested.emit())
+		add_child(close)
 	if motion:
 		_animate.call_deferred(_generation)
 
@@ -145,7 +149,8 @@ func _show_row(index: int, revealed: bool) -> void:
 	frame.content_margin_right = float(config.layout.gap)*0.5
 	stamp.add_theme_stylebox_override("normal",frame)
 	var answer: Label = row.answer
-	answer.visible = revealed
+	var repeats_choice: bool = _modal_header and data.get("correct",false) and data.get("selected_text","") == data.get("answer","")
+	answer.visible = revealed and not repeats_choice
 	answer.text = str(public_view.copy.later_answer).format({"answer":str(data.get("answer",public_view.copy.fallback_answer))}) if revealed else ""
 
 func _add_stats() -> void:
@@ -160,25 +165,29 @@ func _add_stats() -> void:
 	lamps.name = "CaseEchoLamps"
 	lamps.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var layout: Dictionary = config.layout
-	lamps.custom_minimum_size = Vector2(int(layout.lamp_count)*(float(layout.lamp_width)+float(layout.lamp_gap))-float(layout.lamp_gap),float(layout.lamp_height))
+	Units.minimum(lamps,Vector2(int(layout.lamp_count)*(float(layout.lamp_width)+float(layout.lamp_gap))-float(layout.lamp_gap),float(layout.lamp_height)))
 	_stats.add_child(lamps)
 	var lit := int(public_view.get("lamps",0))
 	lamps.set_meta("lit_lamps",lit)
+	lamps.resized.connect(lamps.queue_redraw)
 	lamps.draw.connect(func():
+		var extent := Units.vector(lamps,Vector2(layout.lamp_width,layout.lamp_height))
+		var gap := Units.vector(lamps,Vector2(layout.lamp_gap,0)).x
+		var stroke := Units.local(lamps,float(layout.line_width))
 		for index: int in range(int(layout.lamp_count)):
-			var left: float = index*(float(layout.lamp_width)+float(layout.lamp_gap))
-			var width := float(layout.lamp_width)
-			var height := float(layout.lamp_height)
+			var left: float = index*(extent.x+gap)
+			var width := extent.x
+			var height := extent.y
 			var color := Color(config.colors.amber if index<lit else config.colors.dark)
 			var center := Vector2(left+width*0.5,height*0.72)
-			lamps.draw_arc(center,width*0.35,0,PI,16,color,float(layout.line_width),true)
-			lamps.draw_line(Vector2(left+width*0.15,height*0.72),Vector2(left+width*0.85,height*0.72),color,float(layout.line_width),true)
-			lamps.draw_line(Vector2(left+width*0.32,height*0.96),Vector2(left+width*0.68,height*0.96),color,float(layout.line_width),true)
+			lamps.draw_arc(center,width*0.35,0,PI,16,color,stroke,true)
+			lamps.draw_line(Vector2(left+width*0.15,height*0.72),Vector2(left+width*0.85,height*0.72),color,stroke,true)
+			lamps.draw_line(Vector2(left+width*0.32,height*0.96),Vector2(left+width*0.68,height*0.96),color,stroke,true)
 			var flame := PackedVector2Array([Vector2(left+width*0.5,height*0.08),Vector2(left+width*0.68,height*0.42),Vector2(left+width*0.5,height*0.57),Vector2(left+width*0.35,height*0.43)])
 			if index<lit: lamps.draw_colored_polygon(flame,color)
 			else:
 				flame.append(flame[0])
-				lamps.draw_polyline(flame,color,float(layout.line_width),true))
+				lamps.draw_polyline(flame,color,stroke,true))
 	var stats := _label(str(public_view.copy.stats).format({"income":_signed(int(public_view.get("income",0))),"reputation":_signed(int(public_view.get("reputation",0)))}),int(layout.small_font),Color(config.colors.muted))
 	stats.name = "CaseEchoChanges"
 	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT

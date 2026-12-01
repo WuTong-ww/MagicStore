@@ -81,8 +81,10 @@ func run() -> void:
 	await finish()
 
 func close_windows() -> void:
-	for node: Node in main.get_children():
-		if node is Window: node.hide()
+	var modal: Control = main._top_modal()
+	while modal != null:
+		modal.hide()
+		modal = main._top_modal()
 
 func inspect_pages(kind: String) -> void:
 	var visit: Dictionary = game.active_visit()

@@ -1,5 +1,6 @@
 extends SceneTree
 const UITeardown = preload("res://tests/ui_teardown.gd")
+const Metrics = preload("res://scripts/ui/viewport_metrics.gd")
 ## URL preview/apply regression. The public address is only a string fixture:
 ## background generation is disabled, no talk is submitted, and no HTTP starts.
 
@@ -25,13 +26,19 @@ func settle() -> void:
 	for frame: int in range(8):
 		await process_frame
 
-func settings_dialog() -> ConfirmationDialog:
+func settings_dialog() -> Control:
 	main.open_network_settings()
 	await settle()
-	return find_node(main,func(node: Node) -> bool: return node is ConfirmationDialog and node.title == "设置") as ConfirmationDialog
+	var dialog: Control = main._top_modal()
+	return dialog if dialog != null and dialog.name == "NetworkSettings" else null
 
-func fields(dialog: ConfirmationDialog) -> Dictionary:
+func fields(dialog: Control) -> Dictionary:
 	return {"url":dialog.find_child("ApiUrl",true,false),"model":dialog.find_child("ApiModel",true,false),"key":dialog.find_child("ApiKey",true,false),"note":dialog.find_child("ApiUrlNote",true,false)}
+
+func press_setting(dialog: Control, caption: String) -> void:
+	var button := find_node(dialog,func(node: Node) -> bool: return node is Button and node.text == caption and node.is_visible_in_tree()) as Button
+	check(button != null and not button.disabled,"settings action is usable / "+caption)
+	if button != null and not button.disabled: button.pressed.emit()
 
 func blur_url(url: LineEdit, model: LineEdit) -> void:
 	url.grab_focus()
@@ -80,7 +87,7 @@ func run() -> void:
 		var note: Label = controls.note
 		check(url != null and model != null and key != null and note != null,"settings expose URL, model, masked key and an inline URL note")
 		if url == null or model == null or key == null or note == null:
-			dialog.canceled.emit()
+			dialog.paper_close.pressed.emit()
 			await settle()
 			continue
 		check(url.editable and url.placeholder_text.contains("http(s)://") and url.placeholder_text.contains("/v1"),"placeholder explains accepted HTTP(S) base URLs")
@@ -94,7 +101,7 @@ func run() -> void:
 		check(game.connection_settings() == before_settings and game.snapshot() == original_state,"focus loss does not apply settings or advance game state")
 		check(key.secret and key.text == SYNTHETIC_KEY and no_http_nodes(root),"completion neither exposes the key nor sends it over HTTP")
 		await capture(dialog,"url-completed-"+str(dimensions.x))
-		dialog.confirmed.emit()
+		press_setting(dialog,"应用")
 		await settle()
 		check(not is_instance_valid(dialog) or not dialog.visible,"successful application closes settings")
 		check(game.connection_settings() == {"url":ENDPOINT,"model":"synthetic-model-a","key_set":true} and game.get("_api_key") == SYNTHETIC_KEY,"application stores the canonical public HTTP endpoint with the synthetic key")
@@ -109,7 +116,7 @@ func run() -> void:
 		url.text = BASE_URL
 		model.text = "synthetic-model-b"
 		# Intentionally apply before focus loss: apply itself must normalize too.
-		dialog.confirmed.emit()
+		press_setting(dialog,"应用")
 		await settle()
 		check((not is_instance_valid(dialog) or not dialog.visible) and game.connection_settings() == {"url":ENDPOINT,"model":"synthetic-model-b","key_set":true} and game.get("_api_key") == SYNTHETIC_KEY,"equivalent base URL plus new model and blank key preserves the existing credential")
 		dialog = await settings_dialog()
@@ -125,14 +132,14 @@ func run() -> void:
 		await blur_url(url,model)
 		check(dialog.visible and url.text == invalid and url.editable and not note.text.is_empty() and note.text != "接口地址格式正确。" and note.text != "已补全接口地址。","invalid URL stays editable with an inline error")
 		check(game.connection_settings() == retained and game.get("_api_key") == SYNTHETIC_KEY and game.snapshot() == original_state,"invalid preview preserves the active configuration, key and save")
-		dialog.confirmed.emit()
+		press_setting(dialog,"应用")
 		await settle()
 		check(is_instance_valid(dialog) and dialog.visible and url.text == invalid and game.connection_settings() == retained and game.get("_api_key") == SYNTHETIC_KEY,"invalid application keeps the dialog and prior configuration")
 		await capture(dialog,"url-invalid-"+str(dimensions.x))
 		url.text = BASE_URL
 		await blur_url(url,model)
 		check(url.text == ENDPOINT and note.text == "已补全接口地址。","bad input can be corrected in the same dialog")
-		dialog.canceled.emit()
+		press_setting(dialog,"取消")
 		await settle()
 		check(game.connection_settings() == retained and game.snapshot() == original_state,"canceling a corrected preview does not apply it")
 		check(no_http_nodes(root) and not game.people_generation_settings().enabled,"all settings operations remain local with background generation off")
@@ -140,11 +147,12 @@ func run() -> void:
 	check(game.snapshot() == original_state,"entire settings workflow leaves time, money and save version unchanged")
 	await finish()
 
-func capture(dialog: ConfirmationDialog, name: String) -> void:
+func capture(dialog: Control, name: String) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	await settle()
-	check(dialog.size.x <= root.size.x and dialog.size.y <= root.size.y,"settings and inline note fit the rendered window; dialog="+str(dialog.size)+" viewport="+str(root.size))
+	var metrics := Metrics.measure(dialog)
+	check(Rect2(Vector2.ZERO,metrics.visible_css).grow(1).encloses(Metrics.css_rect(dialog,metrics)),"settings and inline note fit the rendered canvas")
 	for control: Control in [fields(dialog).url,fields(dialog).model,fields(dialog).key,fields(dialog).note]:
 		check(control.is_visible_in_tree() and control.position.x >= 0 and control.position.x+control.size.x <= (control.get_parent() as Control).size.x+1,"settings field stays inside its layout")
 	await create_timer(0.2).timeout

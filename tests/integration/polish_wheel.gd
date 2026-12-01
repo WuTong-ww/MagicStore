@@ -17,18 +17,17 @@ func check(ok: bool, label: String) -> void:
 func settle() -> void:
 	for frame: int in range(10): await process_frame
 func wheel(scroll: ScrollContainer, down: bool) -> void:
-	var point := scroll.get_global_rect().get_center()
-	var viewport: Viewport = scroll.get_viewport()
+	var point := scroll.get_global_transform_with_canvas()*(scroll.size*0.5)
 	var motion := InputEventMouseMotion.new()
 	motion.position = point
 	motion.global_position = point
-	viewport.push_input(motion,true)
+	root.push_input(motion,true)
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_WHEEL_DOWN if down else MOUSE_BUTTON_WHEEL_UP
 	event.position = point
 	event.global_position = point
 	event.pressed = true
-	viewport.push_input(event,true)
+	root.push_input(event,true)
 	await settle()
 
 func run() -> void:
@@ -56,7 +55,7 @@ func run() -> void:
 		check(scroll.scroll_vertical > previous,"wheel over real modal content scrolls down")
 		await wheel(scroll,false)
 		check(scroll.scroll_vertical == previous,"wheel scrolls the modal back up")
-		scroll.get_window().hide()
+		main._top_modal().paper_close.pressed.emit()
 	var drawer: Control = Drawer.new()
 	root.add_child(drawer)
 	drawer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

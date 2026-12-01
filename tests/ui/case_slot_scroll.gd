@@ -44,6 +44,9 @@ func exercise_case(definition: Dictionary, dimensions: Vector2i, use_drag: bool)
 		check(apply_case("case_choose_answer", {"slot_id":authored.id, "answer_id":authored.correct_answer}).get("success",false), label+" / answer preceding slot")
 	board.refresh()
 	await settle()
+	var compact := bool(Metrics.measure(main).get("compact",false))
+	if dimensions == Vector2i(844,390): check(compact, label+" / compact notebook tabs are active")
+	if compact and not await click(board.compact_tabs.get_node("CaseTab_slots")): return
 	var row: Dictionary = board.public_view.slots.back()
 	var slot: Control = board.slot_nodes[row.id]
 	var scroll: ScrollContainer = board.book_slot_scroll
@@ -62,21 +65,40 @@ func exercise_case(definition: Dictionary, dimensions: Vector2i, use_drag: bool)
 	if bar.page < slot.size.y*2.0:
 		scroll.ensure_control_visible(slot)
 		await settle()
-	check(clipped(slot).grow(2).encloses(rect(slot)), label+" / last slot fully exposed, slot=%s clip=%s scroll=%s dock=%s value=%s/%s page=%s" % [
-		rect(slot),clipped(slot),rect(scroll),rect(main.shell_dock),bar.value,bar.max_value,bar.page])
+	var locked_rect := rect(slot)
+	var locked_window := clipped(scroll)
+	var locked_fits := locked_rect.size.y <= locked_window.size.y
+	check(locked_window.grow(2).encloses(locked_rect) if locked_fits else locked_window.intersects(locked_rect), label+" / last slot exposed before placement, slot=%s clip=%s value=%s/%s" % [
+		locked_rect,locked_window,bar.value,bar.max_value])
 	var point := rect(slot).position+rect(slot).size*Vector2(0.5,0.15)
 	if not await hit(slot, point): return
 	var authored: Dictionary = definition.deduction_slots.back()
 	var evidence: Array = board.public_view.evidence.filter(func(item: Dictionary) -> bool: return item.id in authored.unlock_evidence)
 	check(not evidence.is_empty(), label+" / last slot has unlocking evidence")
 	if evidence.is_empty(): return
-	var token: Control
-	for candidate: Control in board.evidence_box.get_children():
-		if candidate.get("evidence_id") == evidence[0].id: token = candidate
+	var start_scroll := scroll.scroll_vertical
+	var placement_scroll := start_scroll
+	var scroll_scale := scroll.get_global_transform_with_canvas().get_scale().y
 	if use_drag:
-		await drag_material(token, point)
+		# Place the locked slot near the lower edge so growing answers need to
+		# become visible even when the user starts the drag before the end.
+		var slack := clipped(scroll).end.y-rect(slot).end.y
+		scroll.scroll_vertical -= maxi(0,floori((slack-2.0)/scroll_scale))
+		await settle()
+		placement_scroll = scroll.scroll_vertical
+		point = rect(slot).position+rect(slot).size*Vector2(0.5,0.15)
+		await drag_material(material_token(evidence[0].id), point)
 	else:
-		if not await click(token): return
+		var earlier_materials: Array = board.public_view.evidence.filter(func(item: Dictionary) -> bool: return row.id not in item.slot_ids and not item.slot_ids.is_empty())
+		check(not earlier_materials.is_empty(), label+" / earlier slots have materials")
+		if earlier_materials.is_empty(): return
+		if compact and not await click(board.compact_tabs.get_node("CaseTab_materials")): return
+		if not await click(material_token(earlier_materials[0].id)): return
+		check(scroll.is_visible_in_tree() and scroll.scroll_vertical == start_scroll, label+" / selecting material for an earlier slot preserves the current page (%d -> %d)" % [start_scroll,scroll.scroll_vertical])
+		if compact and not await click(board.compact_tabs.get_node("CaseTab_materials")): return
+		if not await click(material_token(evidence[0].id)): return
+		check(scroll.is_visible_in_tree() and scroll.scroll_vertical == start_scroll, label+" / selecting material for the last slot preserves the current page (%d -> %d)" % [start_scroll,scroll.scroll_vertical])
+		placement_scroll = scroll.scroll_vertical
 		point = rect(slot).position+rect(slot).size*Vector2(0.5,0.15)
 		if not await hit(slot, point): return
 		pointer(point)
@@ -85,12 +107,27 @@ func exercise_case(definition: Dictionary, dimensions: Vector2i, use_drag: bool)
 	check(attachments.has(evidence[0].id), label+" / material placed by "+("drag" if use_drag else "click"))
 	check(board.public_view.slots.back().unlocked, label+" / last slot expands to offer answers")
 	if not attachments.has(evidence[0].id): return
-	scroll.ensure_control_visible(slot)
-	await settle()
-	check(clipped(slot).grow(2).encloses(rect(slot)), label+" / unlocked last slot fits, slot=%s clip=%s page=%s" % [rect(slot),clipped(slot),bar.page])
+	var slot_rect := rect(slot)
+	var window := clipped(scroll)
+	var fits := slot_rect.size.y <= window.size.y
+	check(window.grow(2).encloses(slot_rect) if fits else window.intersects(slot_rect), label+" / unlocked last slot remains visible after placement, slot=%s clip=%s" % [slot_rect,window])
+	var expected_scroll := float(placement_scroll)
+	if fits:
+		var moved := (scroll.scroll_vertical-placement_scroll)*scroll_scale
+		var previous_top := slot_rect.position.y+moved
+		var previous_bottom := slot_rect.end.y+moved
+		expected_scroll += (minf(0,previous_top-window.position.y)+maxf(0,previous_bottom-window.end.y))/scroll_scale
+	expected_scroll = clampf(expected_scroll,bar.min_value,bar.max_value-bar.page)
+	check(absf(scroll.scroll_vertical-expected_scroll) <= 2.0, label+" / placement moves only enough to expose the unlocked slot (%.1f expected, %d actual)" % [expected_scroll,scroll.scroll_vertical])
 	var last_answer: Control = slot.find_children("CaseAnswer_*","Button",true,false).back()
+	if not fits: await expose(last_answer)
 	var answer_point := rect(last_answer).get_center()
 	await hit(last_answer, answer_point)
+
+func material_token(evidence_id: String) -> Control:
+	for token: Control in board.evidence_box.get_children():
+		if token.get("evidence_id") == evidence_id: return token
+	return null
 
 func drag_material(source: Control, destination: Vector2) -> void:
 	await expose(source)
@@ -127,6 +164,7 @@ func run() -> void:
 	game.set_people_generation_options(false)
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
+	root.min_size = Vector2i.ZERO
 	await settle()
 	for action: String in ["new_game","read_morning_letters","next_customer"]:
 		var fields := {"name":"推理格滚动验收"} if action == "new_game" else {}
@@ -141,6 +179,7 @@ func run() -> void:
 		for dimensions: Vector2i in VIEWPORTS:
 			await exercise_case(definitions[id], dimensions, dimensions == Vector2i(1024,528))
 	await exercise_case(definitions[ids[0]], Vector2i(1280,585), true)
+	await exercise_case(definitions[ids[0]], Vector2i(844,390), false)
 	await Teardown.release_audio(main)
 	main.queue_free()
 	await process_frame

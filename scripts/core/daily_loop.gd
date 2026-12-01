@@ -10,6 +10,7 @@ const StoryContent = preload("res://scripts/story/story_content.gd")
 const StoryProgress = preload("res://scripts/story/story_progress.gd")
 const CaseSchema = preload("res://scripts/divination/case_schema.gd")
 const Echo = preload("res://scripts/divination/case_echo.gd")
+const CommissionFlow = preload("res://scripts/shop/commission_flow.gd")
 const ACTIONS := ["read_morning_letters", "next_customer", "close_shop"]
 
 static func load_config() -> Dictionary:
@@ -44,6 +45,8 @@ static func config_valid(value: Dictionary) -> bool:
 		if not copy.get(key) is String or copy[key].is_empty():
 			return false
 	if not copy.get("notes_empty") is String or copy.notes_empty.is_empty():
+		return false
+	if not copy.get("shopping_letter") is String or not copy.shopping_letter.contains("{item_name}"):
 		return false
 	return true
 
@@ -138,10 +141,11 @@ static func finish(state: Dictionary, visit: Dictionary) -> void:
 
 static func deliver_letters(state: Dictionary, data: Dictionary) -> Array:
 	var letters: Array = []
+	var commissions := CommissionFlow.daily_visit_kinds(state)
 	var cases: Array = state.divination.cases.values()
 	cases.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return str(a.visit_id) < str(b.visit_id))
 	for case: Dictionary in cases:
-		if not Echo.letter_ready(state,str(case.visit_id)):
+		if commissions.has(case.visit_id) or not Echo.letter_ready(state,str(case.visit_id)):
 			continue
 		var event: Dictionary = case.get("event",{})
 		var report: Dictionary = event.get("feedback",{}).get("report",{})
@@ -231,9 +235,10 @@ static func public_view(state: Dictionary, config: Dictionary) -> Dictionary:
 		var profile: Dictionary = state.people.profiles[state.people.arrivals[id].npc_id]
 		view.next_guest = {"name":profile.name,"role":profile.role}
 		view.next_guest.merge(Nationality.public_metadata(profile))
-	# Original reports are the durable letter archive. Daily letters are only
-	# a morning presentation cache and disappear at the next opening.
+	# Case reports and completed sales reconstruct the durable letters. The
+	# daily cache contributes only its morning preview.
 	view.letters = Echo.letters_view(state)
+	view.letters.append_array(CommissionFlow.letters_view(state,str(config.get("copy",{}).get("shopping_letter",""))))
 	for letter: Dictionary in loop.letters:
 		if not letter.has("event_id"):
 			view.letters.append({"name":letter.name,"text":letter.text})

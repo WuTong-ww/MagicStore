@@ -1,4 +1,5 @@
-extends Control
+extends MarginContainer
+signal closed
 const Units = preload("res://scripts/ui/ui_units.gd")
 ## An unspent local operation. The sole durable boundary is Main.run_action.
 const UI = preload("res://scripts/ui/ui_kit.gd")
@@ -288,8 +289,7 @@ func close() -> void:
 	stage = "closed"
 	if pointer_tween != null and pointer_tween.is_valid(): pointer_tween.kill()
 	_sound("cancel_sound")
-	var window := get_parent() as Window
-	if window != null: window.hide()
+	closed.emit()
 
 func _sound(key: String) -> void:
 	var audio := get_tree().root.find_child("ShopAudio",true,false)

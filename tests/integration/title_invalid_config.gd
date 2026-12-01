@@ -78,18 +78,16 @@ func run() -> void:
 	check(game.snapshot() == before and root.get_node("SaveService").list_saves() == saves_before,"rejected UI entry performs no state/save action")
 	check(main.ui_new_game_intent().is_empty() and main.title_entry_cue_count == 0,"rejected entry allocates no pending creation intent, note or cue")
 	await click(main.find_child("TitleFallbackSettings",true,false))
-	var api := main.find_child("ApiUrl",true,false)
-	var settings := api.get_window() as ConfirmationDialog if api != null else null
-	check(settings != null and settings.visible,"existing settings remains reachable from the unavailable panel")
+	var settings: Control = main._top_modal()
+	check(settings != null and settings.name == "NetworkSettings","existing settings remains reachable from the unavailable panel")
 	if input_failed or failures or settings == null:
 		await finish()
 		return
-	var cancel_choices: Array[Node] = settings.find_children("*","Button",true,false).filter(func(node: Node) -> bool: return node.is_visible_in_tree() and str(node.text) == str(settings.get_cancel_button().text))
-	check(cancel_choices.size() == 1,"unavailable-title settings exposes one visible cancel action")
-	if cancel_choices.size() != 1:
+	var cancel := await settings_cancel(settings)
+	if cancel == null:
 		await finish()
 		return
-	await click(cancel_choices[0])
+	await click(cancel)
 	await click(main.find_child("TitleFallbackSaves",true,false))
 	check(main.save_window.visible and main.save_create_button.disabled,"existing save book is reachable without enabling rejected creation")
 	if input_failed or failures:

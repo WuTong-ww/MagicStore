@@ -3,6 +3,7 @@ extends RefCounted
 ## the original board, event effects and story records remain authoritative.
 const Schema = preload("res://scripts/divination/case_schema.gd")
 const StoryContent = preload("res://scripts/story/story_content.gd")
+const CommissionFlow = preload("res://scripts/shop/commission_flow.gd")
 const CONFIG_PATH := "res://data/ui/case_echo.json"
 const COPY_KEYS := ["saved_pending","review_saved","title","pending_stamp","correct_stamp","later_answer","fallback_answer","pending_footer","delayed_footer","departure","revisit","stats","sale_message","note_message","close"]
 const LAYOUT_KEYS := ["row_seconds","gap","padding","body_font","small_font","title_font","stamp_font","stamp_width","close_height","lamp_count","lamp_width","lamp_height","lamp_gap","line_width"]
@@ -165,7 +166,9 @@ static func _reputation(state: Dictionary, visit_id: String) -> int:
 
 static func letters_view(state: Dictionary) -> Array:
 	var rows: Array = []
+	var commissions := CommissionFlow.daily_visit_kinds(state)
 	for visit_id: String in state.get("divination",{}).get("cases",{}):
+		if commissions.has(visit_id): continue
 		var case := _case(state,visit_id)
 		var report := matching_report(state,visit_id)
 		if report.is_empty(): continue
