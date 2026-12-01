@@ -133,8 +133,8 @@ def accept(browser, url, report):
     assert len(transition) == 2 and not transition[0]["hidden"] and transition[1]["hidden"], transition
     assert transition[1]["time"] - transition[0]["time"] >= 3000, transition
     canvas_click(page, game, "TitleMenu_settings")
-    check_header(game, ("CompactWindowClose",))
-    canvas_click(page, game, "CompactWindowClose")
+    check_header(game, ("PublicSettings/CloseModal",))
+    canvas_click(page, game, "PublicSettings/CloseModal")
     create_store(page, game)
     check_header(game, ("CompactDrawerClose",))
     canvas_click(page, game, "CompactDrawerClose")

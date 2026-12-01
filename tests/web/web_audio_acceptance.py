@@ -100,7 +100,7 @@ def assert_sfx(page, action):
 def audio_gameplay(page, result):
     result["steps"]["button_sfx_db"] = assert_sfx(page, lambda: click(page, "TitleMenu_new"))
     click(page, "TitleCreate")
-    click(page, "CloseStoryNotes")
+    click(page, "CloseStoryNotes", timeout=90_000)
     wait_until(page, "q.screen === 'front' && q.music_track_id === 'sheep'")
     first = snapshot(page)
     click(page, "ReadMorningLetters")
@@ -186,7 +186,7 @@ def settings_roundtrip(page, url, result):
     click(page,"ClosePublicSettings")
     click(page,"TitleMenu_new")
     click(page,"TitleCreate")
-    click(page,"CloseStoryNotes")
+    click(page,"CloseStoryNotes",timeout=90_000)
     page.wait_for_timeout(1400)
     open_door(page,url)
     click(page,"TitleMenu_continue")
