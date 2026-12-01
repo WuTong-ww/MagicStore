@@ -137,7 +137,7 @@ var _history_visit_id: String = ""
 var _history_action_id: String = ""
 var _history_save_id: String = ""
 var open_button: Button
-var workbench: DivinationWorkbench
+var workbench: ModalPanel
 var craft_window: ModalPanel
 var learning_window: ModalPanel
 var learning_panel: Control
@@ -1356,12 +1356,12 @@ func open_divination(which: String) -> void:
 			open_learning()
 		else:
 			if not is_instance_valid(workbench): _build_workbench()
-			workbench.open(which)
+			workbench.call("open",which)
 
 
 func _build_workbench() -> void:
 	workbench = load(WORKBENCH_PATH).new()
-	workbench.host = self
+	workbench.set("host",self)
 	_register_modal(workbench,"Workbench")
 
 func _divination_debug_learning() -> bool:
