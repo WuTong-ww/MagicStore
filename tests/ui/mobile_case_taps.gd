@@ -250,7 +250,7 @@ func _verify_menu_and_rating() -> void:
 	if options.size() != 3 or not await click(options[1]): return
 	var note := main.find_child("IPhoneMuteHint",true,false) as Label
 	var settings := note.get_window() if is_instance_valid(note) else null
-	check(settings != null and settings.visible and settings.borderless and settings.position == Vector2i.ZERO,"settings is a full-screen window with mute-key hint")
+	check(settings != null and settings.visible and settings.borderless and settings.position.x > 0 and settings.position.y > 0,"settings leaves safe margins around its paper and keeps the mute-key hint")
 	if settings == null or not await click(settings.get_node_or_null("CompactWindowClose")): return
 	check(not is_instance_valid(settings) or not settings.visible,"settings closes by its onscreen button")
 	var visit_id: String = str(board.public_view.visit_id)

@@ -123,6 +123,7 @@ var save_window: Window
 var save_list: ItemList
 var save_name: LineEdit
 var save_note: Label
+var save_progress: Label
 var save_entries: Array = []
 var backup_confirm: ConfirmationDialog
 var delete_confirm: ConfirmationDialog
@@ -1060,17 +1061,27 @@ func _fit_window(window: Window, desired: Vector2i) -> void:
 		if not compact and not window.has_meta("responsive_borderless"): return
 		metrics = ViewportMetrics.measure(parent_window)
 	var close := _compact_window_close(window,compact)
-	var settings_scroll := window.find_child("SettingsLetterScroll",true,false) as ScrollContainer
-	if settings_scroll != null:
-		if not settings_scroll.has_meta("desktop_minimum"):
-			settings_scroll.set_meta("desktop_minimum",settings_scroll.get_meta(Units.MINIMUM_SOURCE,settings_scroll.custom_minimum_size))
-		Units.minimum(settings_scroll,Vector2.ZERO if compact else Vector2(settings_scroll.get_meta("desktop_minimum")))
 	var responsive: Dictionary = ResponsiveConfig.load_config()
 	var design: Vector2i = desired
 	if design == Vector2i.ZERO:
 		design = window.get_meta("responsive_design_size",window.size)
-	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+Units.css(self,float(shell_config.layout.gap)) if window in [people_window,echo_window,ending_window] and is_instance_valid(shell_header) else 0.0
-	if not responsive.is_empty() and ResponsiveLayout.fit_window(window,Units.css_vector(self,Vector2(design)),metrics,Units.css(self,float(responsive.safe_margin)),top,compact):
+	var preferred := Units.css_vector(self,Vector2(design))
+	var content: Dictionary = window.get_meta("responsive_content",{})
+	var content_sized := not content.is_empty()
+	if content_sized:
+		var surface := ViewportMetrics.measure(window)
+		if ViewportMetrics.valid(surface):
+			# The scroll's minimum omits its body. Measure that body at its laid-out
+			# width, then add the surrounding margins and fixed actions.
+			var height: float = content.body.get_combined_minimum_size().y+content.paper.get_combined_minimum_size().y-content.scroll.get_combined_minimum_size().y
+			height *= float(surface.css_per_local_unit.y)
+			if compact: height += float(_compact_config.tap_target)+2.0*float(_compact_config.gap)
+			var minimum_height := Units.css(self,float(shell_config.dialogs.content_min_height))
+			preferred.y = clampf(ceilf(height),minf(minimum_height,preferred.y),preferred.y)
+	var top := ViewportMetrics.css_rect(shell_header,metrics).end.y+Units.css(self,float(shell_config.layout.gap)) if window in [people_window,ending_window] and is_instance_valid(shell_header) else 0.0
+	if window == save_window and not compact:
+		top = Units.css(self,float(responsive.safe_margin)+float(window.get_theme_constant("title_height")))
+	if not responsive.is_empty() and ResponsiveLayout.fit_window(window,preferred,metrics,Units.css(self,float(responsive.safe_margin)),top,compact and not content_sized,content_sized):
 		window.set_meta("responsive_design_size",design)
 		window.set_meta("responsive_last_size",window.size)
 		Units.ensure_tree(window)
@@ -1084,7 +1095,32 @@ func _fit_window(window: Window, desired: Vector2i) -> void:
 			close.position = Vector2(left,gap.y) if left >= gap.x else Vector2(right-close.size.x,gap.y+reserved.y/units.y)
 		return
 	var inset := int(shell_config.layout.margin)*2
-	window.size = design.min(Vector2i(size)-Vector2i(inset,inset))
+	window.size = Vector2i(preferred.round()).min(Vector2i(size)-Vector2i(inset,inset)) if content_sized else design.min(Vector2i(size)-Vector2i(inset,inset))
+
+func _content_window_margin(minimum_horizontal: int = 0) -> MarginContainer:
+	var margin := UI.margin(int(readability_config.window_padding))
+	var padding := maxi(minimum_horizontal,int(shell_config.dialogs.content_side_padding))
+	Units.constant(margin,"margin_left",padding,0)
+	Units.constant(margin,"margin_right",padding,0)
+	return margin
+
+func _track_content_window(window: Window, paper: MarginContainer, scroll: ScrollContainer, body: VBoxContainer) -> void:
+	# Keep the wrapping width stable when the vertical scrollbar appears.
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	window.set_meta("responsive_content",{"paper":paper,"scroll":scroll,"body":body})
+	var refit := _queue_content_window_fit.bind(window)
+	if not paper.minimum_size_changed.is_connected(refit): paper.minimum_size_changed.connect(refit)
+	body.minimum_size_changed.connect(refit)
+
+func _queue_content_window_fit(window: Window) -> void:
+	if not window.visible or window.get_meta("content_fit_queued",false): return
+	window.set_meta("content_fit_queued",true)
+	_refit_content_window.call_deferred(window)
+
+func _refit_content_window(window: Window) -> void:
+	if not is_instance_valid(window): return
+	window.set_meta("content_fit_queued",false)
+	if window.visible: _fit_window(window,Vector2i.ZERO)
 
 func _compact_window_close(window: Window, compact: bool) -> Button:
 	var close := window.get_node_or_null("CompactWindowClose") as Button
@@ -1141,25 +1177,21 @@ func open_network_settings() -> void:
 	var dialog := ConfirmationDialog.new()
 	dialog.title = "设置"
 	dialog.dialog_hide_on_ok = false
-	dialog.size = Vector2i(660,445)
+	var dimensions: Array = shell_config.dialogs.settings
+	dialog.size = Vector2i(dimensions[0],dimensions[1])
 	dialog.ok_button_text = "应用"
 	dialog.get_cancel_button().text = "取消"
-	var settings_root := MarginContainer.new()
+	var settings_root := _content_window_margin()
 	settings_root.name = "SettingsLetterContents"
 	settings_root.set_meta("material_window_content",true)
 	settings_root.set_as_top_level(true)
 	dialog.add_child(settings_root)
-	var letter_layout: Dictionary = PanelMaterials.load_config().layout
-	for side: String in ["left","top","right","bottom"]:
-		var side_index: int = ["left","top","right","bottom"].find(side)
-		Units.constant(settings_root,"margin_"+side,maxi(int(letter_layout.content_margins[side_index]),int(readability_config.get("window_padding",0))))
 	var settings_box := VBoxContainer.new()
 	settings_root.add_child(settings_box)
 	var settings_scroll := ScrollContainer.new()
 	settings_scroll.name = "SettingsLetterScroll"
 	settings_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	settings_scroll.follow_focus = true
-	settings_scroll.custom_minimum_size = Vector2(600,340)
 	settings_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	settings_box.add_child(settings_scroll)
 	var box := VBoxContainer.new()
@@ -1180,7 +1212,6 @@ func open_network_settings() -> void:
 	box.add_child(url)
 	var url_note := UI.label("离开输入框时会自动检查并补全接口地址。",14,UI.MUTED)
 	url_note.name = "ApiUrlNote"
-	url_note.custom_minimum_size = Vector2(600,22)
 	box.add_child(url_note)
 	var check_url := func() -> bool:
 		var checked: Dictionary = GameState.preview_api_url(url.text)
@@ -1222,8 +1253,7 @@ func open_network_settings() -> void:
 			token.text = ""
 			dialog.queue_free()
 		else:
-			url_note.text = result.message
-			dialog.popup_centered())
+			url_note.text = result.message)
 	dialog.add_button("使用本地对话",true,"offline")
 	dialog.custom_action.connect(func(action: StringName):
 		if action == "offline":
@@ -1246,7 +1276,9 @@ func open_network_settings() -> void:
 		settings_actions.add_child(action)
 	add_child(dialog)
 	UI.paper_window(dialog)
-	dialog.popup_centered()
+	_track_content_window(dialog,settings_root,settings_scroll,box)
+	_fit_window(dialog,dialog.size)
+	dialog.popup_centered(dialog.size)
 
 func _open_public_settings() -> void:
 	var config := preload("res://scripts/core/public_web.gd").load_config()
@@ -1260,10 +1292,19 @@ func _open_public_settings() -> void:
 	add_child(dialog)
 	UI.paper_window(dialog,"dialogue")
 	dialog.close_requested.connect(dialog.queue_free)
-	var margin := UI.margin(int(PanelMaterials.load_config().layout.content_margins[0]))
-	dialog.add_child(margin); margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var scroll := ScrollContainer.new(); scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; margin.add_child(scroll)
-	var box := VBoxContainer.new(); box.size_flags_horizontal = Control.SIZE_EXPAND_FILL; scroll.add_child(box)
+	var margin := _content_window_margin()
+	dialog.add_child(margin)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var settings_box := VBoxContainer.new()
+	margin.add_child(settings_box)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	settings_box.add_child(scroll)
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(box)
 	box.add_child(UI.paper_heading(config.copy.title))
 	if is_instance_valid(presentation_audio): presentation_audio.add_settings_controls(box)
 	if _web_packs != null: _web_packs.add_music_status(box)
@@ -1271,7 +1312,8 @@ func _open_public_settings() -> void:
 	_add_iphone_audio_note(box)
 	var close := UI.button(config.copy.close,dialog.queue_free)
 	close.name = "ClosePublicSettings"
-	box.add_child(close)
+	settings_box.add_child(close)
+	_track_content_window(dialog,margin,scroll,box)
 	_fit_window(dialog,Vector2i(config.window_size[0],config.window_size[1]))
 	dialog.popup_centered(dialog.size)
 
@@ -1536,6 +1578,7 @@ func _build_save_window() -> void:
 	save_window = Window.new()
 	save_window.visible = false
 	save_window.title = "存档簿 · 每家店都有自己的故事"
+	save_window.set_meta("responsive_parent_units",true)
 	save_window.size = Vector2i(NotebookPages.preferred_book_size())
 	save_window.min_size = Vector2i(NotebookPages.minimum_book_size())
 	save_window.transient = true
@@ -1550,6 +1593,7 @@ func _build_save_window() -> void:
 	UI.paper_window(save_window,"notebook")
 	var pages := NotebookPages.new()
 	pages.name = "SaveNotebookPages"
+	Units.minimum(pages,Vector2.ZERO)
 	save_window.add_child(pages)
 	pages.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var layout: VBoxContainer = pages.left
@@ -1557,10 +1601,15 @@ func _build_save_window() -> void:
 	layout.add_child(UI.paper_heading("打开你的零点"))
 	layout.add_child(UI.label("新建会创建独立存档。每次成功行动自动保存，关闭游戏后可以继续。", 16, UI.MUTED))
 	save_list = ItemList.new()
+	save_list.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	save_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	save_list.custom_minimum_size.y = 180
 	save_list.item_selected.connect(_select_save)
 	layout.add_child(save_list)
+	save_progress = UI.label("",18)
+	save_progress.name = "SaveProgress"
+	save_progress.hide()
+	details.add_child(save_progress)
 	save_note = UI.label("", 15, UI.GOLD)
 	save_note.custom_minimum_size.y = 45
 	details.add_child(save_note)
@@ -1627,19 +1676,33 @@ func _refresh_saves() -> void:
 	save_list.clear()
 	delete_button.disabled = save_entries.is_empty()
 	for entry: Dictionary in save_entries:
-		var valid: bool = entry.get("valid", false)
-		var text: String = "%s  ·  版本 %d%s" % [str(entry.get("name", entry.get("save_id", "未知存档"))), int(entry.get("state_version", 0)), "" if valid else "  [需要检查]"]
-		save_list.add_item(text)
+		save_list.add_item("%s · %s" % [entry.name,_save_summary(entry)])
 	if not save_entries.is_empty():
 		save_list.select(0)
 		_select_save(0)
 	else:
+		save_progress.hide()
 		save_note.text = "还没有存档。填写店名并新建；现有存档不会被覆盖。"
+
+func _save_summary(entry: Dictionary) -> String:
+	var copy: Dictionary = shell_config.save_summary
+	var parts := PackedStringArray()
+	if entry.reputation != null:
+		var day := floori(float(entry.clock_minutes)/1440.0)+1
+		parts.append(str(copy.progress) % [day,int(entry.reputation)])
+	var saved_at := int(entry.saved_at)
+	if saved_at > 0:
+		var time := Time.get_datetime_dict_from_unix_time(saved_at+int(Time.get_time_zone_from_system().bias)*60)
+		parts.append(str(copy.saved_at) % ("%02d:%02d" % [int(time.hour),int(time.minute)]))
+	if not entry.valid: parts.append(str(copy.needs_check))
+	return " · ".join(parts)
 
 func _select_save(index: int) -> void:
 	if index < 0 or index >= save_entries.size():
 		return
 	var entry: Dictionary = save_entries[index]
+	save_progress.text = _save_summary(entry)
+	save_progress.show()
 	save_note.text = str(entry.get("message", ""))
 	if save_note.text.is_empty():
 		save_note.text = "可继续原进度。" if entry.get("valid", false) else "主档缺失或损坏，请选择可用备份恢复。"
@@ -2121,6 +2184,8 @@ func _layout_compact_chrome(metrics: Dictionary) -> void:
 func _sync_material_backdrop() -> void:
 	if not is_instance_valid(_material_backdrop): return
 	_material_backdrop.visible = get_children().any(func(node: Node) -> bool: return node is Window and node.visible)
+	if _material_backdrop.visible:
+		_material_backdrop.color = Color(ResponsiveConfig.load_config().overlay_color) if is_instance_valid(echo_window) and echo_window.visible else PanelMaterials.backdrop_color()
 	if _web_ui("pause_modal_motion"):
 		var motion := _current_motion()
 		if is_instance_valid(motion): motion.set_active(not _material_backdrop.visible and not _title_blocking)
@@ -2213,12 +2278,13 @@ func open_case_echo(visit_id: String) -> bool:
 	if not is_instance_valid(echo_window):
 		echo_window = Window.new()
 		echo_window.name = "CaseEchoWindow"
+		echo_window.visible = false
 		echo_window.transient = true
 		echo_window.theme = theme
 		echo_window.close_requested.connect(_close_case_echo)
 		add_child(echo_window)
 		UI.paper_window(echo_window,"notebook")
-		var margin := UI.margin(int(preload("res://scripts/divination/case_echo.gd").load_config().layout.padding)*2)
+		var margin := _content_window_margin(int(preload("res://scripts/divination/case_echo.gd").load_config().layout.title_font))
 		echo_window.add_child(margin)
 		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		echo_page = EchoPage.new()
@@ -2229,8 +2295,10 @@ func open_case_echo(visit_id: String) -> bool:
 	echo_window.title = str(view.get("title",""))
 	view["story_lights"] = str(GameState.story_view().get("lights",{}).get("text",""))
 	echo_page.setup(self,view,animate)
-	_fit_window(echo_window,Vector2i(shell_config.dialogs.history[0],shell_config.dialogs.history[1]))
-	echo_window.popup_centered()
+	_track_content_window(echo_window,echo_page.get_parent(),echo_page.get_node("CaseEchoScroll"),echo_page.get_node("CaseEchoScroll/CaseEchoContent"))
+	var dimensions: Array = shell_config.dialogs.case_echo
+	_fit_window(echo_window,Vector2i(dimensions[0],dimensions[1]))
+	echo_window.popup_centered(echo_window.size)
 	_echo_opening = false
 	return true
 

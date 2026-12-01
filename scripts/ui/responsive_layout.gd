@@ -44,12 +44,14 @@ static func drawer_box(metrics: Dictionary, width: float) -> Rect2:
 	var actual_width := minf(width,float(metrics.visible_css.x))
 	return Rect2(Vector2(metrics.get("surface_origin_css",Vector2.ZERO))+Vector2(float(metrics.visible_css.x)-actual_width,0),Vector2(actual_width,float(metrics.visible_css.y)))
 
-static func fit_window(window: Window, preferred_css: Vector2, metrics: Dictionary, margin: float, top_inset: float = 0.0, fullscreen: bool = false) -> bool:
+static func fit_window(window: Window, preferred_css: Vector2, metrics: Dictionary, margin: float, top_inset: float = 0.0, fullscreen: bool = false, content_sized: bool = false) -> bool:
 	if not is_instance_valid(window) or not window.is_inside_tree() or not Metrics.valid(metrics) or not Metrics.positive_vector(preferred_css): return false
 	if not window.get_parent().get_window().gui_embed_subwindows or window.force_native: return false
-	var surface := Metrics.measure(window)
-	var content_css: Vector2 = window.get_contents_minimum_size()*surface.css_per_local_unit if Metrics.valid(surface) else Vector2.ZERO
-	var minimum := preferred_css.max(Vector2(window.min_size)*metrics.css_per_local_unit).max(content_css)
+	var minimum := preferred_css
+	if not content_sized:
+		var surface := Metrics.measure(window)
+		var content_css: Vector2 = window.get_contents_minimum_size()*surface.css_per_local_unit if Metrics.valid(surface) else Vector2.ZERO
+		minimum = preferred_css.max(Vector2(window.min_size)*metrics.css_per_local_unit).max(content_css)
 	var available := safe_box(metrics,0.0 if fullscreen else margin)
 	var bottom := available.end.y
 	if not fullscreen: available.position.y = maxf(available.position.y,top_inset)
@@ -58,21 +60,23 @@ static func fit_window(window: Window, preferred_css: Vector2, metrics: Dictiona
 	var actual_css := available.size if fullscreen else minimum.min(available.size)
 	if not window.has_meta("responsive_borderless"):
 		window.set_meta("responsive_borderless",window.borderless)
-	window.borderless = fullscreen or bool(window.get_meta("responsive_borderless"))
+	window.borderless = fullscreen or content_sized or bool(window.get_meta("responsive_borderless"))
 	window.min_size = Vector2i.ZERO
-	# Embedded rendering already inherits the parent's stretch. Give full-screen
-	# controls the same logical units so the window renders and receives input at that size.
-	window.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED if fullscreen else Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	# Embedded rendering inherits the parent's stretch. Use the same logical
+	# units for paper that lays out its contents at the fitted window size.
+	var parent_units := fullscreen or content_sized or bool(window.get_meta("responsive_parent_units",false))
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED if parent_units else Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
 	window.content_scale_factor = 1.0
 	window.size = Vector2i((actual_css/metrics.css_per_local_unit).round()).max(Vector2i.ONE)
 	actual_css = Vector2(window.size)*metrics.css_per_local_unit
-	window.content_scale_size = window.size if fullscreen else Vector2i(actual_css.round()).max(Vector2i.ONE)
+	window.content_scale_size = window.size if parent_units else Vector2i(actual_css.round()).max(Vector2i.ONE)
 	var origin: Vector2 = metrics.get("surface_origin_css",Vector2.ZERO)
 	var bounds := Metrics.snap_css_rect(Rect2(available.position+(available.size-actual_css)*0.5,actual_css),metrics)
 	window.position = Vector2i(((bounds.position-origin)/metrics.css_per_local_unit).round())
 	var top_band := 0.0
-	if fullscreen:
+	var close := window.get_node_or_null("CompactWindowClose") as Control
+	if fullscreen or (content_sized and close != null and close.visible):
 		var compact: Dictionary = Config.load_config().compact
 		top_band = (float(compact.tap_target)+float(compact.gap)*2.0)*float(window.content_scale_size.y)/actual_css.y
 	for child: Node in window.get_children():
@@ -80,7 +84,7 @@ static func fit_window(window: Window, preferred_css: Vector2, metrics: Dictiona
 		if window is AcceptDialog and not child.get_meta("material_window_content",false): continue
 		child.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 		var inset := top_band if child.name != "PaperWindowBackground" else 0.0
-		var actions := inset if window is AcceptDialog else 0.0
+		var actions := inset if fullscreen and window is AcceptDialog else 0.0
 		child.position = Vector2(0,inset)
 		child.size = Vector2(window.content_scale_size)-Vector2(0,inset+actions)
 	return actual_css.x <= available.size.x+1.0 and actual_css.y <= available.size.y+1.0

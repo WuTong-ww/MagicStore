@@ -309,14 +309,17 @@ func list_saves() -> Array:
 		var path := _path(save_id)
 		var loaded := _read_file(path, save_id)
 		var backup := _read_backup(save_id)
+		var main_modified := FileAccess.get_modified_time(path)
 		var info: Dictionary = loaded.get("state", backup.get("state", {}))
 		rows.append({
 			"save_id": save_id, "name": info.get("name", "无法读取的存档"),
 			"state_version": info.get("state_version", 0),
 			"clock_minutes": info.get("clock_minutes", 0),
+			"reputation": info.get("shop", {}).get("reputation"),
+			"saved_at": main_modified if loaded.success else backup.get("last_modified", 0),
 			"valid": loaded.success, "backup_available": backup.success,
 			"message": loaded.message,
-			"last_modified": maxi(FileAccess.get_modified_time(path), maxi(FileAccess.get_modified_time(path + ".bak"), FileAccess.get_modified_time(path + ".bak.guard")))
+			"last_modified": maxi(main_modified, maxi(FileAccess.get_modified_time(path + ".bak"), FileAccess.get_modified_time(path + ".bak.guard")))
 		})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return a.last_modified > b.last_modified)
@@ -617,10 +620,14 @@ func _decode_file(path: String, expected_id: String, capture_proof: bool) -> Dic
 
 
 func _read_backup(save_id: String) -> Dictionary:
-	var backup := _read_file(_path(save_id) + ".bak", save_id)
+	var path := _path(save_id) + ".bak"
+	var backup := _read_file(path, save_id)
+	if not backup.success:
+		path += ".guard"
+		backup = _read_file(path, save_id)
 	if backup.success:
-		return backup
-	return _read_file(_path(save_id) + ".bak.guard", save_id)
+		backup["last_modified"] = FileAccess.get_modified_time(path)
+	return backup
 
 
 func _proof(bytes: PackedByteArray) -> Dictionary:

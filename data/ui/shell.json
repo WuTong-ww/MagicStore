@@ -10,6 +10,11 @@
   ],
   "brand": "零点杂货铺",
   "save_label": "存档",
+  "save_summary": {
+    "progress": "第 %d 天 · 口碑 %d",
+    "saved_at": "存于 %s",
+    "needs_check": "需要检查"
+  },
   "settings_label": "设置",
   "drawer_open": "展开手帐",
   "drawer_close": "收起手帐",
@@ -120,6 +125,10 @@
   },
   "cancel_label": "取消等待回复",
   "dialogs": {
+    "content_min_height": 180,
+    "content_side_padding": 38,
+    "settings": [660, 620],
+    "case_echo": [760, 540],
     "people": [
       960,
       570

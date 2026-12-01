@@ -24,11 +24,19 @@ static func config_valid(data: Dictionary) -> bool:
 			return false
 	if not _format_valid(data.status_format,["d","d","s","d"]) or not _format_valid(data.energy_format,["d","d"]):
 		return false
+	var save_summary: Variant = data.get("save_summary")
+	if not save_summary is Dictionary: return false
+	for key: String in ["progress","saved_at","needs_check"]:
+		if not save_summary.get(key) is String or save_summary[key].is_empty(): return false
+	if not _format_valid(save_summary.progress,["d","d"]) or not _format_valid(save_summary.saved_at,["s"]): return false
 	if not data.get("dialogs") is Dictionary:
 		return false
-	for key: String in ["people","history"]:
+	var content_min_height: Variant = data.dialogs.get("content_min_height")
+	if not _dimensions_valid([content_min_height,data.dialogs.get("content_side_padding")]): return false
+	for key: String in ["people","history","settings","case_echo"]:
 		if not _dimensions_valid(data.dialogs.get(key)) or data.dialogs[key][0] > 960:
 			return false
+	if content_min_height > minf(data.dialogs.settings[1],data.dialogs.case_echo[1]): return false
 	if not data.get("layout") is Dictionary:
 		return false
 	for key: String in ["margin","gap","notice_bottom","notice_height","energy_width","energy_bar_height","energy_gap","compact_width","brand_size","status_size","compact_status_size","drawer_inset_top","drawer_inset_bottom","low_energy_ratio"]:
