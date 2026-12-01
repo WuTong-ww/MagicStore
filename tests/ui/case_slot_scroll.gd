@@ -94,10 +94,16 @@ func exercise_case(definition: Dictionary, dimensions: Vector2i, use_drag: bool)
 		if earlier_materials.is_empty(): return
 		if compact and not await click(board.compact_tabs.get_node("CaseTab_materials")): return
 		if not await click(material_token(earlier_materials[0].id)): return
-		check(scroll.is_visible_in_tree() and scroll.scroll_vertical == start_scroll, label+" / selecting material for an earlier slot preserves the current page (%d -> %d)" % [start_scroll,scroll.scroll_vertical])
+		if compact:
+			check(_slot_heading_visible(board.slot_nodes[earlier_materials[0].slot_ids[0]]), label+" / selecting material for an earlier slot reveals the matching heading")
+		else:
+			check(scroll.is_visible_in_tree() and scroll.scroll_vertical == start_scroll, label+" / selecting material for an earlier slot preserves the current page (%d -> %d)" % [start_scroll,scroll.scroll_vertical])
 		if compact and not await click(board.compact_tabs.get_node("CaseTab_materials")): return
 		if not await click(material_token(evidence[0].id)): return
-		check(scroll.is_visible_in_tree() and scroll.scroll_vertical == start_scroll, label+" / selecting material for the last slot preserves the current page (%d -> %d)" % [start_scroll,scroll.scroll_vertical])
+		if compact:
+			check(_slot_heading_visible(slot), label+" / selecting material for the last slot reveals the matching heading")
+		else:
+			check(scroll.is_visible_in_tree() and scroll.scroll_vertical == start_scroll, label+" / selecting material for the last slot preserves the current page (%d -> %d)" % [start_scroll,scroll.scroll_vertical])
 		placement_scroll = scroll.scroll_vertical
 		point = rect(slot).position+rect(slot).size*Vector2(0.5,0.15)
 		if not await hit(slot, point): return
@@ -107,6 +113,10 @@ func exercise_case(definition: Dictionary, dimensions: Vector2i, use_drag: bool)
 	check(attachments.has(evidence[0].id), label+" / material placed by "+("drag" if use_drag else "click"))
 	check(board.public_view.slots.back().unlocked, label+" / last slot expands to offer answers")
 	if not attachments.has(evidence[0].id): return
+	if compact:
+		var first: Control = board.slot_nodes[board.public_view.slots.front().id]
+		check(scroll.is_visible_in_tree() and scroll.scroll_vertical == 0 and _slot_heading_visible(first), label+" / filling the final slot returns to the first slot")
+		return
 	var slot_rect := rect(slot)
 	var window := clipped(scroll)
 	var fits := slot_rect.size.y <= window.size.y
@@ -123,6 +133,10 @@ func exercise_case(definition: Dictionary, dimensions: Vector2i, use_drag: bool)
 	if not fits: await expose(last_answer)
 	var answer_point := rect(last_answer).get_center()
 	await hit(last_answer, answer_point)
+
+func _slot_heading_visible(slot: Control) -> bool:
+	var heading := slot.find_child("CaseSlotStatus",true,false) as Label
+	return heading != null and clipped(heading).size.y+1.0 >= rect(heading).size.y
 
 func material_token(evidence_id: String) -> Control:
 	for token: Control in board.evidence_box.get_children():

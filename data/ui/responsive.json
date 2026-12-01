@@ -35,8 +35,9 @@
       "shop": "店内",
       "notes": "笔记",
       "close": "关闭",
-      "slots": "推理格",
-      "materials": "材料",
+      "slots": "推理格 {filled}/{total}",
+      "materials": "材料 {count}",
+      "selected_material": "已选：{material}，点一格放入",
       "next_name": "换一个名字",
       "ios_mute": "iPhone 静音键打开时可能没有声音",
       "shop_names": ["灯下小铺", "月影杂货铺", "夜灯铺", "风铃小店", "浮光小铺", "街角灯火", "晚风杂货铺", "见月小店"]
