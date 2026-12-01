@@ -87,6 +87,8 @@
 
 嵌入网页或可见高度小于 560 CSS 像素时，右上角纸签提供全屏切换，游戏顶栏为它预留空间。进入全屏后可通过纸签或 Esc 退出。网页游戏标题首次出现时显示「全屏游玩更舒适」，3 秒后淡出，同一浏览器按站点记住已显示状态。
 
+触屏设备竖屏且短边低于 500 CSS 像素时，加载页和游戏画面中央显示「⛶ 全屏横屏游玩」。进入全屏后请求横屏方向，退出时解除方向锁定并保留当前局面。嵌入页拒绝全屏时，网页把游戏旋转 90° 并换算触摸与指针坐标。旋转模式的推理纸和证据并排，玩家可以直接拖放证据和滑动推理纸。
+
 加载页依据导出参数显示存档提示。GitHub 预览版说明预览与正式存档分别保存，魔搭使用简短的当前浏览器提示。魔搭沿用预览构建和既有存档路径，导出命令为 `scripts/dev/export-web.ps1 -Variant preview -Deployment modelscope`。
 
 横屏加载卡片靠右下摆放，在较矮的视口缩紧行距和边距，给封面左侧标题及副标题留出完整空间。
@@ -353,7 +355,7 @@ A7最终复验：第三轮GUI940/940、19帧及shop710/710；标定后完整第2
 
 存档升为 schema 10，新增每日名单、已接待进度、晨信与夜间结算。旧档只在内存迁移，保存成功后才写入新结构；保留已生成身份、钱包、接待、活动客人与已处理动作。新增 read_morning_letters、next_customer、close_shop 均经 execute_action_async 保存成功后刷新，写入失败不推进日程，同 action_id 重试或重放不会重复结算。
 
-专测入口为 tests/integration/daily_loop.gd、daily_loop_migration.gd、daily_loop_guards.gd、daily_loop_ui.gd。双尺寸晨信、下一位和夜间账本截图输出 .tools/c-ui-captures/r3-loop-*.png；完整验收状态与实际计数见 docs/codex/REVIEW_PACKET_R3.md。
+专测入口为 tests/integration/daily_loop.gd、daily_loop_migration.gd、daily_loop_guards.gd、daily_loop_ui.gd。晨间收起手账后，「来客信件」纸签和主按钮会避开底栏，信件纸签移动后仍可点击。晨信、下一位、夜间账本和晨间收起手账的实际截图输出到 .tools/c-ui-captures/r3-loop-*.png，覆盖 1280×720、1280×529、1276×441、1920×1080 和 844×390；完整验收状态与实际计数见 docs/codex/REVIEW_PACKET_R3.md。
 
 ## R3 占卜推理板（2026-11-24，STORY整合复核通过）
 

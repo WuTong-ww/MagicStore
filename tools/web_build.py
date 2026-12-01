@@ -13,7 +13,9 @@ from web_engine_template import select_template
 ROOT=Path(__file__).resolve().parents[1]
 RUNTIME=('assets','data','scenes','scripts','themes','shaders','web')
 COPY_KEYS={'title','loading','local','storage','storage_preview','progress','retry','failure','canvas','note_title','note','open','opening',
-           'fullscreen_enter','fullscreen_exit','fullscreen_hint','fullscreen_fallback'}
+           'fullscreen_enter','fullscreen_exit','fullscreen_hint','fullscreen_fallback',
+           'fullscreen_landscape_enter','fullscreen_landscape_offer','fullscreen_landscape_wait',
+           'fullscreen_rotation_hint','fullscreen_exit_rotation'}
 DEPLOYMENTS=('github','modelscope')
 VARIANT_USER_DIR={'preview':'MagicStorePreviewR3','main':'ZeroHourStore','modelscope_ai':'MagicStoreModelScopeAI'}
 MODELSCOPE_BRIDGE='modelscope-dialogue.js'
@@ -238,7 +240,7 @@ vram_texture_compression/for_desktop=false
 vram_texture_compression/for_mobile=false
 html/export_icon=false
 html/custom_html_shell="res://web/shell.html"
-html/canvas_resize_policy=2
+html/canvas_resize_policy=0
 html/focus_canvas_on_start=true
 progressive_web_app/enabled=false
 progressive_web_app/ensure_cross_origin_isolation_headers=false

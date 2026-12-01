@@ -1,7 +1,7 @@
 extends SceneTree
 ## Real UI commands and save failures exercise the committed daily-loop view.
 const UITeardown = preload("res://tests/ui_teardown.gd")
-const SIZES := [Vector2i(1280,720),Vector2i(1920,1080)]
+const SIZES := [Vector2i(1280,720),Vector2i(1280,529),Vector2i(1276,441),Vector2i(1920,1080),Vector2i(844,390)]
 const CAPTURE_DIR := "res://.tools/c-ui-captures"
 var game: Node
 var saves: Node
@@ -31,6 +31,7 @@ func run() -> void:
 	saves.base_dir = "res://.tools/daily-loop-ui-saves/"+game.make_id("run")
 	game.configure_api("","","")
 	game.set_people_generation_options(false)
+	resize_viewport(SIZES[0])
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	await settle()
@@ -102,27 +103,84 @@ func run() -> void:
 func capture_sizes(phase: String) -> void:
 	var before: Dictionary = game.snapshot()
 	for dimensions: Vector2i in SIZES:
-		root.size = dimensions
-		root.content_scale_size = dimensions
+		resize_viewport(dimensions)
 		await settle()
 		var panel: Control = main.screen.find_child("DailyLoopPanel",true,false)
 		check(panel != null and panel.visible,"daily journal is displayed / "+phase+" / "+str(dimensions))
 		check(not main.screen.wait_button.visible and not main.screen.rest_button.visible,"no waiting controls reappear after refresh / "+phase+" / "+str(dimensions))
 		check_buttons(main.screen,phase+" / "+str(dimensions))
-		check(Rect2(Vector2.ZERO,main.size).encloses(main.resources.get_global_rect()),"daily header fits window / "+str(dimensions))
-		if DisplayServer.get_name() != "headless":
-			await create_timer(0.25).timeout
-			RenderingServer.force_draw()
-			DirAccess.make_dir_recursive_absolute(CAPTURE_DIR)
-			var path := CAPTURE_DIR+"/r3-loop-"+phase+"-"+str(dimensions.x)+"x"+str(dimensions.y)+".png"
-			check(root.get_texture().get_image().save_png(path) == OK,"save graphical capture / "+path)
-			captures += 1
+		var viewport := Rect2(Vector2.ZERO,main.size).grow(1.0)
+		check(viewport.encloses(main.shell_header.get_global_rect()),"daily header fits window / "+str(dimensions))
+		if main.resources.is_visible_in_tree():
+			check(viewport.encloses(main.resources.get_global_rect()),"daily progress fits window / "+str(dimensions))
+		await capture(phase,dimensions)
+		if phase == "morning":
+			await check_morning_scene(dimensions)
 	check(game.snapshot() == before,"resizing daily journal does not change saved state / "+phase)
+
+func resize_viewport(dimensions: Vector2i) -> void:
+	if DisplayServer.get_name() != "headless":
+		root.borderless = true
+		root.unresizable = true
+		root.unfocusable = true
+		root.mouse_passthrough = true
+		root.position = Vector2i.ZERO
+		root.min_size = Vector2i.ZERO
+		root.max_size = Vector2i.ZERO
+	root.size = dimensions
+	root.content_scale_size = dimensions
+
+func capture(phase: String, dimensions: Vector2i) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	await create_timer(0.25).timeout
+	RenderingServer.force_draw()
+	DirAccess.make_dir_recursive_absolute(CAPTURE_DIR)
+	var path := CAPTURE_DIR+"/r3-loop-"+phase+"-"+str(dimensions.x)+"x"+str(dimensions.y)+".png"
+	var image := root.get_texture().get_image()
+	check(image.get_size() == dimensions and image.save_png(path) == OK,"save graphical capture / "+path)
+	captures += 1
+
+func check_morning_scene(dimensions: Vector2i) -> void:
+	var drawer: Control = main.screen.drawer
+	var was_expanded: bool = drawer.expanded
+	drawer.set_expanded(false,false)
+	await settle()
+	var primary_bounds: Rect2 = main.screen.primary_paper.get_global_rect()
+	var dock_bounds: Rect2 = main.shell_dock.get_global_rect()
+	check(not primary_bounds.intersects(dock_bounds),"morning action clears dock / "+str(dimensions))
+	var stage: Control = main.screen.scene_visual
+	var viewport := Rect2(Vector2.ZERO,main.size)
+	var shown: Array[Rect2] = []
+	for row: Dictionary in stage.hotspot_labels:
+		var label: Label = row.node
+		var bounds := label.get_global_rect()
+		var description := str(dimensions)+" / "+str(label.name)
+		check(label.is_visible_in_tree() and viewport.grow(1.0).encloses(bounds),"hotspot paper fits visible scene / "+description)
+		check(not bounds.intersects(main.shell_header.get_global_rect()) and not bounds.intersects(dock_bounds),"hotspot paper clears chrome / "+description)
+		check(not shown.any(func(other: Rect2) -> bool: return bounds.intersects(other)),"hotspot papers stay separate / "+description)
+		check(row.button.get_global_rect().intersection(viewport).has_point(bounds.get_center()),"hotspot paper remains clickable / "+description)
+		shown.append(bounds)
+	await capture("morning-closed",dimensions)
+	if dimensions == Vector2i(844,390):
+		var letter := stage.get_node("HotspotLabel_letter") as Label
+		for pressed: bool in [true,false]:
+			var event := InputEventMouseButton.new()
+			event.button_index = MOUSE_BUTTON_LEFT
+			event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+			event.position = letter.get_global_rect().get_center()
+			event.pressed = pressed
+			root.push_input(event,true)
+		await settle()
+		check(main.people_window.visible,"relocated letter paper opens the archive by pointer")
+		main.people_window.hide()
+	drawer.set_expanded(was_expanded,false)
+	await settle()
 
 func check_buttons(node: Node, label: String, scroll: ScrollContainer = null) -> void:
 	if node is ScrollContainer:
 		scroll = node
-	if node is Button and node.is_visible_in_tree():
+	if node is Button and node.is_visible_in_tree() and not node.get_meta("decorative_hotspot",false):
 		var bounds: Rect2 = node.get_global_rect()
 		if scroll == null:
 			check(Rect2(Vector2.ZERO,main.size).grow(1).encloses(bounds),"button fits window / "+label+" / "+node.name)

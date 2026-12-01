@@ -407,7 +407,7 @@ func _refresh_case_regions() -> void:
 	question_scroll.visible = board.question_buttons.visible and not compact_layout.active
 	board.speech_panel.visible = (current == 2 or (current == 1 and questions) or (current == 3 and compact_layout.active)) and not utility_open and not GameState.free_question_enabled()
 	board.paper.visible = current == 3 and (board.drawer_open or compact_layout.active) and not utility_open
-	if is_instance_valid(board.compact_tabs): board.compact_tabs.visible = compact_layout.active and board.paper.visible
+	if is_instance_valid(board.compact_tabs): board.compact_tabs.visible = compact_layout.active and board.paper.visible and board.uses_compact_material_tabs()
 	board.drawer_toggle.visible = current == 3 and not compact_layout.active and not utility_open
 	board.drawer_toggle.text = str(board.responsive_config.copy.case_close if board.drawer_open else board.responsive_config.copy.case_open)
 	guide_arrow.visible = guide.visible and not compact_layout.active

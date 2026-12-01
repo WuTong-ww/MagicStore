@@ -398,6 +398,9 @@ func _layout() -> void:
 		var layer: Dictionary = config.scenes[scene_id].layers[key]
 		if _aligned_scene() and not layer.get("legacy",false):
 			layer_nodes[key].pivot_offset = layer_pivot(layer,current_period,layer_nodes[key].size)
+	layout_hotspot_labels()
+
+func layout_hotspot_labels() -> void:
 	for row: Dictionary in hotspot_labels:
 		var point := projected_rect([row.position[0],row.position[1],1,1]).position
 		var label: Label = row.node
@@ -406,7 +409,13 @@ func _layout() -> void:
 		Units.ensure_tree(label)
 		label.size = label.get_combined_minimum_size()
 		var margin := Units.vector(self,Vector2.ONE*float(row.get("viewport_margin",0)))
-		label.position = Vector2(clampf(point.x-label.size.x/2.0,margin.x,maxf(margin.x,size.x-label.size.x-margin.x)),clampf(point.y,margin.y,maxf(margin.y,size.y-label.size.y-margin.y)))
+		var bottom := size.y
+		var limit: Callable = row.bottom_limit
+		if limit.is_valid():
+			bottom = minf(bottom,float(limit.call(point.y+label.size.y)))
+		label.position = Vector2(
+			clampf(point.x-label.size.x/2.0,margin.x,maxf(margin.x,size.x-label.size.x-margin.x)),
+			clampf(point.y,margin.y,maxf(margin.y,bottom-label.size.y-margin.y)))
 	update_hotspot_labels()
 	if is_instance_valid(motion_controller):
 		motion_controller.sync_layers()
@@ -418,6 +427,13 @@ func update_hotspot_labels() -> void:
 		var bounds := label.get_global_rect()
 		label.visible = (not can_show.is_valid() or bool(can_show.call())) and not label_occluders.any(
 			func(occluder: Control) -> bool: return is_instance_valid(occluder) and occluder.is_visible_in_tree() and occluder.get_global_rect().intersects(bounds))
+		if row.bottom_limit.is_valid():
+			var hit := projected_rect(row.rect)
+			if label.visible:
+				hit = hit.merge(label.get_rect())
+			var button: Button = row.button
+			button.position = hit.position
+			button.size = hit.size
 
 func interaction_z_index() -> int:
 	var foreground_z := 0
@@ -425,7 +441,7 @@ func interaction_z_index() -> int:
 		foreground_z = maxi(foreground_z,art.z_index)
 	return foreground_z+1
 
-func hotspot(key: String, callback: Callable, can_show_label := Callable()) -> Button:
+func hotspot(key: String, callback: Callable, can_show_label := Callable(), label_bottom_limit := Callable()) -> Button:
 	var entry: Dictionary = config.scenes[scene_id].hotspots[key]
 	var settings := load_hotspot_settings()
 	if settings.is_empty():
@@ -463,7 +479,7 @@ func hotspot(key: String, callback: Callable, can_show_label := Callable()) -> B
 		button.focus_entered.connect(restyle)
 		button.focus_exited.connect(restyle)
 		add_child(label)
-		hotspot_labels.append({"node":label,"button":button,"settings":settings,"position":entry.get("label_position",[entry.rect[0]+entry.rect[2]/2.0,entry.rect[1]+entry.rect[3]/2.0]),"viewport_margin":settings.viewport_margin,"can_show":can_show_label})
+		hotspot_labels.append({"node":label,"button":button,"settings":settings,"position":entry.get("label_position",[entry.rect[0]+entry.rect[2]/2.0,entry.rect[1]+entry.rect[3]/2.0]),"viewport_margin":settings.viewport_margin,"can_show":can_show_label,"bottom_limit":label_bottom_limit,"rect":entry.rect})
 		_layout()
 	return button
 
