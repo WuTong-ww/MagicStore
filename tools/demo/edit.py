@@ -94,7 +94,7 @@ def validate(plan, receipt):
             and music["outro_fade"] == 2 and music["intro_fade"] > 0):
         raise ValueError("Invalid score or fade timing.")
     portrait = plan["portrait_plan"]
-    if sum(row[1] for row in portrait["shots"]) != portrait["length"]:
+    if sum(row["duration"] for row in portrait["shots"]) != portrait["length"]:
         raise ValueError("The portrait plan must add up to its stated duration.")
 
 
@@ -117,8 +117,9 @@ def stamp(seconds):
     return f"{hours}:{minutes:02d}:{seconds:02d}.{hundredths:02d}"
 
 
-def write_subtitles(path, shots, plan, whole_film):
+def write_subtitles(path, shots, plan, whole_film, font_scale=1.0):
     fade = round(plan["subtitle_fade"] * 1000)
+    font_size = round(52 * font_scale)
     time = 0
     events = []
     for shot in shots:
@@ -141,7 +142,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding
-Style: Default,Long Cang,52,&H00D0EAF6,&H00D0EAF6,&H0016243A,&H8016243A,0,0,0,0,100,100,0,0,1,2,2,5,60,60,0,1
+Style: Default,Long Cang,{font_size},&H00D0EAF6,&H00D0EAF6,&H0016243A,&H8016243A,0,0,0,0,100,100,0,0,1,2,2,5,60,60,0,1
 
 [Events]
 Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text

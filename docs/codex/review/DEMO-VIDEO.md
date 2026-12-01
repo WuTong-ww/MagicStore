@@ -13,7 +13,7 @@ python -X utf8 -B tools/demo/edit.py
 
 剪辑需使用登记的本地 FFmpeg 7.1 和 `D:/MagicStore/Cozy Tunes/Audio/Music/` 内的 Cozy Tunes 原始 `Evening Harmony.ogg`、`Sheep.ogg`。脚本核对两首原曲的游戏配置与哈希，从原位置读取，两处等功率交叉淡化各 1.2 秒，末尾淡出 2 秒。窗口响度差按 50 ms RMS 统计，翻牌、推理和揭晓的有效音效窗口中位数目标为比背景音乐高 3.5 dB，其余为低 2 dB。
 
-录制与编码均为 1920×1080、30 fps。主片使用 H.264 High、CRF 18、slow、yuv420p 及 256 kb/s AAC，启用 faststart。视频、联系表、关键帧、响度回执、字幕和解码日志位于忽略目录 `.tools/demo/out/`。30 秒竖版在主片确认后制作。
+录制与编码均为 1920×1080、30 fps。主片使用 H.264 High、CRF 18、slow、yuv420p 及 256 kb/s AAC，启用 faststart。视频、联系表、关键帧、响度回执、字幕和解码日志位于忽略目录 `.tools/demo/out/`。策划已确认主片。
 
 ## 2026-12-01 验收记录
 
@@ -21,6 +21,18 @@ python -X utf8 -B tools/demo/edit.py
 - 翻牌保留 1.35 倍取景。推理近景单独取手记区域。来意、建议和回音使用保全文字的原取景，开场笔记保留整页。S01 当前合入版没有独立紫藤动效层，片头标题采用透明度淡显。
 - `shop_ui.gd` 通过 1,457 项，C7 本地素材溯源失败 1 项，生成 22 张截图。
 - 交付时在干净的 `70b7eb9` 复现 4 个回归目标的失败。`drawer_defaults.gd` 6 项、`polish_layout.gd` 20 项、`polish_notebook_pages.gd` 2 项、`polish_windows.gd` 25 项。完整回归继续运行后又报告 `story_ui.gd`、`names_ui.gd` 和 `event_notebook_ui.gd` 失败。演示分支的游戏生产脚本、数据、项目设置及回归用例与上游相同。策划已确认主片并放行演示提交。
+
+## 30 秒竖版
+
+```powershell
+python -X utf8 -B tools/demo/portrait.py
+```
+
+脚本从同一份 Movie Maker 母带读取分镜区段，重新混音和绘制字幕。窗灯亮起与标题落印之后依次是翻牌、推理盖章、次日揭晓，小委托、河边采集、工坊三个快剪，最后是带试玩入口和署名的片尾卡。画面上下为 `#EFE3C8` 纸色，龙藏体字幕字号为横版的 1.4 倍，放在游戏画面下方。
+
+竖版为 1080×1920、30 fps，沿用主片的编码规格。成片 30 秒、900 帧、6,149,017 字节，整片响度 -16.21 LUFS，真峰值 -1.76 dBTP。输出为 `.tools/demo/out/零点杂货铺_演示_30秒竖版_1080x1920.mp4`，同目录包含 `portrait.ass` 和 `portrait_metrics.json`。横版主片的 SHA-256 在制作前后相同。
+
+竖版验收时，完整回归另已报告 `shop_content_ui.gd`、`shop_ui.gd`、`scene_motion.gd`、`item_visuals.gd`、`style_report_ui.gd` 失败。剪辑脚本复用已录制素材，与这些目标的游戏输入无关。
 
 ## 720p 试录记录
 

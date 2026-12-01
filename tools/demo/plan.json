@@ -351,63 +351,19 @@
     "length": 30,
     "paper": "#EFE3C8",
     "subtitle_scale": 1.4,
-    "teaser": {
-      "box_crop": [
-        0.33,
-        0.24,
-        0.67,
-        0.67
-      ],
-      "outside_seconds": 2.3,
-      "box_seconds": 1.8,
-      "notes_seconds": 2.7
-    },
+    "subtitle_y": 0.76,
+    "picture_center_y": 0.46,
+    "music": {"to_day": 6.2, "to_night": 24.4},
     "shots": [
-      [
-        "exterior_open",
-        3.5,
-        0.5
-      ],
-      [
-        "cover_open",
-        3,
-        0.5
-      ],
-      [
-        "cards",
-        4,
-        0.51
-      ],
-      [
-        "deductions",
-        4,
-        0.48
-      ],
-      [
-        "echo",
-        3,
-        0.5
-      ],
-      [
-        "commission",
-        2.5,
-        0.5
-      ],
-      [
-        "gather",
-        2.5,
-        0.5
-      ],
-      [
-        "craft",
-        2.5,
-        0.5
-      ],
-      [
-        "cover_close",
-        5,
-        0.5
-      ]
+      {"id": "exterior_open", "duration": 3.5, "range": [2.7, 6.2], "crop": [0, 0, 1520, 1080], "caption": [0.35, 3.5]},
+      {"id": "cover_open", "duration": 3, "range": [2, 5], "crop": [100, 0, 1600, 1080], "dissolve": true},
+      {"id": "cards", "duration": 4, "range": [1.3, 9.5], "camera": true, "dissolve": true, "caption": [0.4, 4]},
+      {"id": "deductions", "duration": 4, "range": [0.9, 10], "crop": [298, 256, 804, 660], "dissolve": true, "caption": [0.4, 4]},
+      {"id": "echo", "duration": 3, "range": [2, 5], "crop": [292, 218, 1336, 794], "dissolve": true, "caption": [0.25, 3]},
+      {"id": "commission", "duration": 2.5, "range": [0.4, 2.9], "caption": [0.05, 3.05]},
+      {"id": "gather", "duration": 2.5, "range": [0.45, 2.95]},
+      {"id": "craft", "duration": 2.5, "range": [-0.6, 2.8]},
+      {"id": "cover_close", "duration": 5, "range": [4, 9], "crop": [0, 0, 1740, 1080], "dissolve": true}
     ]
   },
   "duration": 104,
