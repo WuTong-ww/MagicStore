@@ -133,3 +133,14 @@
 - 头像和导出期查表涉及 `scripts/people/portrait.gd`、`scripts/ui/shop_front.gd`、`scripts/ui/title_config.gd`、`scripts/ui/web_startup_cache.gd`、`tools/web_startup_cache.gd` 和 `tools/web_build.py`。
 - 委托反馈布局涉及 `scripts/ui/commission_panel.gd` 和前述 `scripts/ui/main.gd`。
 - 专项验证涉及 `tests/ui/web_performance.gd`、`tests/web/export_check.py` 和 `tests/web/runtime_resources.gd`。文档更新在 `docs/features.md` 和本报告。
+
+## 开门加载卡与标题画面的交接
+
+`3fce3a1` 的真实 Web 导出未通过新增的交接回归。浏览器在收到 Godot 绘制通知后立即移除加载卡，在两次操作之间没有可用于合成游戏画面的浏览器帧。
+
+游戏现在先确定启动界面并等待绘制完成。网页加载层保持在画布上方，收到该通知后继续保留至少一次浏览器绘制机会，再移除加载卡。打开失败时，加载卡继续提供失败提示和重试入口。
+
+- Godot 标题和网页初始化专项分别通过 487 项和 56 项。Web 导出通过 527 项资源和分包检查。
+- Chromium 在 1920×1080 下通过标题交接、工坊等待和清理旧缓存后继续存档。使用 1280×720 额外延迟标题交接信号 80 秒，观测到的 16,699 个开门阶段浏览器帧均显示加载卡。该压力轮后续工坊资源等候超时，独立的 1920×1080 轮已通过该路径。
+- 5 Mbps 自网页导航起限速。开门后第 1、5、15 秒的实际可见合成帧保存在 `.tools/initperf/title-handoff-compositor/opening-01s.png`、`opening-05s.png`、`opening-15s.png`，三张均显示「正在开门…」和进度条。合成帧由 Chrome 提供时间戳，主线程阻塞时沿用最后一帧。
+- 首发加载卡、标题呈现时序和回归分别涉及 `web/boot.js`、`web/shell.html`、`scripts/ui/main.gd` 和 `tests/web/web_startup_acceptance.py`。

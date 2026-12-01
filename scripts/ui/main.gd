@@ -216,12 +216,16 @@ func _ready() -> void:
 	_page_cache_empty_origin = _web_ui("cache_pages") and GameState.player_snapshot().is_empty()
 	show_screen("front" if web_ui_enabled else "exterior")
 	set_title_blocking(true)
-	call_deferred("_open_title_if_unresolved")
 	_web_wheel_pointer.attach()
 	performance_probe = Perf.new()
 	performance_probe.host = self
 	add_child(performance_probe)
 	_initializing_web = false
+	call_deferred("_finish_startup_ui")
+
+
+func _finish_startup_ui() -> void:
+	_open_title_if_unresolved()
 	if OS.has_feature("web"):
 		_startup_progress(1.0)
 		_signal_first_web_frame()
