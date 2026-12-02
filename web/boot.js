@@ -3,6 +3,7 @@
   "use strict";
 
   let signalFirstFrame;
+  let signalStartupFailure;
   let showInitializationProgress;
   let saveEngine;
   let prioritizeOraclePrefetch;
@@ -154,7 +155,6 @@
     const unlockAudio = audioActivation();
     const openingMusic = global.MagicStoreOpeningMusic?.create(configuration.openingMusic, configuration.persistentPaths?.[0]);
     global.magicStoreOpeningMusic = openingMusic;
-    if (openingMusic) afterBrowserPaint().then(openingMusic.prefetch);
     const readyLabel = door.dataset.ready || door.textContent;
     const lightingLabel = door.dataset.lighting || readyLabel;
     let ready = false;
@@ -164,9 +164,7 @@
 
     const coverFull = new Image();
     coverFull.onload = () => { cover.src = coverFull.src; };
-    const upgradeCover = () => { coverFull.src = cover.dataset.full; };
-    if (cover.complete) requestAnimationFrame(() => requestAnimationFrame(upgradeCover));
-    else cover.addEventListener("load", () => requestAnimationFrame(upgradeCover), { once: true });
+    coverFull.fetchPriority = "low";
 
     const mainPack = packs.core?.file || configuration.mainPack || configuration.executable + ".pck";
     if (packs.core) configuration.fileSizes[mainPack] = packs.core.bytes;
@@ -239,14 +237,21 @@
       door.textContent = lightingLabel;
       door.disabled = false;
 
-      // Present the lighting state before entering the WebAssembly main loop.
+      // Give the lighting state a paint before the engine can occupy the UI
+      // thread. Optional cover and audio work cannot delay engine start.
       await afterBrowserPaint();
-      await openingMusic?.beforeEngineStart();
       try {
         await Promise.all([
-          new Promise((resolve) => { signalFirstFrame = resolve; }),
+          new Promise((resolve, reject) => {
+            signalFirstFrame = resolve;
+            signalStartupFailure = reject;
+          }),
           engine.start({ canvas, focusCanvas: false, args: ["--main-pack", mainPack, ...configuration.args] }),
         ]);
+        if (!openingRequested) {
+          coverFull.src = cover.dataset.full;
+          openingMusic?.prefetch();
+        }
         // Let the browser composite the startup frame under the opaque loading card.
         await afterBrowserPaint();
         ready = true;
@@ -258,12 +263,17 @@
         }
       } finally {
         signalFirstFrame = undefined;
+        signalStartupFailure = undefined;
         showInitializationProgress = undefined;
       }
     }
 
-    const initialized = engine.init(configuration.executable).then(() => openingMusic?.restoreVolume());
-    Promise.all([initialized, engine.preloadFile(mainPack, mainPack)])
+    // Engine.init starts the official loader's streaming WASM instantiation.
+    // Register core concurrently and start as soon as both dependencies settle.
+    const initialized = engine.init(configuration.executable);
+    initialized.then(() => openingMusic?.restoreVolume(), () => {});
+    const core = engine.preloadFile(mainPack, mainPack);
+    Promise.all([initialized, core])
       .then(prepareTitle)
       .catch(failed);
   }
@@ -271,6 +281,7 @@
   global.MagicStoreBoot = {
     start,
     firstFrame: () => signalFirstFrame?.(),
+    startupFailed: (message) => signalStartupFailure?.(new Error(message)),
     initializationProgress: (fraction) => showInitializationProgress?.(fraction),
     installSaveLifecycle,
     synchronizeSave,

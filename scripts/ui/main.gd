@@ -43,11 +43,12 @@ var energy_bar: ProgressBar
 var energy_label: Label
 var energy_group: VBoxContainer
 var status_strip: Control
+var _chrome_layout_queued := false
 var shell_header: PanelContainer
 var presentation_audio: Node
 var cancel_button: Button
 var _closing := false
-const TitleControl = preload("res://scripts/ui/title_control.gd")
+const TITLE_CONTROL_PATH := "res://scripts/ui/title_control.gd"
 const TitleConfig = preload("res://scripts/ui/title_config.gd")
 var _web_packs: Node
 var _front_prefetch_offered := false
@@ -76,7 +77,7 @@ var _title_cues: Dictionary = {}
 var title_entry_cue_count := 0
 var save_create_button: Button
 
-const FRONT := preload("res://scenes/shop_front.tscn")
+const FRONT_PATH := "res://scenes/shop_front.tscn"
 const CONSULTATION_PATH := "res://scenes/consultation.tscn"
 const WORKBENCH_PATH := "res://scripts/divination/workbench.gd"
 const PEOPLE_PANEL_PATH := "res://scenes/people/people_panel.tscn"
@@ -215,7 +216,7 @@ func _ready() -> void:
 		presentation_audio.name = "ShopAudio"
 		add_child(presentation_audio)
 	if OS.has_feature("web_size_preview") and _web_packs != null:
-		var probe := preload("res://scripts/ui/web_preview_probe.gd").new()
+		var probe: Node = load("res://scripts/ui/web_preview_probe.gd").new()
 		probe.host = self
 		probe.audio = presentation_audio
 		probe.packs = _web_packs
@@ -542,6 +543,8 @@ func _on_web_pack_changed(id: String) -> void:
 		if id == "music":
 			_refresh_music.call_deferred()
 		elif id in ["world", "oracle"]:
+			if id == "world":
+				preload("res://scripts/ui/font_policy.gd").attach_web_full()
 			_refresh.call_deferred()
 
 func show_screen(which: String, silent_motion: bool = false) -> void:
@@ -569,7 +572,7 @@ func show_screen(which: String, silent_motion: bool = false) -> void:
 		screen = _page_cache[which]
 	else:
 		match which:
-			"front": screen = FRONT.instantiate()
+			"front": screen = load(FRONT_PATH).instantiate()
 			"consultation": screen = load(CONSULTATION_PATH).instantiate()
 			_: screen = load("res://scenes/shop/%s.tscn" % which).instantiate()
 		screen.set("host", self)
@@ -787,7 +790,7 @@ func _build_title() -> void:
 	if TitleConfig.load_config(title_config_path).is_empty():
 		_build_title_unavailable()
 		return
-	title_control = TitleControl.new()
+	title_control = load(TITLE_CONTROL_PATH).new()
 	title_control.name = "TitleControl"
 	title_control.host = self
 	title_control.config_path = title_config_path
@@ -1999,6 +2002,8 @@ func _prepare_presentation_chrome() -> void:
 	_queue_presentation_chrome()
 
 func _queue_presentation_chrome() -> void:
+	if _chrome_layout_queued: return
+	_chrome_layout_queued = true
 	_layout_presentation_chrome.call_deferred()
 
 func _sync_case_dock() -> void:
@@ -2025,6 +2030,7 @@ func _header_box(metrics: Dictionary, height: float) -> Rect2:
 	return Rect2(0.0,0.0,width,height)
 
 func _layout_presentation_chrome() -> void:
+	_chrome_layout_queued = false
 	if _closing or not is_instance_valid(shell_header) or not is_instance_valid(shell_dock): return
 	var metrics := presentation_metrics()
 	if not ViewportMetrics.valid(metrics): return

@@ -57,6 +57,7 @@ var _journal_world_ready := false
 var _queue_avatars: Array[Portrait] = []
 var defer_opening_refresh := false
 var _notification_signature := ""
+var _primary_layout_pending := false
 
 func _ready() -> void:
 	arrival_copy = ArrivalUI.load_config()
@@ -176,10 +177,12 @@ func _ready() -> void:
 	stage.add_child(counter_book)
 	stage.place(counter_book,journal.layout.ledger_rect)
 	stage.hotspot("ledger",func(): drawer.set_expanded(true))
-	resized.connect(_layout_primary)
+	resized.connect(_queue_primary_layout)
+	primary_paper.minimum_size_changed.connect(_queue_primary_layout)
 	for chrome: Control in [host.shell_header,host.shell_dock]:
-		chrome.item_rect_changed.connect(_layout_primary,CONNECT_DEFERRED)
+		chrome.item_rect_changed.connect(_queue_primary_layout)
 	refresh()
+	_queue_primary_layout()
 
 func _build_daily_journal(column: VBoxContainer) -> void:
 	daily_fonts = preload("res://scripts/ui/shell_config.gd").load_config().layout
@@ -217,7 +220,7 @@ func _add_hotspot(parent: Control, key: String) -> Button:
 		elif target == "people":
 			host.open_people()
 		else:
-			host.show_screen(target),can_show,bottom_limit)
+			host.show_screen(target),can_show,bottom_limit,not host.web_ui_enabled)
 
 func _letter_label_bottom(label_bottom: float) -> float:
 	var dock_top: float = host.shell_dock.get_global_rect().position.y-scene_visual.get_global_rect().position.y
@@ -262,12 +265,12 @@ func refresh() -> void:
 		_refresh_daily_journal(daily,active)
 		_refresh_journal(daily)
 		for label: Node in find_children("*","Label",true,false): label.language = "zh_CN"
-		_layout_primary()
+		_queue_primary_layout()
 		return
 	primary_paper.visible = not drawer.expanded
 	primary_paper.text = begin_button.text
 	primary_paper.disabled = begin_button.disabled
-	_layout_primary()
+	_queue_primary_layout()
 	legacy_title.show()
 	legacy_note.show()
 	guest_profile.show()
@@ -513,7 +516,14 @@ func _draw_queue_silhouette(silhouette: Control) -> void:
 	var bounds := Rect2(origin+Vector2(shoulders[0],shoulders[1])*extent,Vector2(shoulders[2],shoulders[3])*extent)
 	silhouette.draw_style_box(coat,bounds)
 
+func _queue_primary_layout() -> void:
+	if _primary_layout_pending or not is_inside_tree(): return
+	_primary_layout_pending = true
+	_layout_primary.call_deferred()
+
 func _layout_primary() -> void:
+	_primary_layout_pending = false
+	if not is_inside_tree() or is_queued_for_deletion(): return
 	if not is_instance_valid(primary_paper): return
 	var metrics := Metrics.measure(self)
 	if not Metrics.valid(metrics): return

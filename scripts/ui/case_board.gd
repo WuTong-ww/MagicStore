@@ -79,6 +79,9 @@ var _evidence_signature := ""
 var _slot_signatures: Dictionary = {}
 
 var staged_startup := false
+var _layout_pending := false
+var _table_layout_pending := false
+var _layout_units_revision := -1
 
 
 func _ready() -> void:
@@ -226,7 +229,7 @@ func prepare() -> void:
 	flow.name = "CaseFlow"
 	flow.board = self
 	add_child(flow)
-	resized.connect(_layout)
+	resized.connect(_on_client_resized)
 	get_tree().root.size_changed.connect(_on_client_resized)
 	if is_instance_valid(host):
 		for property: String in ["shell_header","shell_dock"]:
@@ -380,20 +383,29 @@ func _build_card(index: int) -> void:
 	Materials.apply_tarot_card(button,art,"case_card_"+str(index))
 
 func _layout() -> void:
+	_layout_pending = false
 	if not is_inside_tree() or is_queued_for_deletion() or canvas == null or config.is_empty():
 		return
-	Units.ensure_tree(self)
+	var revision := int(ViewportMetrics.measure(self).get("revision",-1))
+	if _layout_units_revision != revision:
+		_layout_units_revision = revision
+		Units.ensure_tree(self)
 	canvas.position = Vector2.ZERO
 	canvas.size = size
 	_refresh_material_name()
 	_layout_short_drawer()
 	_queue_table_layout()
-	if is_instance_valid(flow): flow.layout()
 
 func _queue_table_layout() -> void:
-	if not staged_startup: _layout_cards_on_table.call_deferred()
+	if staged_startup: return
+	if is_instance_valid(flow):
+		flow.queue_layout()
+	elif not _table_layout_pending:
+		_table_layout_pending = true
+		_layout_cards_on_table.call_deferred()
 
 func _layout_cards_on_table() -> void:
+	_table_layout_pending = false
 	if not is_inside_tree() or not is_instance_valid(cards_row): return
 	if is_instance_valid(flow):
 		flow.layout()
@@ -1113,6 +1125,8 @@ func consume_drawer_event(event: InputEventMouseButton) -> bool:
 	return true
 
 func _on_client_resized() -> void:
+	if _layout_pending: return
+	_layout_pending = true
 	_layout.call_deferred()
 
 func _layout_legacy_paper(metrics: Dictionary) -> void:
@@ -1245,7 +1259,8 @@ func _refresh_material_name() -> void:
 		var bottom := nameplate.position.y+nameplate.size.y+padding
 		for child: Node in parent.get_children():
 			if child is MarginContainer: Units.constant(child,"margin_top",bottom/Units.local(self,1.0))
-	_layout_material_speech.call_deferred()
+	if is_instance_valid(flow): flow.queue_layout()
+	else: _layout_material_speech.call_deferred()
 
 func _layout_material_speech() -> void:
 	if not is_inside_tree() or not is_instance_valid(speech_panel) or Materials.load_config().is_empty(): return

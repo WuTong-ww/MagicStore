@@ -156,22 +156,23 @@ static func capture(node: Node, include_rect: bool = false) -> void:
 static func ensure_tree(root: Node) -> bool:
 	if not is_instance_valid(root): return false
 	var scaled_text: Array[String] = []
-	_ensure_node(root,scaled_text)
+	_ensure_node(root,scaled_text,Metrics.measure(root))
 	root.set_meta("ui_units_scaled_text",scaled_text)
 	return scaled_text.is_empty()
 
 static func ensure_control(node: Control) -> void:
-	_apply_node_units(node)
+	_apply_node_units(node,Metrics.measure(node))
 
 
-static func _ensure_node(node: Node, scaled_text: Array[String]) -> void:
-	_apply_node_units(node,scaled_text)
-	for child: Node in node.get_children(): _ensure_node(child,scaled_text)
+static func _ensure_node(node: Node, scaled_text: Array[String], metrics: Dictionary) -> void:
+	# Every Control on the same surface shares the CSS conversion for this pass.
+	var surface := Metrics.measure(node) if node is Window and node.get_instance_id() != metrics.get("surface_window_id",-1) else metrics
+	_apply_node_units(node,surface,scaled_text)
+	for child: Node in node.get_children(): _ensure_node(child,scaled_text,surface)
 
 
-static func _apply_node_units(node: Node, scaled_text: Variant = null) -> void:
+static func _apply_node_units(node: Node, m: Dictionary, scaled_text: Variant = null) -> void:
 	if node is Control or node is Window:
-		var m := Metrics.measure(node)
 		if Metrics.valid(m):
 			_apply_theme(node,m)
 			_apply_style_overrides(node,m)

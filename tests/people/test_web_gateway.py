@@ -314,6 +314,73 @@ class WebGatewayTests(FixtureTestCase):
                 self.assertEqual(exchange(base + "/" + name + ".br")[0], 404)
                 self.assertEqual(exchange(base + "/" + name + ".gz")[0], 404)
 
+    def test_stable_static_paths_revalidate_and_return_updated_content(self):
+        (self.web / "build-info.json").write_text("{}", encoding="utf-8")
+        (self.web / "index.js").write_bytes(b"application")
+        base = self.start_app()
+        for name in ("", "index.html", "index.js", "index.wasm", "build-info.json"):
+            with self.subTest(asset=name):
+                code, headers, _ = exchange(base + "/" + name)
+                self.assertEqual(code, 200)
+                self.assertEqual(headers.get("Cache-Control"), "no-cache")
+                tag = headers.get("ETag")
+                self.assertIsNotNone(tag)
+                for method in ("GET", "HEAD"):
+                    code, headers, body = exchange(base + "/" + name,
+                                                   headers={"If-None-Match": tag}, method=method)
+                    self.assertEqual((code, body), (304, b""))
+                    self.assertEqual(headers.get("Cache-Control"), "no-cache")
+                    self.assertEqual(headers.get("ETag"), tag)
+
+        _, headers, old_body = exchange(base + "/index.html")
+        self.assertIsNotNone(headers.get("ETag"))
+        path = self.web / "index.html"
+        before = path.stat()
+        current_body = old_body.replace(b"game", b"play")
+        path.write_bytes(current_body)
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
+        code, current_headers, body = exchange(base + "/index.html", headers={"If-None-Match": headers["ETag"]})
+        self.assertEqual((code, body), (200, current_body))
+        self.assertNotEqual(current_headers.get("ETag"), headers["ETag"])
+
+    def test_content_addressed_assets_cache_immutable_and_validate_by_encoding(self):
+        wasm = "index-0123456789abcdef1234.wasm"
+        assets = (wasm, *(f"{pack}-0123456789abcdef1234.pck" for pack in ("core", "world", "oracle", "music")),
+                  f"opening-music-{'a' * 64}.bin")
+        for name in assets:
+            (self.web / name).write_bytes(b"payload")
+        (self.web / (wasm + ".br")).write_bytes(b"brotli wire")
+        (self.web / (wasm + ".gz")).write_bytes(b"gzip wire")
+        base = self.start_app()
+        immutable = "public, max-age=31536000, immutable"
+        for name in assets:
+            with self.subTest(asset=name):
+                code, headers, _ = exchange(base + "/" + name, method="HEAD")
+                self.assertEqual(code, 200)
+                self.assertEqual(headers.get("Cache-Control"), immutable)
+                self.assertIsNotNone(headers.get("ETag"))
+
+        tags = {}
+        for encoding in ("identity", "br", "gzip"):
+            request = {"Accept-Encoding": encoding}
+            code, headers, _ = exchange(base + "/" + wasm, headers=request)
+            self.assertEqual(code, 200)
+            tag = headers.get("ETag")
+            self.assertIsNotNone(tag)
+            tags[encoding] = tag
+            request["If-None-Match"] = '"unrelated,tag", ' + tag.removeprefix("W/")
+            code, headers, body = exchange(base + "/" + wasm, headers=request)
+            self.assertEqual((code, body), (304, b""))
+            self.assertEqual(headers.get("Cache-Control"), immutable)
+            self.assertEqual(headers.get("ETag"), tag)
+            self.assertEqual(headers.get("Vary"), "Accept-Encoding")
+        self.assertEqual(len(set(tags.values())), 3)
+        code, headers, body = exchange(base + "/" + wasm, headers={
+            "Accept-Encoding": "gzip", "If-None-Match": tags["br"],
+        })
+        self.assertEqual((code, body, headers.get("ETag")), (200, b"gzip wire", tags["gzip"]))
+        self.assertEqual(exchange(base + "/" + wasm, headers={"If-None-Match": "*"})[0], 304)
+
     def test_precompressed_static_asset_falls_back_when_a_sidecar_is_missing(self):
         (self.web / "index.wasm.gz").write_bytes(b"gzip wire")
         base = self.start_app()

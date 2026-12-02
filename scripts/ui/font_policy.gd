@@ -1,7 +1,9 @@
 extends RefCounted
-## Explicit local ASCII face followed by the existing full Chinese face.
+## Explicit local ASCII face followed by Chinese coverage.
 const PATH := "res://data/ui/font_policy.json"
-static var _composite: Font
+const WEB_FULL := "res://assets/fonts/LXGWWenKai-WebFull.ttf"
+static var _composite: FontVariation
+static var _web_full: FontFile
 
 static func _keys(value: Variant, keys: Array) -> bool:
 	return value is Dictionary and value.size() == keys.size() and keys.all(func(key: String) -> bool: return value.has(key))
@@ -43,4 +45,15 @@ static func composite() -> Font:
 	mixed.base_font = numeric
 	mixed.fallbacks = [regular]
 	_composite = mixed
+	attach_web_full()
 	return _composite
+
+static func attach_web_full() -> void:
+	if _composite == null or _web_full != null or not ResourceLoader.exists(WEB_FULL):
+		return
+	_web_full = load(WEB_FULL) as FontFile
+	if _web_full != null:
+		_web_full.allow_system_fallback = false
+		var faces := _composite.fallbacks
+		faces.append(_web_full)
+		_composite.fallbacks = faces

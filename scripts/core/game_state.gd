@@ -10,7 +10,7 @@ signal presentation_events_committed(events: Array)
 
 const PublicWeb = preload("res://scripts/core/public_web.gd")
 const ModelScopeGameplay = preload("res://scripts/core/modelscope_gameplay.gd")
-const ModelScopeProvider = preload("res://scripts/providers/modelscope_dialogue_provider.gd")
+const MODELSCOPE_PROVIDER_PATH := "res://scripts/providers/modelscope_dialogue_provider.gd"
 const ContentLoader = preload("res://scripts/core/content_loader.gd")
 const MockProvider = preload("res://scripts/providers/mock_dialogue_provider.gd")
 const DivinationCatalog = preload("res://scripts/divination/catalog.gd")
@@ -27,10 +27,10 @@ const FaceDetails = preload("res://scripts/people/face_details.gd")
 const BirthIdentity = preload("res://scripts/people/birth_identity.gd")
 const BirthIdentityCopy = preload("res://scripts/people/birth_identity_copy.gd")
 const Memory = preload("res://scripts/people/memory.gd")
-const HttpProvider = preload("res://scripts/providers/http_dialogue_provider.gd")
+const HTTP_PROVIDER_PATH := "res://scripts/providers/http_dialogue_provider.gd"
 const ApiEndpoint = preload("res://scripts/providers/api_endpoint.gd")
 const DialoguePolicy = preload("res://scripts/providers/dialogue_policy.gd")
-const PersonProvider = preload("res://scripts/providers/http_person_provider.gd")
+const PERSON_PROVIDER_PATH := "res://scripts/providers/http_person_provider.gd"
 const GeneratedPerson = preload("res://scripts/people/generated_person.gd")
 const GeneratedCases = preload("res://scripts/divination/generated_cases.gd")
 const Appearance = preload("res://scripts/people/appearance.gd")
@@ -94,8 +94,12 @@ var _generation_role_hints: Array = ["小剧场道具师","自行车修理师","
 
 func _ready() -> void:
 	# Keep authored configuration validation out of the synchronous Web engine entry.
-	if OS.has_feature("web"): await get_tree().process_frame
-	_initialize_content()
+	var web := OS.has_feature("web")
+	if web:
+		await get_tree().process_frame
+		JavaScriptBridge.eval("performance.mark('magicstore:content-start')",true)
+	await _initialize_content(web)
+	if web: JavaScriptBridge.eval("performance.mark('magicstore:content-end')",true)
 	_startup_complete = true
 	startup_completed.emit()
 
@@ -104,7 +108,7 @@ func wait_for_startup() -> void:
 	if not _startup_complete: await startup_completed
 
 
-func _initialize_content() -> void:
+func _initialize_content(staged: bool) -> void:
 	var loaded: Dictionary = ContentLoader.load_content()
 	if not loaded.success:
 		content_error = loaded.message
@@ -125,6 +129,7 @@ func _initialize_content() -> void:
 	if int(daily_loop_config.daily_energy) > int(content.rules.max_energy):
 		content_error = daily_loop_config.copy.invalid_config
 		return
+	if staged: await get_tree().process_frame
 	var catalog := DivinationCatalog.load_data(content)
 	if catalog.is_empty() or CaseSchema.load_rules().is_empty() or CaseSchema.load_all(catalog).is_empty():
 		content_error = str(_case_copy.get("invalid",_content_failure_message()))
@@ -138,6 +143,7 @@ func _initialize_content() -> void:
 	if not _case_runtime.get("success",false) or _case_copy.is_empty() or CaseTransport.load_config().is_empty():
 		content_error = "问卜案例配置无效。"
 		return
+	if staged: await get_tree().process_frame
 	_divination = DivinationSession.new(catalog, content)
 	dialogue_provider = MockProvider.new()
 	dialogue_provider.configure(catalog.topics + content.topics)
@@ -164,13 +170,13 @@ func _initialize_content() -> void:
 	if not OS.get_environment("MAGIC_GATEWAY_URL").is_empty():
 		_gateway_url = OS.get_environment("MAGIC_GATEWAY_URL")
 		_gateway_token = OS.get_environment("MAGIC_GATEWAY_TOKEN")
-		dialogue_provider = HttpProvider.new()
+		dialogue_provider = load(HTTP_PROVIDER_PATH).new()
 		dialogue_provider.configure(self, catalog.topics + content.topics)
 	_reset_people_generator()
 	_reset_case_generator()
 	_modelscope_config = ModelScopeGameplay.load_config()
 	if PublicWeb.modelscope_ai_enabled() and not _modelscope_config.is_empty():
-		_modelscope_dialogue = ModelScopeProvider.new()
+		_modelscope_dialogue = load(MODELSCOPE_PROVIDER_PATH).new()
 		_modelscope_dialogue.configure(self)
 		_modelscope_dialogue.availability_changed.connect(func(_available: bool) -> void: modelscope_availability_changed.emit())
 		_modelscope_dialogue.status_changed.connect(func() -> void: modelscope_status_changed.emit(modelscope_settings_status()))
@@ -577,7 +583,7 @@ func configure_network(url: String, token: String) -> void:
 		dialogue_provider = MockProvider.new()
 		dialogue_provider.configure(_divination.data.topics + content.topics)
 	else:
-		dialogue_provider = HttpProvider.new()
+		dialogue_provider = load(HTTP_PROVIDER_PATH).new()
 		dialogue_provider.configure(self, _divination.data.topics + content.topics, url, token)
 	_reset_people_generator()
 	_reset_case_generator()
@@ -613,7 +619,7 @@ func configure_api(url: String, model: String, api_key: String) -> Dictionary:
 	else:
 		_gateway_url = ""
 		_gateway_token = ""
-		dialogue_provider = HttpProvider.new()
+		dialogue_provider = load(HTTP_PROVIDER_PATH).new()
 		dialogue_provider.configure_api(self,_divination.data.topics + content.topics,url,model,_api_key)
 		_reset_people_generator()
 		_reset_case_generator()
@@ -647,7 +653,7 @@ func _reset_people_generator() -> void:
 		return
 	if _api_url.is_empty() and _gateway_url.is_empty():
 		return
-	people_generator = PersonProvider.new()
+	people_generator = load(PERSON_PROVIDER_PATH).new()
 	if not _api_url.is_empty():
 		people_generator.configure(self,_api_url,_api_model,_api_key,_generation_concurrency)
 	else:

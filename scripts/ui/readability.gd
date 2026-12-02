@@ -37,7 +37,7 @@ func _exit_tree() -> void:
 
 func register(node: Node) -> void:
 	if not node is Button or not is_instance_valid(host) or host.is_queued_for_deletion() or not host.is_ancestor_of(node): return
-	if not config.is_empty(): Units.font_floor(node,float(config.button_font))
+	if not config.is_empty(): node.set_meta(Units.FONT_FLOOR,float(config.button_font))
 	var id := node.get_instance_id()
 	_buttons[id] = true
 	var changed := queue_fit.bind(id)
@@ -77,11 +77,11 @@ func fit(button: Button) -> void:
 	Units.font_floor(button,float(config.button_font))
 	button.clip_text = false
 	button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	var horizontal := Units.local(button,float(config.horizontal_padding))
+	var vertical := Units.local(button,float(config.vertical_padding))
 	for state: String in ["normal","hover","pressed","disabled"]:
 		var padding_style := button.get_theme_stylebox(state)
 		if padding_style != null:
-			var horizontal := Units.local(button,float(config.horizontal_padding))
-			var vertical := Units.local(button,float(config.vertical_padding))
 			if padding_style.content_margin_left < horizontal: padding_style.content_margin_left = horizontal
 			if padding_style.content_margin_right < horizontal: padding_style.content_margin_right = horizontal
 			if padding_style.content_margin_top < vertical: padding_style.content_margin_top = vertical
@@ -103,17 +103,18 @@ func fit(button: Button) -> void:
 		# Image buttons keep the current height supplied by their responsive layout.
 		button.custom_minimum_size.y = maxf(button.custom_minimum_size.y,float(config.button_height)/physical.y)
 		return
-	button.custom_minimum_size.y = maxf(original.y,float(config.button_height)/physical.y)
-	if button.get_meta("r4_chrome",false): return
-	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var style := button.get_theme_stylebox("normal")
-	var padding := style.get_minimum_size() if style != null else Vector2(config.horizontal_padding*2,config.vertical_padding*2)
-	var icon_width := float(button.icon.get_width())+float(config.horizontal_padding) if button.icon != null else 0.0
-	var natural_width := button.get_theme_font("font").get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
-	var minimum_width: float = minf(natural_width,float(font_size)*float(config.wrap_characters))+padding.x+icon_width
-	button.custom_minimum_size.x = maxf(original.x,minimum_width)
-	var width := button.size.x-padding.x
-	if width < float(font_size): return
-	if button.icon != null: width = maxf(1,width-button.icon.get_width()-float(config.horizontal_padding))
-	var text_size := button.get_theme_font("font").get_multiline_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,width,font_size)
-	button.custom_minimum_size.y = maxf(maxf(original.y,float(config.button_height)/physical.y),text_size.y+padding.y)
+	var minimum := Vector2(button.custom_minimum_size.x,maxf(original.y,float(config.button_height)/physical.y))
+	if not button.get_meta("r4_chrome",false):
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var style := button.get_theme_stylebox("normal")
+		var padding := style.get_minimum_size() if style != null else Vector2(config.horizontal_padding*2,config.vertical_padding*2)
+		var icon_width := float(button.icon.get_width())+float(config.horizontal_padding) if button.icon != null else 0.0
+		var font := button.get_theme_font("font")
+		var natural_width := font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+		var minimum_width := minf(natural_width,float(font_size)*float(config.wrap_characters))+padding.x+icon_width
+		minimum.x = maxf(original.x,minimum_width)
+		var width := button.size.x-padding.x
+		if width >= float(font_size):
+			var text_size := font.get_multiline_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,maxf(1,width-icon_width),font_size)
+			minimum.y = maxf(minimum.y,text_size.y+padding.y)
+	if button.custom_minimum_size != minimum: button.custom_minimum_size = minimum

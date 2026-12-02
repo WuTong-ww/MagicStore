@@ -19,16 +19,33 @@
     #canvas { position:relative; z-index:0; display:block; width:100%; height:100%; outline:none; touch-action:none; }
     #loading { position:absolute; inset:0; z-index:1; background:$R4_BACKGROUND_COLOR; color:$R4_TEXT_COLOR; font:$R4_FONT_PXpx/1.7 MidnightLoading,serif; }
     #loading-cover { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:$R4_OBJECT_POSITION; }
-    #paper { position:absolute; left:50%; bottom:$R4_BOTTOM_VHcqh; transform:translateX(-50%); width:min($R4_PANEL_WIDTH_PXpx,calc(100% - $R4_EDGE_PXpx - $R4_EDGE_PXpx)); max-height:calc(100% - $R4_EDGE_PXpx - $R4_EDGE_PXpx); overflow:auto; padding:$R4_EDGE_PXpx; background:color-mix(in srgb,$R4_BACKGROUND_COLOR $R4_PAPER_OPACITY_PERCENT%,transparent); text-shadow:0 1px 3px $R4_BACKGROUND_COLOR,0 0 6px $R4_BACKGROUND_COLOR; }
+    #paper { position:absolute; left:50%; bottom:$R4_BOTTOM_VHcqh; transform:translateX(-50%); width:min($R4_PANEL_WIDTH_PXpx,calc(100% - $R4_EDGE_PXpx - $R4_EDGE_PXpx)); max-height:calc(100% - $R4_EDGE_PXpx - $R4_EDGE_PXpx); overflow:auto; display:flex; flex-direction:column; padding:$R4_EDGE_PXpx; background:color-mix(in srgb,$R4_BACKGROUND_COLOR $R4_PAPER_OPACITY_PERCENT%,transparent); text-shadow:0 1px 3px $R4_BACKGROUND_COLOR,0 0 6px $R4_BACKGROUND_COLOR; }
+    #paper > :not(#loading-notes) { flex:none; }
+    #paper > button { align-self:flex-start; }
     @container (orientation:landscape) {
       #paper { left:auto; right:$R4_EDGE_PXpx; bottom:$R4_EDGE_PXpx; transform:none; width:min($R4_PANEL_WIDTH_PXpx,calc(50% - $R4_EDGE_PXpx)); }
     }
     @container (max-height:$R4_SHORT_HEIGHT_PXpx) {
-      #loading { font-size:clamp(16px,3.6cqh,$R4_FONT_PXpx); line-height:1.5; }
-      #paper { bottom:$R4_EDGE_PXpx; padding:clamp(12px,3.5cqh,$R4_EDGE_PXpx); }
+      #loading { font-size:clamp(15px,3cqh,$R4_FONT_PXpx); line-height:1.4; }
+      #paper { bottom:$R4_EDGE_PXpx; padding:clamp(10px,2.7cqh,$R4_EDGE_PXpx); }
+      #paper p,#loading-notes h1 { margin-bottom:4px; }
+      #paper > button { min-height:44px; }
     }
     p,h1 { margin:0 0 8px; }
     h1 { font-size:1.12em; }
+    #loading-notes { display:flex; flex-direction:column; min-height:0; margin-bottom:8px; cursor:pointer; }
+    #loading-notes h1,#next-note { flex:none; }
+    #note-pages { display:grid; min-height:0; overflow:auto; scrollbar-width:thin; font-size:.86em; line-height:1.42; }
+    .note-page { grid-area:1 / 1; min-width:0; visibility:hidden; overflow-wrap:anywhere; }
+    .note-page.is-current { visibility:visible; animation:note-fade-in $R4_NOTE_FADE_MSms ease-out; }
+    .note-page h2 { font-size:1.08em; margin:0 0 .4em; }
+    .note-page p { margin:0 0 .4em; }
+    #next-note { display:flex; justify-content:space-between; margin-top:.3em;
+      padding:0; font-size:.78em; color:inherit; background:transparent; text-shadow:inherit; }
+    #next-note:hover #note-next-label { text-decoration:underline; text-underline-offset:.18em; }
+    #next-note:focus-visible { outline-offset:2px; }
+    @keyframes note-fade-in { from { opacity:0; } to { opacity:1; } }
+    @media (prefers-reduced-motion:reduce) { .note-page.is-current { animation:none; } }
     #storage,#progress-text { font-size:.8em; }
     button:disabled { opacity:.48; cursor:default; }
     progress { display:block; width:100%; height:$R4_PROGRESS_HEIGHT_PXpx; appearance:none; border:0; background:$R4_TRACK_COLOR; color:$R4_FILL_COLOR; }
@@ -73,8 +90,15 @@
     <section id="loading" data-fade-ms="$R4_DOOR_FADE_MS" aria-live="polite" aria-label="$R3_TITLE">
       <img id="loading-cover" src="loading-small.webp" data-full="loading_1920x1080.webp" fetchpriority="high" alt="">
       <div id="paper">
-        <h1>$R3_NOTE_TITLE</h1>
-        <p>$R3_NOTE</p>
+        <div id="loading-notes" data-delay-ms="$R4_NOTE_PAGE_DELAY_MS" aria-live="off">
+          <h1>$R3_NOTE_TITLE</h1>
+          <div id="note-pages">
+          $R3_NOTE_PAGES
+          </div>
+          <button id="next-note" type="button" aria-describedby="note-page-number">
+            <span id="note-page-number"></span><span id="note-next-label">$R4_NOTE_NEXT_LABEL</span>
+          </button>
+        </div>
         <p id="status">$R3_LOADING</p>
         <div id="progress-strip">
           <progress id="progress" aria-label="$R3_PROGRESS"></progress>
@@ -98,6 +122,46 @@
     </div>
     <p id="rotation-hint" class="fullscreen-paper" role="status" hidden>$R3_FULLSCREEN_ROTATION_HINT</p>
   </div>
+  <script id="loading-notes-script">
+    (() => {
+      const notes = document.getElementById("loading-notes");
+      const stack = document.getElementById("note-pages");
+      const pages = stack.querySelectorAll("[data-note-page]");
+      const next = document.getElementById("next-note");
+      const position = document.getElementById("note-page-number");
+      const delay = Number(notes.dataset.delayMs);
+      let index = 0;
+      let timer;
+
+      function updatePageNumber() {
+        position.textContent = (index + 1) + " / " + pages.length;
+      }
+
+      function schedule() {
+        clearTimeout(timer);
+        // Keyboard readers can keep the current page visible by keeping the button focused.
+        if (!next.matches(":focus-visible")) timer = setTimeout(advance, delay);
+      }
+
+      function advance() {
+        if (!notes.isConnected) return;
+        pages[index].classList.remove("is-current");
+        pages[index].setAttribute("aria-hidden", "true");
+        index = (index + 1) % pages.length;
+        pages[index].classList.add("is-current");
+        pages[index].removeAttribute("aria-hidden");
+        stack.scrollTop = 0;
+        updatePageNumber();
+        schedule();
+      }
+
+      notes.addEventListener("click", advance);
+      next.addEventListener("focus", schedule);
+      next.addEventListener("blur", schedule);
+      updatePageNumber();
+      schedule();
+    })();
+  </script>
   <script src="fullscreen.js"></script>
   <script src="wheel-focus.js"></script>
   <script src="$GODOT_URL"></script>

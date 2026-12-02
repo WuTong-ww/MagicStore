@@ -11,7 +11,10 @@ from pck_audit import directory
 HEADER = struct.Struct("<6IQQ64x")
 ENTRY = struct.Struct("<QQ16sI")
 PACK_ORDER = ("core", "world", "oracle", "music")
-WORLD_SCENE = re.compile(r"^(?:scenes/shop/|assets/generated_scenes/(?:runtime/)?(?:v3_final/S0[14567]/|v2/))")
+DEFERRED_MATERIALS = frozenset({
+    "paper_blue.png", "paper_lilac.png", "tag_blue.png", "tag_lilac.png",
+})
+WORLD_SCENE = re.compile(r"^(?:scenes/shop/|assets/generated_scenes/(?:runtime/)?(?:v3_final/S0[134567]/|v2/))")
 
 
 def _json(root, path):
@@ -28,13 +31,16 @@ def _first_case(root):
 
 def _core_sources(root):
     first_case = _first_case(root)
-    deck = _json(root, "data/oracle/card_art.json")["tarot"]
     npc_id = first_case["outcomes"]["subject_id"]
     people = _json(root, "data/people/appearance_parts.json")
     npc = _json(root, "data/story/npcs.json")["npcs"][npc_id]
-    paths = {deck[card["deck_id"]] for card in first_case["cards"] if card["deck_id"] in deck}
+    visuals = _json(root, "data/shop/visuals.json")
+    first_room = visuals["scenes"][visuals["scene_pages"]["consultation"]]
+    # The first fixed arrival can be received before the optional world pack.
+    # Keep its initial room background and neutral waiting portrait available.
+    paths = {first_room["day"]}
     for preset in (npc_id, "portrait_lin"):
-        paths.update(people["presets"].get(preset, {}).get("paths", {}).values())
+        paths.add(people["presets"].get(preset, {}).get("paths", {}).get("neutral", ""))
     for layer, part_id in npc["appearance"]["parts"].items():
         part = next(row for row in people["parts"][layer] if row["id"] == part_id)
         paths.add(part.get("path", ""))
@@ -63,6 +69,10 @@ def _group_for(source, core):
         return "oracle"
     if source.startswith("assets/audio/music/"):
         return "music"
+    if source == "assets/fonts/LXGWWenKai-WebFull.ttf":
+        return "world"
+    if source.startswith("assets/ui/material_v3/") and Path(source).name in DEFERRED_MATERIALS:
+        return "world"
     if WORLD_SCENE.match(source) or source.startswith(("assets/portraits/", "assets/items/", "assets/past_lives/")):
         return "world"
     return "core"
