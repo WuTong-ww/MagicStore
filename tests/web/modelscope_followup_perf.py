@@ -13,6 +13,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests/people")]
 from test_web_gateway import WebGatewayTests, gameplay_body
+from server.ai import web_followup, web_gameplay
 
 
 def request(case_id, text):
@@ -27,7 +28,7 @@ def post(base, body, index):
     start = time.perf_counter()
     with urllib.request.urlopen(req, timeout=8) as response:
         result = json.load(response)
-        assert response.status == 200 and result["error_code"] == ""
+        assert response.status == 200 and result["error_code"] in ("", "FOLLOWUP_RETRY")
     return result, (time.perf_counter() - start) * 1000
 
 
@@ -79,6 +80,37 @@ def authored(test, cases):
     return {"cases": totals, "legacy_cross_check": historical, "fast_latency": metrics(elapsed)}
 
 
+def spoken_cases(test, cases):
+    corpus = json.loads((ROOT / "tests/web/modelscope_followup_spoken.json").read_text(encoding="utf-8"))
+    assert set(corpus) == set(cases)
+    _, registered, _ = web_gameplay.load_catalogs()
+    _, policy, _ = web_followup.load_catalogs(registered)
+    counts, crossed = {}, 0
+    base = test.start_app()
+    calls = len(test.calls)
+    index = 1000
+    for authored_case, questions in corpus.items():
+        assert isinstance(questions, list) and len(questions) == len(set(questions)) == 15
+        assert all(isinstance(question, str) and 0 < len(question) <= 80 for question in questions)
+        counts[authored_case] = 0
+        for question in questions:
+            index += 1
+            body = request(authored_case, question)
+            direct = web_followup.fast_reply(body, question, cases[authored_case], policy)
+            if direct and direct["intent"] == "reveal_clue":
+                real, _ = post(base, body, index)
+                assert classify(real, cases[authored_case]) == "clue" and not real["error_code"]
+                counts[authored_case] += 1
+            for other, row in cases.items():
+                if other != authored_case:
+                    crossed += 1
+                    wrong = web_followup.fast_reply(request(other, question), question, row, policy)
+                    assert not wrong or not wrong["clue_ids"], (authored_case, other, question)
+    assert all(count >= 14 for count in counts.values()), counts
+    assert len(test.calls) == calls
+    return {"matched": counts, "per_case": 15, "cross_pairs": crossed, "cross_leaks": 0}
+
+
 def typical_request(case_id, question):
     case = json.loads((ROOT / "data/cases" / (case_id + ".json")).read_text(encoding="utf-8"))
     body = request(case_id, question)
@@ -119,8 +151,10 @@ def model(test, case, label, delay, deny_thinking=False, non_json=False, http_st
         while (sum("followup_upstream" in line for line in logs.output) < expected_logs
                and time.monotonic() < log_deadline):
             time.sleep(0.01)
-    expected = case["fallback"] if non_json or label in ("timeout", "http_401", "partial_body_stall") else test.reply
-    assert all(row["reply_text"] == expected and row["clue_ids"] == [] for row, _ in results), label
+    fallback = non_json or label in ("timeout", "http_401", "partial_body_stall")
+    expected = case["fallback"] if fallback else test.reply
+    assert all(row["reply_text"] == expected and row["clue_ids"] == []
+               and row["error_code"] == ("FOLLOWUP_RETRY" if fallback else "") for row, _ in results), label
     calls = test.calls[before:]
     assert len(calls) == count * (2 if deny_thinking else 1), (label, len(calls))
     for path, _, body in calls:
@@ -153,6 +187,7 @@ def main():
     test.setUp()
     try:
         report = authored(test, cases)
+        report["spoken"] = spoken_cases(test, cases)
         report["models"] = {label: model(test, cases["fixed_invitation"], label, delay, **options)
                             for label, delay, options in (
                                 ("normal", 2, {}),

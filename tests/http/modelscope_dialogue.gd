@@ -50,6 +50,7 @@ func run() -> void:
 		check(provider._reply_result(0, "", "", "UPSTREAM_TIMEOUT").reason == "UPSTREAM_TIMEOUT", "deadline triggers the timeout fallback")
 	_check_overlapping_letters()
 	_check_cancel_dialogue()
+	_check_followup_retry_transport()
 	_check_availability_boundaries()
 	var settings_script := load("res://scripts/ui/main.gd") as GDScript
 	check(settings_script != null and settings_script.can_instantiate(), "the settings status row script loads")
@@ -74,6 +75,33 @@ func _check_overlapping_letters() -> void:
 
 func _collect_letter(provider: ControlledProvider, text: String, replies: Dictionary) -> void:
 	replies[text] = await provider.request_reply({"dialogue_mode": "letter_polish", "letter_text": text})
+
+func _collect_followup(provider: ControlledProvider, text: String, replies: Dictionary) -> void:
+	replies[text] = await provider.request_reply({"dialogue_mode":"followup","input_text":text})
+
+func _check_followup_retry_transport() -> void:
+	var provider := ControlledProvider.new()
+	provider._set_available(true)
+	var replies := {}
+	_collect_followup(provider,"没有听清",replies)
+	var fallback := {"intent":"clarify","error_code":"FOLLOWUP_RETRY","reply_text":"  能再说一遍吗？  ",
+		"clue_ids":[],"branch_id":"","needs_clarification":true,"mood":"neutral","followup_questions":[]}
+	provider.sent[0].complete.call([200,"online",JSON.stringify(fallback),""])
+	check(replies.get("没有听清",{}).get("reason") == "FOLLOWUP_RETRY" and not replies["没有听清"].get("ok",true),"HTTP 200 retry envelope is a retryable failure")
+	check(replies.get("没有听清",{}).get("fallback_text") == "能再说一遍吗？","the authored fallback is trimmed and available for ephemeral display")
+	check(not provider._reply_result(502,"offline",JSON.stringify(fallback),"",true).has("fallback_text"),"an HTTP error cannot display server prose")
+	check(not provider._reply_result(200,"online",JSON.stringify(fallback),"",false).has("fallback_text"),"retry text does not enter non-followup dialogue")
+	var forged := fallback.duplicate(true)
+	forged.clue_ids = ["should_not_unlock"]
+	check(not provider._reply_result(200,"online",JSON.stringify(forged),"",true).has("fallback_text"),"forged effects prevent fallback text display")
+	_collect_followup(provider,"网络超时",replies)
+	provider.sent[1].complete.call([0,"","","UPSTREAM_TIMEOUT"])
+	check(replies.get("网络超时",{}).get("reason") == "UPSTREAM_TIMEOUT" and provider.is_available(),"followup timeout leaves the next attempt available")
+	_collect_followup(provider,"再问一次",replies)
+	check(provider.sent.size() == 3,"a new followup travels through the transport after timeout")
+	if provider.sent.size() == 3:
+		provider.sent[2].complete.call([200,"online",'{"intent":"clarify","error_code":"","reply_text":"我说的是那本旧笔记。","clue_ids":[]}',""])
+		check(replies.get("再问一次",{}).get("ok",false),"a subsequent effective reply can be approved")
 
 func _collect_availability(provider: ControlledProvider, outcome: Dictionary) -> void:
 	outcome.available = await provider.check_availability()

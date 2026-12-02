@@ -320,10 +320,13 @@ func _modelscope_person(snapshot_state: Dictionary, npc_id: String) -> Dictionar
 	persona["role"] = str(profile.get("role",""))
 	return persona
 
-func _modelscope_ask(body: Dictionary) -> Dictionary:
+func _modelscope_request(body: Dictionary) -> Dictionary:
 	if body.is_empty() or not modelscope_available():
 		return {}
-	return ModelScopeGameplay.approve(await _modelscope_dialogue.request_reply(body),body,int(_modelscope_config.reply_max_chars))
+	return await _modelscope_dialogue.request_reply(body)
+
+func _modelscope_ask(body: Dictionary) -> Dictionary:
+	return ModelScopeGameplay.approve(await _modelscope_request(body),body,int(_modelscope_config.reply_max_chars))
 
 func _modelscope_collect(key: String, body: Dictionary, output: Dictionary) -> void:
 	output[key] = await _modelscope_ask(body)
@@ -350,12 +353,18 @@ func _modelscope_followup_action(action: Dictionary) -> Dictionary:
 	var save_id: String = state.save_id
 	var version: int = state.state_version
 	_provider_pending = true
-	var reply := await _modelscope_ask(body)
+	var envelope := await _modelscope_request(body)
 	_provider_pending = false
 	if not _modelscope_state_matches(save_id,version):
 		return _fail("STALE_VERSION",str(words.followup_unavailable))
+	var reply_limit := int(_modelscope_config.reply_max_chars)
+	var reply := ModelScopeGameplay.approve(envelope,body,reply_limit)
 	if reply.is_empty():
-		return _fail("FOLLOWUP_UNAVAILABLE",str(words.offline))
+		var failure := _fail(ModelScopeProvider.FOLLOWUP_RETRY,str(words.followup_retry))
+		var fallback: Variant = envelope.get("fallback_text")
+		if envelope.get("ok") == false and envelope.get("reason") == ModelScopeProvider.FOLLOWUP_RETRY and fallback is String:
+			failure["followup_fallback"] = fallback.strip_edges().left(reply_limit).strip_edges()
+		return failure
 	var clue_ids: Array = reply.clue_ids
 	var result := {"visit_id":visit.visit_id,"modelscope_followup":true,"reply_text":reply.reply_text,"bonus_clue_id":str(clue_ids.front()) if not clue_ids.is_empty() else ""}
 	return _commit(state.duplicate(true),action,str(words.followup_saved if clue_ids.is_empty() else words.clue_found),result)

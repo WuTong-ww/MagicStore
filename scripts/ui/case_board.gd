@@ -812,9 +812,9 @@ func attach_material(slot_id: String, evidence_id: String) -> void:
 		return
 	await _submit("case_attach_evidence",{"slot_id":slot_id,"evidence_id":evidence_id})
 
-func _submit(action: String, values: Dictionary, command_id: String = "") -> void:
+func _submit(action: String, values: Dictionary, command_id: String = "") -> Dictionary:
 	if _pending or not is_instance_valid(host) or host.busy:
-		return
+		return {}
 	_pending = true
 	_set_busy(true)
 	if is_instance_valid(flow): flow.refresh()
@@ -833,7 +833,7 @@ func _submit(action: String, values: Dictionary, command_id: String = "") -> voi
 	else:
 		result = await host.run_action(action,values) if command_id.is_empty() else await host.run_action(action,values,command_id)
 	if not is_instance_valid(self) or not is_inside_tree():
-		return
+		return result
 	_pending = false
 	if result.get("success",false):
 		_method_open = false
@@ -861,6 +861,7 @@ func _submit(action: String, values: Dictionary, command_id: String = "") -> voi
 	else:
 		refresh()
 		_feedback("cancel",target,false)
+	return result
 
 func _animate_saved_flip(target: Control) -> void:
 	var wind := get_node_or_null("/root/WindField")

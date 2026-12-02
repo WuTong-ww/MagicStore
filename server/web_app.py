@@ -132,9 +132,18 @@ def create_server(address, web_root, *, db_path, settings=None):
             quotas.admit(session)
         except (web_policy.QuotaExceeded, sqlite3.Error):
             return followup_fallback(request)
-        raw = transport.call_followup(messages, followup_policy, deadline)
-        result = web_followup.model_result(raw, request, row, sources, followup_policy)
-        return (200, "OK", result) if result is not None else followup_fallback(request)
+        raw, audit_reason = transport.call_followup(messages, followup_policy, deadline)
+        if raw is not None:
+            result, audit_reason = web_followup.model_result(
+                raw, request, context["input"], followups, sources, followup_policy)
+            if result is not None:
+                if result["intent"] == "reveal_clue":
+                    LOGGER.info("[AI] path=/api/dialogue route=fast source=model clue_id=%s", row["clue_id"])
+                    return 200, "FOLLOWUP_MODEL_MATCH", result
+                return 200, "OK", result
+        if audit_reason:
+            LOGGER.info("[AI] followup_audit case=%s reason=%s", request["case_id"], audit_reason)
+        return followup_fallback(request)
 
     def run_dialogue(request, session, deadline, followup_context):
         if followup_context is not None:

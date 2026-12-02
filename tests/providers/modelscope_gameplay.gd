@@ -13,12 +13,14 @@ class FollowupUiBoard extends Control:
 	var config := {"flow":{"font_size":18}}
 	var _pending := false
 	var sent := {}
+	var result := {}
 
-	func _submit(action: String, values: Dictionary, action_id: String) -> void:
+	func _submit(action: String, values: Dictionary, action_id: String) -> Dictionary:
 		sent = {"action":action,"values":values,"id":action_id}
 		_pending = true
 		await request_completed
 		_pending = false
+		return result
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -107,6 +109,29 @@ func _check_followup_ui() -> void:
 	_check(board.sent.get("id") == "pending-followup" and board._pending,"followup waits for the controlled action boundary")
 	_check(flow._followup_waiting.visible and flow._followup_waiting_text.text == "……","pending follows the configured avatar hint")
 	_check(flow.body.get_node_or_null("CaseFollowupAnswer") == null,"waiting publishes no reply")
+	board.result = {"success":false,"error_code":"FOLLOWUP_RETRY","followup_fallback":"我有点没跟上。"}
+	board.request_completed.emit()
+	var fallback := flow.body.get_node_or_null("CaseFollowupFallback") as Label
+	_check(fallback != null and fallback.visible and fallback.text == "我有点没跟上。","authored retry sentence is shown ephemerally")
+	var retry := flow.body.get_node_or_null("CaseFollowupRetry") as Label
+	_check(retry != null and retry.visible and retry.text == "客人好像没听清，换个说法再问问？","an ineffective reply shows the localized retry prompt beside the input")
+	_check(editor.editable and editor.text == "我想再问一句。" and not send.disabled,"the same followup field and draft survive the failure")
+	for child: Node in flow.body.get_children():
+		flow.body.remove_child(child)
+		child.queue_free()
+	flow._build_ai_followup({"available":true,"limit":80,"action_id":"pending-followup"})
+	editor = flow.body.get_node("CaseFollowupInput") as LineEdit
+	send = flow.body.get_node("CaseFollowupSubmit") as Button
+	_check(editor.text == "我想再问一句。" and not send.disabled,"a redraw keeps the same editable draft")
+	send.pressed.emit()
+	board.result = {"success":false,"error_code":"FOLLOWUP_RETRY"}
+	board.request_completed.emit()
+	fallback = flow.body.get_node_or_null("CaseFollowupFallback") as Label
+	_check(fallback != null and not fallback.visible and flow.body.get_node("CaseFollowupRetry").visible,"timeout or missing envelope only shows the retry hint")
+	editor.text = "那本旧笔记是谁装订的？"
+	editor.text_changed.emit(editor.text)
+	send.pressed.emit()
+	_check(board.sent.get("id") == "pending-followup" and board.sent.get("values",{}).get("text") == editor.text,"rephrasing keeps the same action ID and submits the new words")
 	var reply := "我想了想，能跟你说的是窗边一直空着。"
 	var committed := {"used":true,"action_id":"pending-followup","reply_text":reply,"found":false}
 	flow._build_ai_followup(committed)

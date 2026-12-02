@@ -13,6 +13,8 @@ const STATUS_REASONS := {
 	503: "AI_DISABLED", 504: "UPSTREAM_TIMEOUT"
 }
 const UNAVAILABLE := "UPSTREAM_INVALID_OR_UNAVAILABLE"
+const FOLLOWUP_RETRY := "FOLLOWUP_RETRY"
+const FOLLOWUP_RETRY_FIELDS := ["intent","error_code","reply_text","clue_ids","branch_id","needs_clarification","mood","followup_questions"]
 
 class PendingRequest extends RefCounted:
 	signal completed(response: Array)
@@ -93,12 +95,14 @@ func request_reply(body: Dictionary) -> Dictionary:
 	if _checking_availability:
 		return {"ok": false, "reason": UNAVAILABLE}
 	var response := await _request("POST", JSON.stringify(request))
-	var result := _reply_result(response[0], response[1], response[2], response[3])
-	var reason: String = result.get("reason", "")
-	if reason == "AI_DISABLED":
-		_set_available(false, reason)
-	elif response[0] == 0 and reason != "CANCELLED":
-		_set_available(false)
+	var followup: bool = request.dialogue_mode == "followup"
+	var result := _reply_result(response[0], response[1], response[2], response[3], followup)
+	if not followup:
+		var reason: String = result.get("reason", "")
+		if reason == "AI_DISABLED":
+			_set_available(false, reason)
+		elif response[0] == 0 and reason != "CANCELLED":
+			_set_available(false)
 	return result
 
 func cancel_dialogue() -> void:
@@ -153,14 +157,30 @@ func _request_body(body: Dictionary) -> Dictionary:
 		request["letter_text"] = body["letter_text"]
 	return request
 
-func _reply_result(status: int, mode: String, text: String, reason: String) -> Dictionary:
+func _reply_result(status: int, mode: String, text: String, reason: String, followup: bool = false) -> Dictionary:
 	if not reason.is_empty():
 		return {"ok": false, "reason": reason}
 	var json := JSON.new()
 	if json.parse(text) != OK or not json.data is Dictionary:
 		return {"ok": false, "reason": UNAVAILABLE}
 	var reply: Dictionary = json.data
-	if status == 200 and mode == "online" and reply.get("error_code") == "":
-		return {"ok": true, "reply": reply}
+	if status == 200 and mode == "online":
+		if reply.get("error_code") == "":
+			return {"ok": true, "reply": reply}
+		if followup and reply.get("error_code") == FOLLOWUP_RETRY:
+			return _followup_retry_result(reply)
 	var code: String = STATUS_REASONS.get(status, UNAVAILABLE)
 	return {"ok": false, "reason": code if mode == "offline" and reply.get("error_code") == code else UNAVAILABLE}
+
+func _followup_retry_result(reply: Dictionary) -> Dictionary:
+	var rejected := {"ok":false,"reason":UNAVAILABLE}
+	for key: String in reply:
+		if key not in FOLLOWUP_RETRY_FIELDS:
+			return rejected
+	if reply.get("intent") != "clarify" or reply.get("branch_id") != "" or reply.get("clue_ids") != [] \
+			or reply.get("followup_questions",[]) != [] or reply.get("needs_clarification") != true:
+		return rejected
+	var fallback: Variant = reply.get("reply_text")
+	if not fallback is String or fallback.strip_edges().is_empty():
+		return rejected
+	return {"ok":false,"reason":FOLLOWUP_RETRY,"fallback_text":fallback.strip_edges()}

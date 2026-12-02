@@ -7,7 +7,7 @@ const FOLLOWUP_ACTION_ID_PREFIX := "r4_ai_followup_"
 const REPLY_KEYS := ["reply_text","intent","clue_ids","needs_clarification","error_code","branch_id","followup_questions","mood","item_id"]
 const COPY_KEYS := ["settings_available","settings_unavailable","settings_reason_missing","settings_reason_connection",
 	"settings_reason_checking","followup","followup_placeholder","followup_waiting","followup_skip","thinking","clue_found","clue_source","followup_saved",
-	"followup_unavailable","cancelled","offline","commission_prompt","greeting_prompt","advice_memory","letter_prompt","invalid_input"]
+	"followup_unavailable","followup_retry","cancelled","offline","commission_prompt","greeting_prompt","advice_memory","letter_prompt","invalid_input"]
 
 static func load_config() -> Dictionary:
 	var value: Variant = JSON.parse_string(FileAccess.get_file_as_string(PATH))

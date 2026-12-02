@@ -37,6 +37,9 @@ var _last_progress := -1
 var _guide_seen: Dictionary = {}
 var _guide_step := -1
 var _followup_pending_id := ""
+var _followup_draft := ""
+var _followup_retry := false
+var _followup_fallback := ""
 var _followup_waiting: PanelContainer
 var _followup_waiting_text: Label
 var _followup_answer: Label
@@ -218,6 +221,9 @@ func refresh() -> void:
 	if identity != id:
 		identity = id
 		_followup_pending_id = ""
+		_followup_draft = ""
+		_followup_retry = false
+		_followup_fallback = ""
 		_followup_waiting.hide()
 		current = -1
 		reached = 0
@@ -515,6 +521,9 @@ func _build_ai_followup(view: Dictionary) -> void:
 		return
 	var words := GameState.modelscope_copy()
 	if view.get("used",false):
+		_followup_draft = ""
+		_followup_retry = false
+		_followup_fallback = ""
 		var answer := UI.label(str(view.reply_text),int(board.config.flow.font_size))
 		answer.name = "CaseFollowupAnswer"
 		body.add_child(answer)
@@ -531,37 +540,65 @@ func _build_ai_followup(view: Dictionary) -> void:
 	editor.name = "CaseFollowupInput"
 	editor.placeholder_text = str(words.followup_placeholder)
 	editor.max_length = int(view.limit)
+	editor.text = _followup_draft
+	editor.editable = _followup_pending_id.is_empty()
 	editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	Units.font(editor,"font_size",float(board.config.flow.font_size))
 	body.add_child(editor)
+	var action_id := str(view.action_id)
 	var submit := func() -> void:
 		var text := editor.text.strip_edges()
 		if text.is_empty() or board._pending or board.host.busy:
 			return
 		editor.editable = false
-		_followup_pending_id = str(view.action_id)
+		_set_followup_retry(false)
+		_followup_pending_id = action_id
 		_followup_waiting_text.text = str(words.followup_waiting)
 		_followup_waiting.show()
 		_sync_followup_input()
-		await board._submit("set_free_question",{"text":text,"modelscope_followup":true},str(view.action_id))
-		if not is_inside_tree():
+		var result: Dictionary = await board._submit("set_free_question",{"text":text,"modelscope_followup":true},action_id)
+		if not is_inside_tree() or _followup_pending_id != action_id:
 			return
+		# A committed reply clears the pending ID when its saved view is drawn.
 		_followup_pending_id = ""
 		_followup_waiting.hide()
-		if is_instance_valid(editor) and editor.is_inside_tree():
-			editor.editable = true
+		_set_followup_retry(true,str(result.get("followup_fallback","")))
+		var retained := body.get_node_or_null("CaseFollowupInput") as LineEdit
+		if retained != null:
+			retained.editable = true
+		_sync_followup_input()
 	var send := UI.button(str(words.followup),submit)
 	send.name = "CaseFollowupSubmit"
-	send.disabled = true
-	send.set_meta("available",false)
 	Units.font(send,"font_size",float(board.config.flow.font_size))
 	body.add_child(send)
+	var fallback := UI.label(_followup_fallback,int(board.config.flow.font_size))
+	fallback.name = "CaseFollowupFallback"
+	fallback.visible = _followup_retry and not _followup_fallback.is_empty()
+	body.add_child(fallback)
+	var retry_hint := UI.label(str(words.followup_retry),int(board.config.flow.font_size),UI.MUTED)
+	retry_hint.name = "CaseFollowupRetry"
+	retry_hint.visible = _followup_retry
+	body.add_child(retry_hint)
 	var update_send := func(value: String) -> void:
-		send.set_meta("available",not value.strip_edges().is_empty())
-		send.disabled = not send.get_meta("available")
+		_followup_draft = value
+		var ready := not value.strip_edges().is_empty()
+		send.set_meta("available",ready)
+		send.disabled = not ready or board._pending or board.host.busy
+	update_send.call(editor.text)
 	editor.text_changed.connect(update_send)
 	editor.text_submitted.connect(func(_value: String) -> void: submit.call())
 	_mount_followup_input(editor,update_send,submit)
+
+func _set_followup_retry(value: bool, fallback_text: String = "") -> void:
+	_followup_retry = value
+	_followup_fallback = fallback_text
+	var fallback := body.get_node_or_null("CaseFollowupFallback") as Label
+	if fallback != null:
+		fallback.text = fallback_text
+		fallback.visible = value and not fallback_text.is_empty()
+	var hint := body.get_node_or_null("CaseFollowupRetry") as Label
+	if hint != null:
+		hint.visible = value
 
 func _animate_followup_reply(answer: Label, hint: String) -> void:
 	var wind := get_node_or_null("/root/WindField")
