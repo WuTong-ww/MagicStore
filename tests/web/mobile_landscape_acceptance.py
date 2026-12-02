@@ -12,7 +12,8 @@ from playwright.sync_api import expect, sync_playwright
 from web_audio_acceptance import QuietHandler
 
 
-DEVICES = {"iphone14": (390, 844, 3), "pixel7": (412, 915, 2.625)}
+DEVICES = {"iphone14": (390, 844, 3), "pixel7": (412, 915, 2.625), "compact800": (360, 800, 2)}
+WIDE_EMBED = (441, 1276, 1)
 OFFER = "点这里全屏，然后把手机横过来"
 ENTER = "⛶ 全屏横屏游玩"
 ROTATE = "请把手机横着拿"
@@ -51,7 +52,7 @@ class MobileGame:
         self.page = context.new_page()
         self.cdp = context.new_cdp_session(self.page)
         self.report = report
-        self.width, self.height, self.dpr = DEVICES[device]
+        self.width, self.height, self.dpr = device
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
         self.page.add_init_script("""(() => {
@@ -90,6 +91,8 @@ class MobileGame:
         }""", arg={"width": width, "height": height, "turned": turned})
 
     def screenshot(self, name):
+        # Playwright's viewport-sized screenshot restores the portrait metrics
+        # configured on the context. Capture the active CDP viewport directly.
         capture = self.cdp.send("Page.captureScreenshot", {"format": "png", "captureBeyondViewport": False})
         (self.report / f"{name}.png").write_bytes(b64decode(capture["data"]))
 
@@ -146,23 +149,42 @@ class MobileGame:
         assert self.frame.evaluate("""beforeResize.canvas === document.querySelector('#canvas') &&
                                      beforeResize.time === performance.timeOrigin""")
 
-    def tap_canvas(self, name, *, mouse=False, card=False):
-        target = self.wait("q.x >= 0", name)
-        if card:
-            for _ in range(6):
-                if target["visible"][2] > 12 and target["visible"][3] > 12:
-                    break
-                strip = self.wait("q.width > 0", "CaseCardsScroll")["visible"]
-                assert len(strip) == 4 and strip[3] > 35, strip
-                toward_end = point(target["bounds"])[1] > point(strip)[1]
-                start, end = (0.8, 0.2) if toward_end else (0.2, 0.8)
-                self.swipe(point(strip, y=start), point(strip, y=end))
-                self.pause(400)
-                target = self.wait("q.x >= 0", name)
+    def expose(self, name, container, *, horizontal=False):
+        target = self.wait("q.width > 0", name)
+        rotated = self.frame.locator("#game-stage").get_attribute("data-rotated") is not None
+        axis = int(horizontal == rotated)
+        strip = self.wait("q.width > 0", container)["visible"]
+        assert len(strip) == 4 and strip[axis + 2] > 35, (name, strip)
+        for _ in range(15):
+            visible = target["visible"]
+            span = min(strip[axis + 2], target["bounds"][axis + 2])
+            if len(visible) == 4 and min(visible[2:]) > 8 and visible[axis + 2] >= span - 1:
+                return target
+            bounds = target["bounds"]
+            toward_end = point(bounds)[axis] > point(strip)[axis]
+            distance = bounds[axis] - strip[axis]
+            if toward_end:
+                distance += bounds[axis + 2] - strip[axis + 2]
+            travel = min(0.64, max(18, abs(distance) + 6) / strip[axis + 2])
+            start = 0.82 if toward_end else 0.18
+            end = start - travel if toward_end else start + travel
+            origin = point(strip, x=start) if axis == 0 else point(strip, y=start)
+            finish = point(strip, x=end) if axis == 0 else point(strip, y=end)
+            self.swipe(origin, finish)
+            self.pause(300)
+            target = self.wait("q.width > 0", name)
+        raise AssertionError((name, target))
+
+    def tap_canvas(self, name, *, mouse=False, card=False, scroll=None):
+        if card or scroll:
+            target = self.expose(name, "CaseCardsScroll" if card else scroll, horizontal=card)
+        else:
+            target = self.wait("q.x >= 0", name)
         visible = target["visible"]
         assert len(visible) == 4 and min(visible[2:]) > 8, (name, target)
         location = point(visible, x=0.8 if card else 0.5)
-        assert self.frame.evaluate("([x,y]) => document.elementFromPoint(x,y)?.id === 'canvas'", location), name
+        hit = self.frame.evaluate("([x,y]) => document.elementFromPoint(x,y)?.id", location)
+        assert hit == "canvas", (name, location, hit)
         if mouse:
             self.page.mouse.click(*self.position_on_page(location), delay=70)
         else:
@@ -185,22 +207,72 @@ class MobileGame:
         assert abs(box["x"] + box["width"] / 2 - self.width / 2) < 1
         assert abs(box["y"] + box["height"] / 2 - self.height / 2) < 1
 
-    def consultation(self):
+    def consultation(self, *, capture_steps=False):
         self.tap_canvas("ReadMorningLetters")
         self.wait("q.daily_phase === 'reception'")
         self.tap_canvas("CompactDrawerClose")
         self.tap_canvas("FrontPrimaryPaper")
         self.wait("q.screen === 'consultation'")
+        self.wait("q.width === 0", "ShellDock")
+        if capture_steps:
+            self.tap_canvas("CompactHeaderMenu")
+            self.wait("q.x >= 0", "CompactNavigate_front")
+            self.screenshot("case-menu")
+            self.touch("Start", (self.height / 3, self.width / 2))
+            self.pause(70)
+            self.touch("End")
+            self.wait("q.width === 0", "CompactMenuOptions")
         self.tap_canvas("CaseFlowPrimary")
-        for number in range(1, 4):
-            self.tap_canvas("CaseQuestion_0")
+        if capture_steps:
+            self.expose("CaseQuestion_2", "CaseCompactLeft")
+            self.screenshot("case-questions")
+        for number, choice in enumerate((2, 1, 0), start=1):
+            self.tap_canvas(f"CaseQuestion_{choice}", scroll="CaseCompactLeft")
             self.wait(f"q.question_round === {number}")
         self.tap_canvas("CaseFlowPrimary")
+        self.wait("q.width === 0", "SeatedGuest")
+        if capture_steps:
+            self.wait("q.width > 0", "CaseGuideText")
+            self.screenshot("case-first-tarot-guide")
         for number, card in enumerate((2, 4, 3), start=1):
             self.tap_canvas(f"CaseCard_{card}", card=True)
             self.wait(f"q.revealed_count === {number}")
+        if capture_steps:
+            self.wait("q.width === 0", "OperationFeedbackPaper", timeout=10_000)
+            self.expose("CaseCard_4", "CaseCardsScroll", horizontal=True)
+            self.screenshot("case-cards")
         self.tap_canvas("CaseFlowPrimary")
         self.wait("q.case_phase === 'deduction'")
+        self.wait("q.width === 0", "SeatedGuest")
+
+    def complete_case(self):
+        materials = self.wait("true")["materials"]
+        for index, slot in enumerate(materials["slots"]):
+            evidence = next(i for i, slots in enumerate(materials["evidence"]) if slot in slots)
+            self.tap_canvas(f"CaseEvidence_{evidence}", scroll="CaseEvidenceScroll")
+            self.tap_canvas(f"CaseSlot_{index}/CaseSlotStatus", scroll="CaseNotebookSlotsScroll")
+            self.wait(f"JSON.parse(q.case_materials).attached[{index}] === 1")
+        self.wait("q.width === 0", "OperationFeedbackPaper", timeout=10_000)
+        self.screenshot("case-deduction")
+        for index in range(len(materials["slots"])):
+            self.tap_canvas(f"CaseSlot_{index}/CaseAnswer_0", scroll="CaseNotebookSlotsScroll")
+        self.tap_canvas("CaseFlowPrimary")
+        self.tap_canvas("CaseAdvicePaper_2", scroll="CaseFlowPageScroll")
+        self.wait("q.x >= 0", "CaseFlowPrimary")
+        self.wait("q.width === 0", "OperationFeedbackPaper", timeout=10_000)
+        self.screenshot("case-closing")
+        self.tap_canvas("CaseFlowPrimary")
+        self.wait("q.case_phase === 'closed'")
+        self.wait("q.width > 0", "ShellDock")
+        self.screenshot("case-result")
+
+    def wide_embed(self):
+        self.dimensions(self.height, self.width, False)
+        self.open_title()
+        self.create_store(mouse=True)
+        self.consultation(capture_steps=True)
+        self.complete_case()
+        assert not self.errors, self.errors
 
     def drag_and_scroll(self):
         before = self.wait("true")
@@ -266,8 +338,10 @@ class MobileGame:
         expect(self.instruction).to_be_hidden()
         self.open_title()
         self.create_store()
-        version = self.wait("true")["version"]
         self.screenshot("fullscreen-landscape")
+        self.consultation(capture_steps=True)
+        self.complete_case()
+        version = self.wait("true")["version"]
         self.toolbar.tap()
         self.frame.wait_for_function("!document.fullscreenElement")
         self.page.wait_for_function("!document.fullscreenElement")
@@ -288,29 +362,39 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("site", type=Path)
     parser.add_argument("report", type=Path)
-    parser.add_argument("--scenario", choices=("all", "fullscreen", *DEVICES), default="all")
+    scenarios = ("fullscreen", *DEVICES, "wide-embed")
+    parser.add_argument("--scenario", choices=("all", *scenarios), default="all")
+    parser.add_argument("--fullscreen-device", choices=DEVICES, default="iphone14")
     args = parser.parse_args()
     server = ThreadingHTTPServer(("127.0.0.1", 0), partial(MobileEmbed, directory=args.site.resolve()))
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(channel="chrome", args=["--enable-unsafe-swiftshader"])
-            for scenario in ("fullscreen", *DEVICES):
+            for scenario in scenarios:
                 if args.scenario not in ("all", scenario):
                     continue
-                device = "iphone14" if scenario == "fullscreen" else scenario
-                width, height, dpr = DEVICES[device]
-                size = {"width": width, "height": height}
+                is_wide_embed = scenario == "wide-embed"
+                key = args.fullscreen_device if scenario == "fullscreen" else scenario
+                device = WIDE_EMBED if is_wide_embed else DEVICES[key]
+                width, height, dpr = device
+                size = {"width": height, "height": width} if is_wide_embed else {"width": width, "height": height}
                 context = browser.new_context(viewport=size, screen=size, device_scale_factor=dpr,
-                                              has_touch=True, is_mobile=True)
+                                              has_touch=True, is_mobile=not is_wide_embed)
                 folder = args.report / scenario
                 folder.mkdir(parents=True, exist_ok=False)
-                route = "allowed" if scenario == "fullscreen" else "blocked"
+                route = "allowed" if scenario in ("fullscreen", "wide-embed") else "blocked"
                 game = MobileGame(context, f"http://127.0.0.1:{server.server_port}/{route}", folder, device)
-                if scenario == "fullscreen":
-                    game.fullscreen()
-                else:
-                    game.fallback()
+                try:
+                    if scenario == "fullscreen":
+                        game.fullscreen()
+                    elif is_wide_embed:
+                        game.wide_embed()
+                    else:
+                        game.fallback()
+                except Exception:
+                    game.screenshot("failure")
+                    raise
                 context.close()
                 print(f"Mobile landscape {scenario} passed", flush=True)
             browser.close()

@@ -19,8 +19,10 @@ func run() -> void:
 		root.position = Vector2i.ZERO
 		DisplayServer.window_set_min_size(Vector2i.ONE)
 	root.min_size = Vector2i.ZERO
-	root.size = dimensions
-	await settle()
+	for attempt: int in range(3):
+		root.size = dimensions
+		await settle()
+		if root.size == dimensions: break
 	var metrics := Metrics.measure(main)
 	check(metrics.visible_css == Vector2(dimensions) and metrics.compact,"compact CSS viewport is exact / "+str(dimensions))
 	await play()
@@ -28,7 +30,7 @@ func run() -> void:
 	main.queue_free()
 	await process_frame
 	await Teardown.drain(self)
-	check(stages == 5,"completed all five capture stages")
+	check(stages == 7,"completed all seven capture stages")
 	print("MOBILE TAPS %s: %d checks, %d failures" % [dimensions,checks,failures])
 	quit(1 if failures else 0)
 
@@ -165,11 +167,18 @@ func move_back_and_tap(control: Button, fraction: Vector2) -> void:
 func capture(stage: String) -> void:
 	stages += 1
 	print("MOBILE STAGE ",dimensions," / ",stage)
-	if DisplayServer.get_name() == "headless" or dimensions != Vector2i(844,390): return
+	if DisplayServer.get_name() == "headless": return
+	var batch := "--batch3-captures" in OS.get_cmdline_user_args()
+	if not batch and dimensions != Vector2i(844,390): return
 	await process_frame
 	await RenderingServer.frame_post_draw
 	var picture := root.get_texture().get_image()
 	check(picture.get_size() == dimensions,"capture uses exact mobile viewport / "+stage)
+	if batch:
+		var folder := "res://.tools/batch3-captures/mobile"
+		DirAccess.make_dir_recursive_absolute(folder)
+		check(picture.save_png("%s/%s-%dx%d.png" % [folder,stage,dimensions.x,dimensions.y]) == OK,"capture "+stage)
+		return
 	DirAccess.make_dir_recursive_absolute("res://docs/screenshots/round4/mobile")
 	var path := "res://docs/screenshots/round4/mobile/"+stage+"-844x390.jpg"
 	check(picture.save_jpg(path,0.80) == OK,"capture "+stage)
@@ -182,12 +191,26 @@ func _await_opening() -> void:
 func _check_bands() -> void:
 	var metrics := Metrics.measure(main)
 	var steps := Metrics.css_rect(board.flow.steps,metrics)
-	var left := Metrics.css_rect(board.flow.compact_layout.left_view,metrics)
+	var left_view: Control = board.flow.card_scroll if board.flow.card_scroll.visible else board.flow.compact_layout.left_view
+	var left := Metrics.css_rect(left_view,metrics)
 	var right := Metrics.css_rect(board.flow.compact_layout.right_view,metrics)
 	var primary := Metrics.css_rect(board.flow.primary,metrics)
-	check(not steps.intersects(left) and not steps.intersects(right),"five steps stay outside scrollable content")
-	check(not left.intersects(right) and left.position.y >= steps.end.y-0.5,"two separate columns below steps")
+	check((not left_view.visible or not steps.intersects(left)) and not steps.intersects(right),"five steps stay outside scrollable content")
+	check(not left_view.visible or (not left.intersects(right) and left.position.y >= steps.end.y-0.5),"when present, the left area stays beside the right area and below steps")
 	check(primary.position.y >= right.end.y-0.5 and primary.end.x >= right.end.x-1.0,"primary stays fixed at bottom right")
+	check(not main.shell_dock.visible,"the in-progress case reserves the navigation space for the board")
+
+func _check_card_height() -> void:
+	var cards: ScrollContainer = board.flow.card_scroll
+	var bounds := rect(cards)
+	check(cards.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED and cards.horizontal_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED,"the compact card row only scrolls horizontally")
+	check(not main.screen.guest_portrait.is_visible_in_tree(),"the portrait does not take space from the compact cards")
+	for card: Button in board.card_nodes:
+		for node_name: String in ["CardArt","CardName","CardClueStrip"]:
+			var part := card.get_node(node_name) as Control
+			if not part.visible: continue
+			var box := rect(part)
+			check(box.position.y >= bounds.position.y-1 and box.end.y <= bounds.end.y+1,"the card part fits vertically / %s / %s inside %s" % [node_name,box,bounds])
 
 func play() -> void:
 	var title: Control = main.title_control
@@ -208,6 +231,15 @@ func play() -> void:
 	if not await click(main.screen.primary_paper): return
 	board = main.screen.case_board
 	_check_bands()
+	if not await click(main._header_menu): return
+	var navigation: Array[Node] = main._compact_menu.find_children("CompactNavigate_*","Button",true,false)
+	check(navigation.size() == main.shell_config.navigation.size(),"the case menu exposes all navigation entries")
+	var outside := root.get_visible_rect().get_center()
+	move(outside)
+	_event_at(outside,true)
+	_event_at(outside,false)
+	await settle()
+	check(main._compact_menu == null,"tapping outside closes the case menu")
 	await tap_disabled(board.flow.steps.get_child(4),"按顺序")
 	var prelude: Node = board.flow.body.find_child("CasePreludeChoice_*",true,false)
 	if is_instance_valid(prelude) and not await click(prelude): return
@@ -218,28 +250,39 @@ func play() -> void:
 	var lift := Vector2(0,18.0/float(Metrics.measure(main).css_per_local_unit.y))
 	await _scroll_drag(start,start-lift)
 	check(board.public_view.round == 0,"scroll started on a question does not send it")
-	for index: int in range(3):
-		if not await click(board.question_buttons.get_child(0)): return
+	var portrait: Control = board.flow.compact_layout.portrait_frame
+	for index: int in [2,1,0]:
+		var option: Button = board.question_buttons.get_child(index)
+		await _expose_for_touch(option,Vector2(0.5,0.5))
+		check(not rect(portrait).intersects(rect(option)),"the portrait stays out of the question hit area")
+		if not await click(option): return
 	check(board.public_view.round == 3,"three questions were committed")
 	if not await click(board.flow.primary): return
 	_check_bands()
+	_check_card_height()
 	for index: int in [2,4,3]:
 		if not await click(board.card_nodes[index],Vector2(0.5,0.20)): return
 		check(board.public_view.cards[index].revealed,"flipped card / "+str(index))
+		_check_card_height()
+	await capture("cards")
 	await tap_disabled(board.card_nodes[0],"技法",Vector2(0.5,0.20))
 	if not await click(board.flow.primary): return
 	_check_bands()
-	await capture("deduction")
+	check(not main.screen.guest_portrait.is_visible_in_tree(),"the compact deduction page has no portrait")
+	check(absf(rect(board.paper).size.x-rect(board.flow.content).size.x) <= 2.0,"the deduction notebook uses the full content width")
 	if not await _place_materials(): return
+	await capture("deduction")
 	for row: Dictionary in board.public_view.slots:
 		var slot: Control = board.slot_nodes[row.id]
 		var answer := slot.find_child("CaseAnswer_*",true,false)
 		if not await click(answer): return
 		check(slot.find_child("CaseWaxSeal",true,false) != null,"answer stays sealed after save")
 	if not await click(board.flow.primary): return
+	await capture("closing")
 	if not await click(board.flow.body.find_child("CaseAdvicePaper_*",true,false)): return
 	if not await click(board.flow.primary): return
 	check(game.case_board_view().closed,"first case closed by taps")
+	check(main.shell_dock.visible,"committing the closure restores bottom navigation")
 	if not await click(board.flow.primary): return
 	check(board.flow.reaction_seen and game.case_echo_view().pending,"existing result waits for the saved reply letter")
 	await capture("result")

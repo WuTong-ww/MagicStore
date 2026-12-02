@@ -34,8 +34,10 @@ func act(kind: String, values: Dictionary = {}) -> bool:
 
 func resize(dimensions: Vector2i) -> void:
 	root.min_size = Vector2i.ZERO
-	root.size = dimensions
-	await settle()
+	for attempt: int in range(3):
+		root.size = dimensions
+		await settle()
+		if root.size == dimensions: break
 
 func capture(label: String, dimensions: Vector2i) -> void:
 	if DisplayServer.get_name() == "headless" or not "--tarot-captures" in OS.get_cmdline_user_args(): return
@@ -63,6 +65,25 @@ func escape() -> void:
 func visible_tarot_intro(board: Control) -> bool:
 	return board.flow.guide.is_visible_in_tree() and board.flow.guide_text.text == INTRO
 
+func audit_guide(board: Control, dimensions: Vector2i, label: String) -> void:
+	var guide: PanelContainer = board.flow.guide
+	var text: Label = board.flow.guide_text
+	var dismiss := guide.find_child("DismissCaseGuide",true,false) as Button
+	var metrics := Metrics.measure(board)
+	var paper := Metrics.css_rect(guide,metrics)
+	var caption := Metrics.css_rect(text,metrics)
+	var close := Metrics.css_rect(dismiss,metrics)
+	var available := Rect2(Vector2.ZERO,metrics.visible_css)
+	var ancestor := guide.get_parent()
+	while ancestor is Control:
+		if ancestor.clip_contents: available = available.intersection(Metrics.css_rect(ancestor,metrics))
+		ancestor = ancestor.get_parent()
+	var context := label+" at "+str(dimensions)
+	check(metrics.visible_css == Vector2(dimensions) and guide.is_visible_in_tree() and available.grow(1).encloses(paper),"whole guide is visible / "+context)
+	check(caption.position.x-paper.position.x >= float(board.config.flow.gap)-1.0,"guide text has a left inset / "+context)
+	check(paper.grow(1).encloses(caption) and paper.grow(1).encloses(close) and not caption.intersects(close),"guide text and fold button share the paper without overlapping / "+context)
+	check(text.get_visible_line_count() == text.get_line_count() and text.get_line_count() <= 2,"all guide text fits in at most two lines / "+context)
+
 func run() -> void:
 	game = root.get_node("GameState")
 	saves = root.get_node("SaveService")
@@ -71,6 +92,11 @@ func run() -> void:
 	game.set_people_generation_options(false)
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
+	if DisplayServer.get_name() != "headless":
+		root.mode = Window.MODE_WINDOWED
+		root.borderless = true
+		root.position = Vector2i.ZERO
+		DisplayServer.window_set_min_size(Vector2i.ONE)
 	await resize(SIZES[0])
 
 	var meanings_path := "res://data/tarot/meanings.json"
@@ -108,7 +134,17 @@ func run() -> void:
 	check(game.snapshot().processed_actions.size() == before_guide.processed_actions.size() + 1 and
 		game.snapshot().player == before_guide.player and game.snapshot().clock_minutes == before_guide.clock_minutes,
 		"displaying the guide is saved without consuming energy, time or coins")
-	await capture("first-guide",SIZES[0])
+	for dimensions: Vector2i in SIZES:
+		await resize(dimensions)
+		audit_guide(board,dimensions,"first tarot guide")
+		await capture("first-guide",dimensions)
+		for index: int in range(board.config.flow.guides.size()):
+			board.flow.guide_text.text = str(board.config.flow.guides[index])
+			await settle()
+			audit_guide(board,dimensions,"guide "+str(index+1))
+		board.flow.guide_text.text = INTRO
+		await settle()
+	await resize(SIZES[0])
 	if visible_tarot_intro(board):
 		var dismiss: Array[Node] = board.flow.guide.find_children("*","Button",true,false)
 		check(not dismiss.is_empty() and dismiss[0].text == "收起引导","the paper has the existing fold control")
