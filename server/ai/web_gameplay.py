@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import re
 
-from . import gateway, web_policy
+from . import gateway, web_followup, web_policy
 
 ROOT = gateway.ROOT
 MODES = {
@@ -137,9 +137,8 @@ def prepare_request(request, catalogs, max_input_chars):
         if key in projected and not isinstance(projected[key], list):
             raise ValueError("invalid public gameplay context")
     if mode == "followup":
-        if not input_text.strip():
-            raise ValueError("empty follow-up input")
-        input_text.encode("utf-8")
+        if not web_followup.short_text(input_text, max_input_chars):
+            raise ValueError("invalid follow-up input")
         context = {"input": input_text.strip(), "current_dialogue": projected.get("current_dialogue", []),
                    "dialogue_sources": projected.get("dialogue_sources", [])}
         return context, contextual_topics, items, original

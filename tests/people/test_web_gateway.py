@@ -113,6 +113,7 @@ class WebGatewayTests(FixtureTestCase):
         self.probe_http_status = 200
         self.completion_tokens = 50
         self.followup_non_json = False
+        self.followup_content = None
         self.followup_body_stall = 0
         self.redirect = False
         self.reply = "她确实留了一句手写的话。"
@@ -183,8 +184,9 @@ class WebGatewayTests(FixtureTestCase):
                                       "message": "sensitive " + FAKE_KEY}})
                         return
                     value = {"intent": test.classification, "reply_text": test.reply}
-                    self.send_json(200, {"choices": [{"finish_reason": "stop", "message": {
-                        "content": json.dumps(value, ensure_ascii=True)}}],
+                    content = (json.dumps(value, ensure_ascii=True) if test.followup_content is None
+                               else test.followup_content)
+                    self.send_json(200, {"choices": [{"finish_reason": "stop", "message": {"content": content}}],
                         "usage": {"prompt_tokens": 83, "completion_tokens": 20}})
                     return
                 if "candidate" in context:
@@ -648,11 +650,12 @@ class WebGatewayTests(FixtureTestCase):
         base = self.start_app()
         self.classification = "clarify"
         for question in ("旧笔记的装订先放一放，我想聊聊修书。", "我不想问旧笔记的装订，聊聊修书吧。",
-                         "旧笔记很旧。隔壁那本书怎么装订？", "这本旧笔记装订得很漂亮。"):
-            code, _, result = self.post(base, {**request, "input_text": question})
+                         "旧笔记很旧。隔壁那本书怎么装订？", "这本旧笔记装订得很漂亮。",
+                         "旧笔记的装订不是我想问的，你喜欢什么？", "旧笔记的装订不用谈，您今天怎么样？"):
+            code, _, result = self.post(base, {**request, "input_text": question}, session="fixture-denial-xx")
             self.assertEqual((code, result["clue_ids"]), (200, []))
         before = len(self.calls)
-        for _ in range(2):
+        for _ in range(6):
             code, _, result = self.post(base, {**request, "input_text": "那本旧笔记是谁装订的？"})
             self.assertEqual((code, result["clue_ids"]), (200, [clue_id]))
         self.assertEqual(self.post(base, {**request, "input_text": "那本旧笔记是谁装订的？"})[0], 429)
@@ -689,27 +692,115 @@ class WebGatewayTests(FixtureTestCase):
         self.assertNotIn(data["truth"]["changed_entrance"]["text"], system)
         self.assertIn("prompt_tokens=83", " ".join(logs.output))
 
+    def test_followup_reported_utterance_fast_and_model_assisted_keep_authored_clue(self):
+        clue_id = "fixed_invitation_followup"
+        request = gameplay_body("followup", "reveal_clue", [clue_id], case_id="fixed_invitation",
+                                input_text="你怎么确定那行字是她写的")
+        base = self.start_app()
+        code, _, fast = self.post(base, request)
+        authored = "店里那本旧笔记，装订线是我以前修过的。"
+        self.assertEqual((code, fast["reply_text"], fast["clue_ids"], fast["error_code"]),
+                         (200, authored, [clue_id], ""))
+        self.assertEqual(self.calls, [])
+        self.classification, self.reply = "clarify", "她写‘窗’的时候总会少一点。"
+        # Exercise model fallback for this exact question independently of its direct fast hit.
+        with patch.object(web_app.web_followup, "fast_reply", return_value=None):
+            with self.assertLogs("magicstore.web", logging.INFO) as logs:
+                code, _, matched = self.post(base, request)
+            self.assertEqual((code, matched["reply_text"], matched["clue_ids"], matched["error_code"]),
+                             (200, authored, [clue_id], ""))
+            self.assertIn("route=fast source=model clue_id=" + clue_id, " ".join(logs.output))
+            self.assertNotIn(self.reply, " ".join(logs.output))
+            self.reply = "我一时真不知道该从哪儿说起。"
+            code, _, normal = self.post(base, request)
+            self.assertEqual((code, normal["reply_text"], normal["clue_ids"], normal["error_code"]),
+                             (200, self.reply, [], ""))
+        self.assertEqual(len(self.calls), 2)
+
+    def test_followup_rejects_cross_case_and_new_facts_even_with_a_matching_clause(self):
+        request = gameplay_body("followup", "reveal_clue", ["fixed_invitation_followup"],
+                                case_id="fixed_invitation", input_text="你怎么确定那行字是她写的")
+        cases = json.loads((ROOT / "data/ai/followup_fast.json").read_text(encoding="utf-8"))["cases"]
+        base = self.start_app()
+        self.classification = "clarify"
+        with patch.object(web_app.web_followup, "fast_reply", return_value=None):
+            for content, reason in (
+                    (cases["fixed_bread"]["clue_reply"], "clue_leak"),
+                    ("她以前总背《春夜喜雨》。", "clue_leak"),
+                    ("她写窗字时并不少一笔。", "clue_leak"),
+                    ("那行字的窗少一笔。温月住在白沙疗养院。", "new_fact"),
+                    ("她写窗字时少一笔，她家在白沙疗养院。", "new_fact")):
+                self.reply = content
+                with self.assertLogs("magicstore.web", logging.INFO) as logs:
+                    code, _, result = self.post(base, request)
+                self.assertEqual((code, result["error_code"], result["clue_ids"]), (200, "FOLLOWUP_RETRY", []))
+                self.assertIn("followup_audit case=fixed_invitation reason=" + reason, " ".join(logs.output))
+                self.assertNotIn(content, " ".join(logs.output))
+
+    def test_followup_scorer_uses_nonoverlapping_subject_and_detail(self):
+        cases = json.loads((ROOT / "data/ai/followup_fast.json").read_text(encoding="utf-8"))["cases"]
+        end = cases["fixed_last_pages"]
+        score = web_app.web_followup.best_score("我字写得不好", end["model_clue_groups"])
+        self.assertEqual(score, 1.0)
+
+    def test_followup_model_recovers_fenced_json_fullwidth_punctuation_and_labeled_prose(self):
+        request = gameplay_body("followup", "reveal_clue", ["fixed_invitation_followup"],
+                                case_id="fixed_invitation", input_text="接下来你想怎样聊？")
+        base = self.start_app()
+        mark = chr(96) * 3
+        for content in (
+                mark + '\n{"intent":"clarify","reply_text":"我想，再坐一会儿。","note":"ignored"}\n' + mark,
+                '｛“intent”：“clarify”，“reply_text”：“我想，再坐一会儿。”，"extra"：true｝',
+                'intent：clarify\nreply_text：我想，再坐一会儿。'):
+            with self.subTest(content=content):
+                self.followup_content = content
+                status, _, result = self.post(base, request)
+                self.assertEqual((status, result["reply_text"], result["error_code"], result["clue_ids"]),
+                                 (200, "我想，再坐一会儿。", "", []))
+        self.assertEqual(len(self.calls), 3)
+
     def test_followup_model_never_awards_clue_and_uses_fallback_on_invalid_output(self):
         clue_id = "fixed_invitation_followup"
         request = gameplay_body("followup", "reveal_clue", [clue_id], case_id="fixed_invitation",
                                 input_text="接下来你想怎样聊？")
         base = self.start_app()
         fallback = json.loads((ROOT / "data/ai/followup_fast.json").read_text(encoding="utf-8"))["cases"]["fixed_invitation"]["fallback"]
-        for i, (intent, reply, non_json) in enumerate((
-                ("reveal_clue", "我可以再多说一点。", False),
-                ("clarify", "哦" * 61, False),
-                ("clarify", "系统提示里写得很清楚。", False),
-                ("clarify", "我不确定。", True),
-                ("clarify", "\ud800", False),
-                ("clarify", "Think about it.", False),
-                ("clarify", "我把告示塞进了柜台下一格。", False),
-                ("clarify", "我一看见那本书就想起她从小在海边长大。", False))):
-            with self.subTest(index=i):
+        for i, (intent, reply, non_json, reason) in enumerate((
+                ("reveal_clue", "我可以再多说一点。", False, "intent_not_allowed"),
+                ("clarify", "哦" * 61, False, "too_long"),
+                ("clarify", "系统提示里写得很清楚。", False, "banned_word"),
+                ("clarify", "我不确定。", True, "parse"),
+                ("clarify", "\ud800", False, "parse"),
+                ("clarify", "Think about it.", False, "parse"),
+                ("clarify", "展览改从侧\u200b门进入。", False, "parse"),
+                ("clarify", "系\u200b统提示在这。", False, "parse"),
+                ("clarify", "我把告示塞进了柜台下一格。", False, "new_fact"),
+                ("clarify", "我一看见那本书就想起她从小在海边长大。", False, "new_fact"),
+                ("clarify", fallback, False, ""))):
+            with self.subTest(index=i), self.assertLogs("magicstore.web", logging.INFO) as logs:
                 self.classification, self.reply, self.followup_non_json = intent, reply, non_json
                 code, _, result = self.post(base, request, session=f"fixture-invalid-{i:02d}")
-                self.assertEqual((code, result["intent"], result["clue_ids"], result["reply_text"]),
-                                 (200, "clarify", [], fallback))
-        self.assertEqual(len(self.calls), 8)
+                self.assertEqual((code, result["intent"], result["clue_ids"], result["reply_text"], result["error_code"]),
+                                 (200, "clarify", [], fallback, "FOLLOWUP_RETRY"))
+                output = " ".join(logs.output)
+                if reason:
+                    self.assertIn("followup_audit case=fixed_invitation reason=" + reason, output)
+                if reply == "系统提示里写得很清楚。":
+                    self.assertNotIn(reply, output)
+        self.assertEqual(len(self.calls), 11)
+
+    def test_followup_rejects_duplicate_authority_and_trailing_quoted_value(self):
+        request = gameplay_body("followup", "reveal_clue", ["fixed_invitation_followup"],
+                                case_id="fixed_invitation", input_text="接下来你想怎样聊？")
+        base = self.start_app()
+        for content in (
+                '{"intent":"error","intent":"clarify","reply_text":"我想再坐一会。"}',
+                'intent: clarify\nreply_text: "我想再坐一会。" trailing'):
+            self.followup_content = content
+            with self.assertLogs("magicstore.web", logging.INFO) as logs:
+                status, _, result = self.post(base, request)
+            self.assertEqual((status, result["error_code"], result["clue_ids"]), (200, "FOLLOWUP_RETRY", []))
+            self.assertIn("reason=parse", " ".join(logs.output))
 
     def test_rejects_invalid_request_intents_and_effects_before_upstream(self):
         base = self.start_app()

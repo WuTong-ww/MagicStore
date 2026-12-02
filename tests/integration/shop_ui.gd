@@ -88,6 +88,8 @@ func run() -> void:
 			await open_scene_notebook()
 			check(main.current_screen == page and main.screen.is_visible_in_tree(), "destination opens / " + page)
 			check_layout(page + str(dimensions.x))
+			if page == "consultation":
+				await check_consultation_notebook_tabs(page + str(dimensions.x))
 			check_public_labels(main.screen, page)
 			if page in ["inventory", "workshop", "market", "gathering"]:
 				check(find_control(main.screen, func(node: Node) -> bool: return node is ScrollContainer) != null, page + " supports content scrolling")
@@ -272,11 +274,26 @@ func check_layout(label: String) -> void:
 	check(Rect2(Vector2.ZERO,main.size).encloses(main.resources.get_global_rect()), label + " floating resource text stays inside window")
 	check_controls(main.screen, label)
 
+func check_consultation_notebook_tabs(label: String) -> void:
+	var tabs: TabContainer = main.screen._material_tabs
+	var initial := tabs.current_tab
+	main.screen.set_drawer_expanded(true,false)
+	for index: int in range(tabs.get_tab_count()):
+		tabs.current_tab = index
+		await settle()
+		var page := tabs.get_tab_control(index)
+		check(page.is_visible_in_tree(),label + " notebook tab is visible / " + str(page.name))
+		check_controls(page,label)
+	tabs.current_tab = initial
+	main.screen.set_drawer_expanded(false,false)
+	await settle()
+
 func check_controls(node: Node, label: String, scroll_parent: ScrollContainer = null) -> void:
 	if node is ScrollContainer:
 		scroll_parent = node
 		for content: Node in node.get_children():
-			if content is Container and not content is ScrollBar:
+			# TabContainer assigns a viewport to inactive pages on selection.
+			if content is Container and not content is ScrollBar and (node.is_visible_in_tree() or node.size.y > 0):
 				check(content.get_combined_minimum_size().x <= node.size.x + 1, label + " scroll content fits width / " + str(node.get_path()) + " content=" + str(content.get_path()) + " minimum=" + str(content.get_combined_minimum_size()) + " viewport=" + str(node.size) + " visible=" + str(node.is_visible_in_tree()))
 	if node is BaseButton and node.is_visible_in_tree():
 		var rect: Rect2 = node.get_global_rect()

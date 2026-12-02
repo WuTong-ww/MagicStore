@@ -22,6 +22,7 @@
     "clue_source": "追问线索",
     "followup_saved": "追问已记下。",
     "followup_unavailable": "这次可以直接去翻牌。",
+    "followup_retry": "客人好像没听清，换个说法再问问？",
     "cancelled": "已取消这次闲聊。",
     "offline": "客人一时没想好怎么回答。",
     "commission_prompt": "想随便聊聊。要是柜里有合用的，你觉得哪件合适？",

@@ -32,6 +32,11 @@ class FakeStudio:
 		var item_id := ""
 		match body.dialogue_mode:
 			"followup":
+				if followup_mode in ["FOLLOWUP_RETRY","UPSTREAM_TIMEOUT","UPSTREAM_INVALID_OR_UNAVAILABLE"]:
+					var result := {"ok":false,"reason":followup_mode}
+					if followup_mode == "FOLLOWUP_RETRY":
+						result["fallback_text"] = "  " + "问".repeat(620) + "  "
+					return result
 				intent = followup_mode
 				if intent == "reveal_clue":
 					clues = body.allowed_clue_ids.duplicate()
@@ -101,6 +106,19 @@ func run() -> void:
 	var command := followup_command()
 	var snapshot: Dictionary = game.snapshot()
 	var bytes := FileAccess.get_sha256(saves._path(snapshot.save_id))
+	for failure: String in ["FOLLOWUP_RETRY","UPSTREAM_TIMEOUT","UPSTREAM_INVALID_OR_UNAVAILABLE"]:
+		fake.followup_mode = failure
+		var refused: Dictionary = await game.execute_action_async(command)
+		check(not refused.success and refused.error_code == "FOLLOWUP_RETRY"
+			and refused.message == "客人好像没听清，换个说法再问问？","ineffective attempt offers the same localized retry / "+failure)
+		var followup: Dictionary = game.case_board_view().followup
+		check(followup.available and not followup.used and followup.action_id == command.action_id
+			and game.snapshot() == snapshot and FileAccess.get_sha256(saves._path(snapshot.save_id)) == bytes,
+			"ineffective attempt leaves the opportunity, state, and save untouched / "+failure)
+		var displayed: String = refused.get("followup_fallback","")
+		check(displayed == ("问".repeat(600) if failure == "FOLLOWUP_RETRY" else ""),
+			"validated fallback is capped and ephemeral / "+failure)
+	command.text = "店里那本旧笔记是谁装订的？"
 	fake.followup_mode = "unauthorized"
 	var rejected: Dictionary = await game.execute_action_async(command)
 	check(not rejected.success and game.snapshot()==snapshot and FileAccess.get_sha256(saves._path(snapshot.save_id))==bytes,"foreign clue and reply are refused before persistence")

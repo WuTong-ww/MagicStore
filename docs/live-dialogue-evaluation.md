@@ -152,3 +152,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev/run-live-dialogu
 | fixed_last_pages | smalltalk | 晚上好。 |
 
 在仓库根目录运行 `python -B tests/web/modelscope_followup_perf.py`。脚本用 HTTP 回环假上游复测 2 秒正常响应、拒绝 thinking 后重试、非 JSON 和 5 秒超时，输出各路径的 p50/p95 与提示词计数来源。假上游报告的 token 数是测试夹具数据。实际服务报告 `usage.prompt_tokens` 时以其为准，否则日志标明采用 UTF-8 字节估算。
+
+### 口语线索与不消耗的重试
+
+[五案口语题集](../tests/web/modelscope_followup_spoken.json) 每案含 15 道线索题，覆盖代词、略写与错字。跑同一复测脚本，逐案核对真实 HTTP 命中，并把每题再送入另外四案的快速匹配器检查误发。匹配用不重叠的同义词跨度，按最多命中的组计分，必须命中第一组主题，阈值见服务器策略。
+
+线上 a7bf2a6 的如实证据是模型上游 HTTP 200、1997 ms，而网关以 FOLLOWUP_FALLBACK 返回。旧版未记录本地审核子原因。新增复测使用线上原问，一次直接快速匹配，两次在 HTTP 流程中模拟直接匹配未命中。含「窗」字细节的模型回复必须转换成林照晚的剧本原文，普通安全措辞继续原样显示。日志只记录分类。返回备用句的响应明确标记为可重试，并由游戏拒绝入档。

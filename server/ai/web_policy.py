@@ -18,7 +18,7 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import gateway
+from . import gateway, web_followup
 
 ROOT = gateway.ROOT
 DEEPSEEK_ENV = ("DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL")
@@ -377,12 +377,16 @@ class DeepSeekTransport:
             attempt_deadline = min(deadline, started + policy["timeout_seconds"])
             status, kind, detail, retry = "-", "ok", {}, False
             prompt_tokens, source = estimate, "utf8_estimate"
-            result = None
+            result, audit_reason = None, ""
             try:
                 self.quotas.admit_upstream()
                 with self.open_request(body, attempt_deadline) as response:
                     status = response.status
-                    payload = json.loads(read_upstream_body(response, attempt_deadline))
+                    response_bytes = read_upstream_body(response, attempt_deadline)
+                try:
+                    payload = json.loads(response_bytes)
+                except ValueError:
+                    payload = None
                 usage = payload.get("usage") if isinstance(payload, dict) else None
                 reported = usage.get("prompt_tokens") if isinstance(usage, dict) else None
                 if type(reported) is int and reported >= 0:
@@ -390,9 +394,12 @@ class DeepSeekTransport:
                 used = usage.get("completion_tokens") if isinstance(usage, dict) else None
                 if type(used) is int and used > policy["max_tokens"]:
                     raise ValueError("follow-up completion exceeds token budget")
-                result = gateway.model_request_policy().chat_object(payload)
-                if contains_key(result, credential):
-                    raise ValueError("upstream echoed credential")
+                result = (web_followup.parse_model_text(response_bytes.decode("utf-8")) if payload is None
+                          else web_followup.parse_completion(payload))
+                if result is None:
+                    kind, audit_reason = "invalid_response", "parse"
+                elif contains_key(result, credential):
+                    kind, audit_reason, result = "invalid_response", "banned_word", None
             except urllib.error.HTTPError as error:
                 status, kind = error.code, "http_failure"
                 with error:
@@ -409,7 +416,7 @@ class DeepSeekTransport:
             except QuotaExceeded:
                 kind = "rate_limited"
             except (ValueError, TypeError, IndexError, KeyError, RecursionError, sqlite3.Error):
-                kind, result = "invalid_response", None
+                kind, audit_reason, result = "invalid_response", "parse", None
             code = detail.get("code")
             error_type = detail.get("type")
             self.logger.info(
@@ -420,10 +427,10 @@ class DeepSeekTransport:
                 round((time.monotonic() - started) * 1000), str(retried).lower(), str(retry).lower(),
                 kind, prompt_tokens, source)
             if not retry:
-                return result
+                return result, audit_reason
             self.thinking_rejected.set()
             body.pop("thinking")
-        return None
+        return None, ""
 
     def open_request(self, body, deadline):
         remaining = deadline - time.monotonic()
